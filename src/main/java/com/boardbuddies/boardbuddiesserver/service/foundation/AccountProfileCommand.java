@@ -7,7 +7,7 @@ import java.time.LocalDate;
 public record AccountProfileCommand(
         String displayName,
         LocalDate birthDate,
-        String schoolName,
+        Long schoolId,
         String studentNumber,
         ProfileGender gender,
         String phoneNumber

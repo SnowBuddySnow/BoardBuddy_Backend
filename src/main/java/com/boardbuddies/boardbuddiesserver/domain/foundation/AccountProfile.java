@@ -7,6 +7,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.MapsId;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
@@ -27,7 +28,7 @@ import java.time.LocalDateTime;
         name = "account_profiles",
         uniqueConstraints = @UniqueConstraint(
                 name = "uq_account_profiles_school_student",
-                columnNames = {"school_name", "student_number"}
+                columnNames = {"school_id", "student_number"}
         )
 )
 @Getter
@@ -51,8 +52,9 @@ public class AccountProfile {
     @Column(name = "birth_date")
     private LocalDate birthDate;
 
-    @Column(name = "school_name", length = 100)
-    private String schoolName;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "school_id")
+    private School school;
 
     @Column(name = "student_number", length = 30)
     private String studentNumber;

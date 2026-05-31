@@ -138,7 +138,6 @@ class ReservationBookingServiceTest {
     private CoreCrew saveCrew(int dailyCapacity) {
         return crewRepository.saveAndFlush(CoreCrew.builder()
                 .name("Snow Club " + CREW_SEQUENCE.incrementAndGet())
-                .universityName("KAIST")
                 .status(CrewStatus.ACTIVE)
                 .dailyCapacity(dailyCapacity)
                 .capacityLimited(true)

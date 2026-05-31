@@ -55,7 +55,7 @@ public class AccountController {
         AccountProfile profile = accountService.completeProfile(accountId, new AccountProfileCommand(
                 request.displayName(),
                 request.birthDate(),
-                request.schoolName(),
+                request.schoolId(),
                 request.studentNumber(),
                 request.gender(),
                 request.phoneNumber()
@@ -75,7 +75,7 @@ public class AccountController {
     public record AccountProfileRequest(
             @NotBlank @Size(max = 50) String displayName,
             LocalDate birthDate,
-            @Size(max = 100) String schoolName,
+            Long schoolId,
             @Size(max = 30) String studentNumber,
             ProfileGender gender,
             @Size(max = 20) String phoneNumber

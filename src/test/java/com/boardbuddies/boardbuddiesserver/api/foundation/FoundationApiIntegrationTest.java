@@ -9,12 +9,14 @@ import com.boardbuddies.boardbuddiesserver.domain.foundation.CrewRole;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.CrewStatus;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.ReservationDay;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.ReservationStatus;
+import com.boardbuddies.boardbuddiesserver.domain.foundation.School;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.AccountProfileRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.AccountRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.CoreCrewRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.CrewMembershipRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationBookingRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationDayRepository;
+import com.boardbuddies.boardbuddiesserver.repository.foundation.SchoolRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,9 @@ class FoundationApiIntegrationTest {
     @Autowired
     private ReservationBookingRepository reservationBookingRepository;
 
+    @Autowired
+    private SchoolRepository schoolRepository;
+
     @Test
     void accountRequestLifecyclePersistsThroughControllerServiceAndMySql() throws Exception {
         String socialPayload = objectMapper.writeValueAsString(Map.of(
@@ -103,11 +108,14 @@ class FoundationApiIntegrationTest {
 
         JsonNode socialJson = objectMapper.readTree(socialResponse);
         long accountId = socialJson.path("data").path("accountId").asLong();
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("KAIST")
+                .build());
 
         String profilePayload = objectMapper.writeValueAsString(Map.of(
                 "displayName", "Api Member",
                 "birthDate", "2000-01-01",
-                "schoolName", "KAIST",
+                "schoolId", school.getId(),
                 "studentNumber", "API-1",
                 "gender", "FEMALE",
                 "phoneNumber", "010-1111-2222"
@@ -133,7 +141,6 @@ class FoundationApiIntegrationTest {
                 .build());
         CoreCrew crew = crewRepository.saveAndFlush(CoreCrew.builder()
                 .name("Api Snow Club")
-                .universityName("KAIST")
                 .status(CrewStatus.ACTIVE)
                 .dailyCapacity(1)
                 .capacityLimited(true)

@@ -4,9 +4,11 @@ import com.boardbuddies.boardbuddiesserver.domain.foundation.Account;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.AccountProfile;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.AccountStatus;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.ProfileGender;
+import com.boardbuddies.boardbuddiesserver.domain.foundation.School;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.SocialLoginProvider;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.AccountProfileRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.AccountRepository;
+import com.boardbuddies.boardbuddiesserver.repository.foundation.SchoolRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.SocialIdentityRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -38,6 +40,9 @@ class AccountServiceTest {
     @jakarta.annotation.Resource
     private SocialIdentityRepository socialIdentityRepository;
 
+    @jakarta.annotation.Resource
+    private SchoolRepository schoolRepository;
+
     @Test
     void registerOrFindSocialAccountIsIdempotentForProviderIdentity() {
         SocialAccountCommand command = new SocialAccountCommand(
@@ -63,13 +68,16 @@ class AccountServiceTest {
                 "member@example.com",
                 null
         ));
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("KAIST")
+                .build());
 
         AccountProfile profile = accountService.completeProfile(
                 account.getId(),
                 new AccountProfileCommand(
                         "Jane",
                         LocalDate.of(2000, 1, 1),
-                        "KAIST",
+                        school.getId(),
                         "20260001",
                         ProfileGender.FEMALE,
                         "010-0000-0000"
@@ -77,6 +85,7 @@ class AccountServiceTest {
         );
 
         assertThat(profile.getAccountId()).isEqualTo(account.getId());
+        assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
