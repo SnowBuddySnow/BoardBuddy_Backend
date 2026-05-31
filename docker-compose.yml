@@ -15,10 +15,22 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
       SPRING_FLYWAY_ENABLED: "true"
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
-      JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production}
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
+      KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-your-kakao-client-id}
+      KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
+      KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:8080/api/auth/kakao/callback}
+      NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-your-naver-client-id}
+      NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-your-naver-client-secret}
+      NAVER_REDIRECT_URI: ${NAVER_REDIRECT_URI:-http://localhost:8080/api/auth/naver/callback}
       JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseContainerSupport}
     ports:
       - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
     restart: unless-stopped
     networks:
       - boardbuddy-network

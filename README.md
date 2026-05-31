@@ -25,4 +25,13 @@ Spring Boot backend migrated from the legacy `BoardBuddies/server` project.
 ./gradlew test
 ```
 
+Copy `.env.example` to `.env` for Docker Compose based local runs, then replace placeholder OAuth/JWT values:
+
+```bash
+docker compose config
+docker compose up --build
+```
+
+Required runtime configuration is documented in `.env.example`. Production startup rejects missing or placeholder JWT/OAuth settings.
+
 The legacy server used H2/PostgreSQL and Redis/Redisson. The migrated backend targets MySQL with Flyway-managed schema and database-level optimistic locking instead of Redis-based reservation locks.
