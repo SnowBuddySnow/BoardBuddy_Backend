@@ -62,6 +62,9 @@ public class PartyMember {
     @Column(name = "left_at")
     private LocalDateTime leftAt;
 
+    @Column(name = "active_key", insertable = false, updatable = false, length = 32)
+    private String activeKey;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -69,4 +72,9 @@ public class PartyMember {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void leave() {
+        this.status = PartyMemberStatus.LEFT;
+        this.leftAt = LocalDateTime.now();
+    }
 }

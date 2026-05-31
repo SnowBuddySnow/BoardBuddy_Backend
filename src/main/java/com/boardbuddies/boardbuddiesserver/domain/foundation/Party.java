@@ -80,4 +80,31 @@ public class Party {
 
     @Column(name = "canceled_at")
     private LocalDateTime canceledAt;
+
+    public boolean isOpenForDirectJoin() {
+        return this.status == PartyStatus.OPEN && this.joinPolicy == PartyJoinPolicy.OPEN_JOIN;
+    }
+
+    public void markFull() {
+        this.status = PartyStatus.FULL;
+    }
+
+    public void reopen() {
+        if (this.status == PartyStatus.FULL) {
+            this.status = PartyStatus.OPEN;
+        }
+    }
+
+    public void cancel() {
+        this.status = PartyStatus.CANCELED;
+        this.canceledAt = LocalDateTime.now();
+    }
+
+    public boolean isHostedBy(Account account) {
+        return this.hostAccount.getId().equals(account.getId());
+    }
+
+    public void touchForOptimisticLock() {
+        this.updatedAt = LocalDateTime.now();
+    }
 }
