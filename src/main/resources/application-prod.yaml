@@ -20,8 +20,32 @@ spring:
         format_sql: true
     database-platform: org.hibernate.dialect.MySQLDialect
 
-# JWT 설정 (환경변수 주입)
-jwt:
-  secret: ${JWT_SECRET}
-  access-token-expiration: 3600000  # 1시간
-  refresh-token-expiration: 604800000  # 7일
+boardbuddy:
+  auth:
+    jwt:
+      secret: ${JWT_SECRET}
+      access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:3600000}
+      refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:604800000}
+    oauth:
+      kakao:
+        client-id: ${KAKAO_CLIENT_ID}
+        client-secret: ${KAKAO_CLIENT_SECRET:}
+        redirect-uri: ${KAKAO_REDIRECT_URI}
+        token-uri: ${KAKAO_TOKEN_URI:https://kauth.kakao.com/oauth/token}
+        user-info-uri: ${KAKAO_USER_INFO_URI:https://kapi.kakao.com/v2/user/me}
+      naver:
+        client-id: ${NAVER_CLIENT_ID}
+        client-secret: ${NAVER_CLIENT_SECRET}
+        redirect-uri: ${NAVER_REDIRECT_URI}
+        token-uri: ${NAVER_TOKEN_URI:https://nid.naver.com/oauth2.0/token}
+        user-info-uri: ${NAVER_USER_INFO_URI:https://openapi.naver.com/v1/nid/me}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

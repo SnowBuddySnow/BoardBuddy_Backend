@@ -1,5 +1,6 @@
 package com.boardbuddies.boardbuddiesserver.api.foundation;
 
+import com.boardbuddies.boardbuddiesserver.config.foundation.CurrentAccount;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.Account;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.AccountProfile;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.AccountStatus;
@@ -8,6 +9,7 @@ import com.boardbuddies.boardbuddiesserver.domain.foundation.SocialLoginProvider
 import com.boardbuddies.boardbuddiesserver.dto.common.ApiResponse;
 import com.boardbuddies.boardbuddiesserver.service.foundation.AccountProfileCommand;
 import com.boardbuddies.boardbuddiesserver.service.foundation.AccountService;
+import com.boardbuddies.boardbuddiesserver.service.foundation.FoundationJwtService;
 import com.boardbuddies.boardbuddiesserver.service.foundation.SocialAccountCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -31,6 +33,7 @@ import java.time.LocalDate;
 public class AccountController {
 
     private final AccountService accountService;
+    private final FoundationJwtService jwtService;
 
     @PostMapping("/social")
     public ResponseEntity<ApiResponse<AccountResponse>> registerOrFindSocialAccount(
@@ -44,14 +47,21 @@ public class AccountController {
         ));
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "Account resolved", AccountResponse.from(account)));
+                .body(ApiResponse.success(201, "Account resolved", AccountResponse.from(
+                        account,
+                        jwtService.generateAccessToken(account.getId())
+                )));
     }
 
     @PutMapping("/{accountId}/profile")
     public ResponseEntity<ApiResponse<AccountProfileResponse>> completeProfile(
             @PathVariable Long accountId,
+            @CurrentAccount Long currentAccountId,
             @Valid @RequestBody AccountProfileRequest request
     ) {
+        if (!accountId.equals(currentAccountId)) {
+            throw new IllegalStateException("Cannot update another account profile");
+        }
         AccountProfile profile = accountService.completeProfile(accountId, new AccountProfileCommand(
                 request.displayName(),
                 request.birthDate(),
@@ -84,10 +94,11 @@ public class AccountController {
 
     public record AccountResponse(
             Long accountId,
-            AccountStatus status
+            AccountStatus status,
+            String accessToken
     ) {
-        static AccountResponse from(Account account) {
-            return new AccountResponse(account.getId(), account.getStatus());
+        static AccountResponse from(Account account, String accessToken) {
+            return new AccountResponse(account.getId(), account.getStatus(), accessToken);
         }
     }
 

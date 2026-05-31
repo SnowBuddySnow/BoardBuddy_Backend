@@ -17,6 +17,7 @@ import com.boardbuddies.boardbuddiesserver.repository.foundation.CrewMembershipR
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationBookingRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationDayRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.SchoolRepository;
+import com.boardbuddies.boardbuddiesserver.service.foundation.FoundationJwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,9 @@ class FoundationApiIntegrationTest {
     @Autowired
     private SchoolRepository schoolRepository;
 
+    @Autowired
+    private FoundationJwtService jwtService;
+
     @Test
     void accountRequestLifecyclePersistsThroughControllerServiceAndMySql() throws Exception {
         String socialPayload = objectMapper.writeValueAsString(Map.of(
@@ -108,6 +112,7 @@ class FoundationApiIntegrationTest {
 
         JsonNode socialJson = objectMapper.readTree(socialResponse);
         long accountId = socialJson.path("data").path("accountId").asLong();
+        String accessToken = socialJson.path("data").path("accessToken").asText();
         School school = schoolRepository.saveAndFlush(School.builder()
                 .name("KAIST")
                 .build());
@@ -122,6 +127,7 @@ class FoundationApiIntegrationTest {
         ));
 
         mockMvc.perform(put("/api/accounts/{accountId}/profile", accountId)
+                        .header("Authorization", bearer(accessToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload))
                 .andExpect(status().isOk())
@@ -157,11 +163,11 @@ class FoundationApiIntegrationTest {
 
         LocalDate reservationDate = LocalDate.now().plusDays(30);
         String payload = objectMapper.writeValueAsString(Map.of(
-                "accountId", account.getId(),
                 "dates", java.util.List.of(reservationDate.toString())
         ));
 
         mockMvc.perform(post("/api/crews/{crewId}/reservations", crew.getId())
+                        .header("Authorization", bearer(account))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
@@ -171,5 +177,13 @@ class FoundationApiIntegrationTest {
                 .orElseThrow();
         assertThat(reservationBookingRepository.countByReservationDayAndStatus(reservationDay, ReservationStatus.CONFIRMED))
                 .isEqualTo(1);
+    }
+
+    private String bearer(Account account) {
+        return bearer(jwtService.generateAccessToken(account.getId()));
+    }
+
+    private String bearer(String token) {
+        return "Bearer " + token;
     }
 }

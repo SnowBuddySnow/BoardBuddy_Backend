@@ -1,5 +1,6 @@
 package com.boardbuddies.boardbuddiesserver.api.foundation;
 
+import com.boardbuddies.boardbuddiesserver.config.foundation.CurrentAccount;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.Party;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.PartyJoinPolicy;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.PartyMember;
@@ -39,9 +40,10 @@ public class PartyController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<PartyResponse>> createParty(
+            @CurrentAccount Long accountId,
             @Valid @RequestBody PartyCreateRequest request
     ) {
-        Party party = partyService.createParty(request.hostAccountId(), new CreatePartyCommand(
+        Party party = partyService.createParty(accountId, new CreatePartyCommand(
                 request.title(),
                 request.description(),
                 request.startsAt(),
@@ -79,9 +81,9 @@ public class PartyController {
     @PostMapping("/{partyId}/members")
     public ResponseEntity<ApiResponse<PartyMemberResponse>> joinParty(
             @PathVariable Long partyId,
-            @Valid @RequestBody PartyJoinRequest request
+            @CurrentAccount Long accountId
     ) {
-        PartyMember member = partyService.joinParty(request.accountId(), partyId);
+        PartyMember member = partyService.joinParty(accountId, partyId);
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(201, "Party joined", PartyMemberResponse.from(member)));
@@ -90,7 +92,7 @@ public class PartyController {
     @DeleteMapping("/{partyId}/members/me")
     public ResponseEntity<ApiResponse<Void>> leaveParty(
             @PathVariable Long partyId,
-            @RequestParam Long accountId
+            @CurrentAccount Long accountId
     ) {
         partyService.leaveParty(accountId, partyId);
 
@@ -100,9 +102,9 @@ public class PartyController {
     @PostMapping("/{partyId}/cancel")
     public ResponseEntity<ApiResponse<PartyResponse>> cancelParty(
             @PathVariable Long partyId,
-            @Valid @RequestBody PartyCancelRequest request
+            @CurrentAccount Long accountId
     ) {
-        Party party = partyService.cancelParty(request.hostAccountId(), partyId);
+        Party party = partyService.cancelParty(accountId, partyId);
 
         return ResponseEntity.ok(ApiResponse.success(200, "Party canceled", PartyResponse.from(
                 party,
@@ -111,23 +113,12 @@ public class PartyController {
     }
 
     public record PartyCreateRequest(
-            @NotNull Long hostAccountId,
             @NotBlank @Size(max = 100) String title,
             String description,
             @NotNull LocalDateTime startsAt,
             @NotBlank @Size(max = 200) String locationName,
             @Min(1) @Max(100) Integer capacity,
             PartyJoinPolicy joinPolicy
-    ) {
-    }
-
-    public record PartyJoinRequest(
-            @NotNull Long accountId
-    ) {
-    }
-
-    public record PartyCancelRequest(
-            @NotNull Long hostAccountId
     ) {
     }
 

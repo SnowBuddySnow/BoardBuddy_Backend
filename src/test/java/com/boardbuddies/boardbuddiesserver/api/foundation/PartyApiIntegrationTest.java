@@ -8,6 +8,7 @@ import com.boardbuddies.boardbuddiesserver.domain.foundation.PartyStatus;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.AccountRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.PartyMemberRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.PartyRepository;
+import com.boardbuddies.boardbuddiesserver.service.foundation.FoundationJwtService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -67,13 +68,15 @@ class PartyApiIntegrationTest {
     @Autowired
     private PartyMemberRepository partyMemberRepository;
 
+    @Autowired
+    private FoundationJwtService jwtService;
+
     @Test
     void partyLifecyclePersistsThroughControllerServiceAndMySql() throws Exception {
         Account host = saveActiveAccount();
         Account member = saveActiveAccount();
 
         String createPayload = objectMapper.writeValueAsString(Map.of(
-                "hostAccountId", host.getId(),
                 "title", "Friday Night Ride",
                 "description", "Open group session.",
                 "startsAt", LocalDateTime.now().plusDays(14).withNano(0).toString(),
@@ -83,6 +86,7 @@ class PartyApiIntegrationTest {
         ));
 
         String createResponse = mockMvc.perform(post("/api/parties")
+                        .header("Authorization", bearer(host))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createPayload))
                 .andExpect(status().isCreated())
@@ -99,12 +103,8 @@ class PartyApiIntegrationTest {
         assertThat(partyMemberRepository.countByPartyAndStatus(party, PartyMemberStatus.JOINED))
                 .isEqualTo(1);
 
-        String joinPayload = objectMapper.writeValueAsString(Map.of(
-                "accountId", member.getId()
-        ));
         mockMvc.perform(post("/api/parties/{partyId}/members", partyId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(joinPayload))
+                        .header("Authorization", bearer(member)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.partyId").value(partyId))
                 .andExpect(jsonPath("$.data.accountId").value(member.getId()))
@@ -113,28 +113,26 @@ class PartyApiIntegrationTest {
         assertThat(partyMemberRepository.countByPartyAndStatus(party, PartyMemberStatus.JOINED))
                 .isEqualTo(2);
 
-        mockMvc.perform(get("/api/parties"))
+        mockMvc.perform(get("/api/parties")
+                        .header("Authorization", bearer(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].partyId").value(partyId));
 
-        mockMvc.perform(get("/api/parties/{partyId}", partyId))
+        mockMvc.perform(get("/api/parties/{partyId}", partyId)
+                        .header("Authorization", bearer(member)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.partyId").value(partyId))
                 .andExpect(jsonPath("$.data.joinedCount").value(2));
 
         mockMvc.perform(delete("/api/parties/{partyId}/members/me", partyId)
-                        .queryParam("accountId", String.valueOf(member.getId())))
+                        .header("Authorization", bearer(member)))
                 .andExpect(status().isOk());
 
         assertThat(partyMemberRepository.countByPartyAndStatus(party, PartyMemberStatus.JOINED))
                 .isEqualTo(1);
 
-        String cancelPayload = objectMapper.writeValueAsString(Map.of(
-                "hostAccountId", host.getId()
-        ));
         mockMvc.perform(post("/api/parties/{partyId}/cancel", partyId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(cancelPayload))
+                        .header("Authorization", bearer(host)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("CANCELED"));
 
@@ -143,9 +141,68 @@ class PartyApiIntegrationTest {
                 .isEqualTo(PartyStatus.CANCELED);
     }
 
+    @Test
+    void partyRequestsUseAuthenticatedAccountInsteadOfClientSuppliedAccountIds() throws Exception {
+        Account host = saveActiveAccount();
+        Account other = saveActiveAccount();
+
+        String createPayload = objectMapper.writeValueAsString(Map.of(
+                "hostAccountId", other.getId(),
+                "title", "Authenticated Host Wins",
+                "description", "Spoofed hostAccountId must be ignored.",
+                "startsAt", LocalDateTime.now().plusDays(14).withNano(0).toString(),
+                "locationName", "Main Slope",
+                "capacity", 10,
+                "joinPolicy", "OPEN_JOIN"
+        ));
+
+        String createResponse = mockMvc.perform(post("/api/parties")
+                        .header("Authorization", bearer(host))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPayload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.hostAccountId").value(host.getId()))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long partyId = objectMapper.readTree(createResponse).path("data").path("partyId").asLong();
+
+        String joinPayload = objectMapper.writeValueAsString(Map.of(
+                "accountId", other.getId()
+        ));
+        mockMvc.perform(post("/api/parties/{partyId}/members", partyId)
+                        .header("Authorization", bearer(host))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(joinPayload))
+                .andExpect(status().isBadRequest());
+
+        Party party = partyRepository.findById(partyId).orElseThrow();
+        assertThat(partyMemberRepository.countByPartyAndStatus(party, PartyMemberStatus.JOINED))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void partyEndpointsRejectUnauthenticatedRequests() throws Exception {
+        String createPayload = objectMapper.writeValueAsString(Map.of(
+                "title", "No Auth",
+                "startsAt", LocalDateTime.now().plusDays(14).withNano(0).toString(),
+                "locationName", "Main Slope"
+        ));
+
+        mockMvc.perform(post("/api/parties")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createPayload))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value(401));
+    }
+
     private Account saveActiveAccount() {
         return accountRepository.saveAndFlush(Account.builder()
                 .status(AccountStatus.ACTIVE)
                 .build());
+    }
+
+    private String bearer(Account account) {
+        return "Bearer " + jwtService.generateAccessToken(account.getId());
     }
 }

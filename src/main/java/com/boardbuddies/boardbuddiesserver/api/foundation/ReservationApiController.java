@@ -1,5 +1,6 @@
 package com.boardbuddies.boardbuddiesserver.api.foundation;
 
+import com.boardbuddies.boardbuddiesserver.config.foundation.CurrentAccount;
 import com.boardbuddies.boardbuddiesserver.domain.foundation.ReservationStatus;
 import com.boardbuddies.boardbuddiesserver.dto.common.ApiResponse;
 import com.boardbuddies.boardbuddiesserver.service.foundation.ReservationBookingResult;
@@ -29,22 +30,22 @@ public class ReservationApiController {
     @PostMapping
     public ResponseEntity<ApiResponse<ReservationCreateResponse>> reserve(
             @PathVariable Long crewId,
+            @CurrentAccount Long accountId,
             @Valid @RequestBody ReservationCreateRequest request
     ) {
         List<ReservationResultResponse> results = request.dates().stream()
                 .map(date -> ReservationResultResponse.from(
                         date,
-                        reservationBookingService.reserveMember(request.accountId(), crewId, date)
+                        reservationBookingService.reserveMember(accountId, crewId, date)
                 ))
                 .toList();
 
-        ReservationCreateResponse response = new ReservationCreateResponse(crewId, request.accountId(), results);
+        ReservationCreateResponse response = new ReservationCreateResponse(crewId, accountId, results);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(201, "Reservation request processed", response));
     }
 
     public record ReservationCreateRequest(
-            @NotNull Long accountId,
             @NotEmpty List<@NotNull LocalDate> dates
     ) {
     }
