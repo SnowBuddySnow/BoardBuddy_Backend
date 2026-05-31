@@ -82,4 +82,8 @@ public class CoreCrew {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public boolean isActive() {
+        return this.status == CrewStatus.ACTIVE;
+    }
 }

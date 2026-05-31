@@ -47,4 +47,12 @@ public class Account {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void activate() {
+        this.status = AccountStatus.ACTIVE;
+    }
+
+    public boolean isActive() {
+        return this.status == AccountStatus.ACTIVE;
+    }
 }
