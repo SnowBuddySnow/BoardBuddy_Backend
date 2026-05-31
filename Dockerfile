@@ -1,11 +1,29 @@
-FROM amazoncorretto:17
+FROM eclipse-temurin:17-jdk-jammy AS build
+
+WORKDIR /workspace
+
+COPY gradlew settings.gradle build.gradle ./
+COPY gradle ./gradle
+RUN chmod +x gradlew && ./gradlew --no-daemon dependencies
+
+COPY src ./src
+RUN ./gradlew --no-daemon bootJar -x test
+
+FROM eclipse-temurin:17-jre-jammy
+
+RUN groupadd --system boardbuddy \
+    && useradd --system --gid boardbuddy --home-dir /app --shell /usr/sbin/nologin boardbuddy
 
 WORKDIR /app
 
-# JAR 파일을 컨테이너로 복사
-# build/libs/*.jar 패턴으로 복사하되, plain.jar는 제외하는 것이 좋음.
-# 보통 bootJar 태스크가 실행되면 -SNAPSHOT.jar 가 생성됨.
-COPY build/libs/*.jar app.jar
+COPY --from=build /workspace/build/libs/*.jar /app/app.jar
 
-# 실행
-ENTRYPOINT ["java", "-jar", "app.jar"]
+RUN chown -R boardbuddy:boardbuddy /app
+
+USER boardbuddy
+
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseContainerSupport"
+
+EXPOSE 8080
+
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

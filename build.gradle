@@ -32,7 +32,6 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-aop' // AOP support for @Transactional
     implementation 'org.flywaydb:flyway-core'
     implementation 'org.flywaydb:flyway-mysql'
-    implementation 'org.redisson:redisson-spring-boot-starter:3.30.0' // Redis & Redisson
     
     // JWT
     implementation 'io.jsonwebtoken:jjwt-api:0.12.3'

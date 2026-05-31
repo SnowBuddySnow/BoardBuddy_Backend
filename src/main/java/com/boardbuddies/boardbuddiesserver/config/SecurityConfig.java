@@ -36,7 +36,6 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/api/auth/**",      // 로그인, 회원가입
                     "/api/test/**",      // 테스트
-                    "/h2-console/**",    // H2 콘솔
                     "/error"
                 ).permitAll()
                 
@@ -55,4 +54,3 @@ public class SecurityConfig {
         return http.build();
     }
 }
-

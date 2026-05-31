@@ -6,7 +6,7 @@ import com.boardbuddies.boardbuddiesserver.domain.User;
 import com.boardbuddies.boardbuddiesserver.dto.common.ApiResponse;
 import com.boardbuddies.boardbuddiesserver.dto.user.UserResponse;
 import com.boardbuddies.boardbuddiesserver.repository.UserRepository;
-import com.boardbuddies.boardbuddiesserver.service.RedisTokenService;
+import com.boardbuddies.boardbuddiesserver.service.TokenService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,7 +38,7 @@ public class UserController {
 
     private final UserRepository userRepository;
     private final ReservationRepository reservationRepository;
-    private final RedisTokenService redisTokenService;
+    private final TokenService tokenService;
     private final CrewApplicationService crewApplicationService;
 
     /**
@@ -146,7 +146,7 @@ public class UserController {
         userRepository.delete(user);
 
         // 3. 리프레시 토큰 삭제
-        redisTokenService.deleteRefreshToken(userId);
+        tokenService.deleteRefreshToken(userId);
 
         return ResponseEntity.ok(
                 ApiResponse.success(200, "회원 탈퇴가 완료되었습니다.", null));

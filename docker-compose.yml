@@ -1,54 +1,56 @@
-version: '3.8'
-
 services:
   app:
-    image: ${DOCKER_USERNAME}/boardbuddy-server:${TAG:-latest}
-    container_name: boardbuddy-server
-    ports:
-      - "8080:8080"
-    environment:
-      - SPRING_PROFILES_ACTIVE=prod
-      - SPRING_DATASOURCE_URL=${DB_URL}
-      - SPRING_DATASOURCE_USERNAME=${DB_USERNAME}
-      - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD}
-      - JWT_SECRET=${JWT_SECRET}
-      - SPRING_DATA_REDIS_HOST=redis
-      - SPRING_DATA_REDIS_PORT=6379
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: boardbuddy-backend:${TAG:-latest}
+    container_name: boardbuddy-backend
     depends_on:
-      - db
-      - redis
-    restart: always
-    volumes:
-      - ./uploads:/app/uploads
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/${MYSQL_DATABASE:-boardbuddy}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-boardbuddy}
+      SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
+      SPRING_FLYWAY_ENABLED: "true"
+      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+UseContainerSupport}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    restart: unless-stopped
     networks:
       - boardbuddy-network
 
   db:
-    image: postgres:15-alpine
-    container_name: boardbuddy-db
-    ports:
-      - "5432:5432"
+    image: mysql:8.4
+    container_name: boardbuddy-mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
     environment:
-      - POSTGRES_DB=${DB_NAME}
-      - POSTGRES_USER=${DB_USERNAME}
-      - POSTGRES_PASSWORD=${DB_PASSWORD}
-    volumes:
-      - db_data:/var/lib/postgresql/data
-    restart: always
-    networks:
-      - boardbuddy-network
-
-  redis:
-    image: redis:alpine
-    container_name: boardbuddy-redis
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-boardbuddy}
+      MYSQL_USER: ${MYSQL_USER:-boardbuddy}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-boardbuddy-root}
+      TZ: Asia/Seoul
     ports:
-      - "6379:6379"
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u$${MYSQL_USER} -p$${MYSQL_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
     networks:
       - boardbuddy-network
 
 volumes:
   db_data:
-
 
 networks:
   boardbuddy-network:

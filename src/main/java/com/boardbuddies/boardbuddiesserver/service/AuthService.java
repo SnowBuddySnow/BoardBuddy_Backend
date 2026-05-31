@@ -21,7 +21,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final SocialLoginService socialLoginService;
     private final JwtUtil jwtUtil;
-    private final RedisTokenService redisTokenService;
+    private final TokenService tokenService;
     private final com.boardbuddies.boardbuddiesserver.config.JwtProperties jwtProperties;
 
     /**
@@ -46,8 +46,7 @@ public class AuthService {
             String accessToken = jwtUtil.generateAccessToken(user.getId());
             String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
-            // 리프레시 토큰 Redis 저장
-            redisTokenService.saveRefreshToken(user.getId(), refreshToken, jwtProperties.getRefreshTokenExpiration());
+            tokenService.saveRefreshToken(user.getId(), refreshToken, jwtProperties.getRefreshTokenExpiration());
 
             return SocialLoginResponse.builder()
                     .type(AuthType.Login)
@@ -135,8 +134,7 @@ public class AuthService {
         String accessToken = jwtUtil.generateAccessToken(user.getId());
         String refreshToken = jwtUtil.generateRefreshToken(user.getId());
 
-        // 리프레시 토큰 Redis 저장
-        redisTokenService.saveRefreshToken(user.getId(), refreshToken, jwtProperties.getRefreshTokenExpiration());
+        tokenService.saveRefreshToken(user.getId(), refreshToken, jwtProperties.getRefreshTokenExpiration());
 
         return SocialLoginResponse.builder()
                 .type(AuthType.Signup)
@@ -171,10 +169,8 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new RuntimeException("사용자를 찾을 수 없습니다."));
 
-        // DB 조회 대신 Redis 조회
-        String savedRefreshToken = redisTokenService.getRefreshToken(userId);
+        String savedRefreshToken = tokenService.getRefreshToken(userId);
 
-        // Redis에 저장된 리프레시 토큰과 비교
         if (!refreshToken.equals(savedRefreshToken)) {
             throw new RuntimeException("유효하지 않은 리프레시 토큰입니다.");
         }
@@ -184,7 +180,7 @@ public class AuthService {
         String newRefreshToken = jwtUtil.generateRefreshToken(user.getId());
 
         // 새로운 리프레시 토큰 저장 (기존 삭제 후 저장과 동일 효과)
-        redisTokenService.saveRefreshToken(user.getId(), newRefreshToken, jwtProperties.getRefreshTokenExpiration());
+        tokenService.saveRefreshToken(user.getId(), newRefreshToken, jwtProperties.getRefreshTokenExpiration());
 
         log.info("토큰 재발급 완료: userId={}", user.getId());
 
@@ -209,7 +205,7 @@ public class AuthService {
         Long userId = jwtUtil.getUserIdFromToken(accessToken);
 
         // 1. Refresh Token 삭제
-        redisTokenService.deleteRefreshToken(userId);
+        tokenService.deleteRefreshToken(userId);
 
         // 2. Access Token 블랙리스트 등록
         // 남은 유효 시간 계산
@@ -218,7 +214,7 @@ public class AuthService {
         long ttl = expiration - now;
 
         if (ttl > 0) {
-            redisTokenService.setBlackList(accessToken, ttl);
+            tokenService.setBlackList(accessToken, ttl);
         }
     }
 }

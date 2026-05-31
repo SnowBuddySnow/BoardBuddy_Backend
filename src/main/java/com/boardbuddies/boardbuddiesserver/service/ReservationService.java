@@ -10,8 +10,6 @@ import com.boardbuddies.boardbuddiesserver.repository.ReservationRepository;
 import com.boardbuddies.boardbuddiesserver.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,7 +30,6 @@ public class ReservationService {
     private final UserRepository userRepository;
     private final GuestRepository guestRepository;
     private final ReservationRepository reservationRepository;
-    private final RedissonClient redissonClient;
     private final TransactionTemplate transactionTemplate;
 
     /**
@@ -131,28 +128,7 @@ public class ReservationService {
     }
 
     private Reservation processSingleReservationWithLock(User user, Crew crew, LocalDate date, Guest guest) {
-        String lockKey = "lock:reservation:" + crew.getId() + ":" + date;
-        // 락 획득 시도
-        RLock lock = redissonClient.getLock(lockKey);
-
-        try {
-            // waitTime: 락 획득 대기 시간 (5초), leaseTime: 락 보유 시간 (3초 - 자동 해제)
-            boolean available = lock.tryLock(5, 3, java.util.concurrent.TimeUnit.SECONDS);
-            if (!available) {
-                throw new RuntimeException("접속량이 많아 처리가 지연되고 있습니다. 잠시 후 다시 시도해주세요.");
-            }
-
-            // 트랜잭션 템플릿을 사용하여 트랜잭션 보장
-            return transactionTemplate.execute(status -> processSingleReservationLogic(user, crew, date, guest));
-
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt(); // 인터럽트 상태 복구
-            throw new RuntimeException("서버 오류가 발생했습니다.");
-        } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();
-            }
-        }
+        return transactionTemplate.execute(status -> processSingleReservationLogic(user, crew, date, guest));
     }
 
     protected Reservation processSingleReservationLogic(User user, Crew crew, LocalDate date, Guest guest) {
