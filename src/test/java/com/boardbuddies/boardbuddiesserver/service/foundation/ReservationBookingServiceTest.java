@@ -15,12 +15,10 @@ import com.boardbuddies.boardbuddiesserver.repository.foundation.CrewMembershipR
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationBookingRepository;
 import com.boardbuddies.boardbuddiesserver.repository.foundation.ReservationDayRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,8 +46,6 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.jpa.properties.hibernate.jdbc.time_zone=UTC"
 })
 @Import({ReservationBookingService.class, ReservationBookingServiceTest.TransactionTemplateConfig.class})
-@EntityScan(basePackageClasses = Account.class)
-@EnableJpaRepositories(basePackageClasses = AccountRepository.class)
 class ReservationBookingServiceTest {
 
     private static final AtomicInteger CREW_SEQUENCE = new AtomicInteger();
