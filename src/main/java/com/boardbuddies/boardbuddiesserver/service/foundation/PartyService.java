@@ -34,7 +34,7 @@ public class PartyService {
 
     @Transactional
     public Party createParty(Long hostAccountId, CreatePartyCommand command) {
-        Account host = findAccount(hostAccountId);
+        Account host = findActiveAccount(hostAccountId);
         int capacity = command.capacity() == null ? Party.DEFAULT_CAPACITY : command.capacity();
         if (capacity <= 0) {
             throw new IllegalArgumentException("Party capacity must be greater than zero");
@@ -74,6 +74,11 @@ public class PartyService {
     @Transactional(readOnly = true)
     public Party getParty(Long partyId) {
         return findParty(partyId);
+    }
+
+    @Transactional(readOnly = true)
+    public long countJoinedMembers(Long partyId) {
+        return partyMemberRepository.countByPartyIdAndStatus(partyId, PartyMemberStatus.JOINED);
     }
 
     public PartyMember joinParty(Long accountId, Long partyId) {
@@ -119,7 +124,7 @@ public class PartyService {
     }
 
     private PartyMember joinPartyOnce(Long accountId, Long partyId) {
-        Account account = findAccount(accountId);
+        Account account = findActiveAccount(accountId);
         Party party = findParty(partyId);
 
         if (!party.isOpenForDirectJoin()) {
@@ -158,8 +163,16 @@ public class PartyService {
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
     }
 
+    private Account findActiveAccount(Long accountId) {
+        Account account = findAccount(accountId);
+        if (!account.isActive()) {
+            throw new IllegalStateException("Only active accounts can use party features");
+        }
+        return account;
+    }
+
     private Party findParty(Long partyId) {
-        return partyRepository.findById(partyId)
+        return partyRepository.findWithHostAccountById(partyId)
                 .orElseThrow(() -> new IllegalArgumentException("Party not found: " + partyId));
     }
 }

@@ -101,6 +101,22 @@ class PartyServiceTest {
     }
 
     @Test
+    void pendingAccountCannotCreateOrJoinParty() {
+        Account host = saveActiveAccount();
+        Account pendingAccount = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.PENDING_PROFILE)
+                .build());
+        Party party = partyService.createParty(host.getId(), command(10));
+
+        assertThatThrownBy(() -> partyService.createParty(pendingAccount.getId(), command(10)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Only active accounts");
+        assertThatThrownBy(() -> partyService.joinParty(pendingAccount.getId(), party.getId()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Only active accounts");
+    }
+
+    @Test
     void partyCannotExceedCapacity() {
         Account host = saveActiveAccount();
         Account firstMember = saveActiveAccount();

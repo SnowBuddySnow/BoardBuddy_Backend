@@ -13,6 +13,8 @@ public interface PartyMemberRepository extends JpaRepository<PartyMember, Long> 
 
     long countByPartyAndStatus(Party party, PartyMemberStatus status);
 
+    long countByPartyIdAndStatus(Long partyId, PartyMemberStatus status);
+
     boolean existsByPartyAndAccountAndStatus(Party party, Account account, PartyMemberStatus status);
 
     Optional<PartyMember> findByPartyAndAccountAndStatus(Party party, Account account, PartyMemberStatus status);
