@@ -1,0 +1,172 @@
+package com.boardbuddy.boardbuddyserver.party.ui;
+
+import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
+import com.boardbuddy.boardbuddyserver.party.domain.Party;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyJoinPolicy;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyMember;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyMemberRole;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyMemberStatus;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyStatus;
+import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
+import com.boardbuddy.boardbuddyserver.party.application.CreatePartyCommand;
+import com.boardbuddy.boardbuddyserver.party.application.PartyService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/parties")
+@RequiredArgsConstructor
+public class PartyController {
+
+    private final PartyService partyService;
+
+    @PostMapping
+    public ResponseEntity<ApiResponse<PartyResponse>> createParty(
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody PartyCreateRequest request
+    ) {
+        Party party = partyService.createParty(accountId, new CreatePartyCommand(
+                request.title(),
+                request.description(),
+                request.startsAt(),
+                request.locationName(),
+                request.capacity(),
+                request.joinPolicy()
+        ));
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "Party created", PartyResponse.from(
+                        party,
+                        partyService.countJoinedMembers(party.getId())
+                )));
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<PartyResponse>>> listOpenParties() {
+        List<PartyResponse> response = partyService.listOpenParties().stream()
+                .map(party -> PartyResponse.from(party, partyService.countJoinedMembers(party.getId())))
+                .toList();
+
+        return ResponseEntity.ok(ApiResponse.success(200, "Parties found", response));
+    }
+
+    @GetMapping("/{partyId}")
+    public ResponseEntity<ApiResponse<PartyResponse>> getParty(@PathVariable Long partyId) {
+        Party party = partyService.getParty(partyId);
+
+        return ResponseEntity.ok(ApiResponse.success(200, "Party found", PartyResponse.from(
+                party,
+                partyService.countJoinedMembers(partyId)
+        )));
+    }
+
+    @PostMapping("/{partyId}/members")
+    public ResponseEntity<ApiResponse<PartyMemberResponse>> joinParty(
+            @PathVariable Long partyId,
+            @CurrentAccount Long accountId
+    ) {
+        PartyMember member = partyService.joinParty(accountId, partyId);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "Party joined", PartyMemberResponse.from(member)));
+    }
+
+    @DeleteMapping("/{partyId}/members/me")
+    public ResponseEntity<ApiResponse<Void>> leaveParty(
+            @PathVariable Long partyId,
+            @CurrentAccount Long accountId
+    ) {
+        partyService.leaveParty(accountId, partyId);
+
+        return ResponseEntity.ok(ApiResponse.success(200, "Party left"));
+    }
+
+    @PostMapping("/{partyId}/cancel")
+    public ResponseEntity<ApiResponse<PartyResponse>> cancelParty(
+            @PathVariable Long partyId,
+            @CurrentAccount Long accountId
+    ) {
+        Party party = partyService.cancelParty(accountId, partyId);
+
+        return ResponseEntity.ok(ApiResponse.success(200, "Party canceled", PartyResponse.from(
+                party,
+                partyService.countJoinedMembers(partyId)
+        )));
+    }
+
+    public record PartyCreateRequest(
+            @NotBlank @Size(max = 100) String title,
+            String description,
+            @NotNull LocalDateTime startsAt,
+            @NotBlank @Size(max = 200) String locationName,
+            @Min(1) @Max(100) Integer capacity,
+            PartyJoinPolicy joinPolicy
+    ) {
+    }
+
+    public record PartyResponse(
+            Long partyId,
+            Long hostAccountId,
+            String title,
+            String description,
+            LocalDateTime startsAt,
+            String locationName,
+            Integer capacity,
+            PartyStatus status,
+            PartyJoinPolicy joinPolicy,
+            long joinedCount
+    ) {
+        static PartyResponse from(Party party, long joinedCount) {
+            return new PartyResponse(
+                    party.getId(),
+                    party.getHostAccount().getId(),
+                    party.getTitle(),
+                    party.getDescription(),
+                    party.getStartsAt(),
+                    party.getLocationName(),
+                    party.getCapacity(),
+                    party.getStatus(),
+                    party.getJoinPolicy(),
+                    joinedCount
+            );
+        }
+    }
+
+    public record PartyMemberResponse(
+            Long partyMemberId,
+            Long partyId,
+            Long accountId,
+            PartyMemberRole role,
+            PartyMemberStatus status,
+            LocalDateTime joinedAt
+    ) {
+        static PartyMemberResponse from(PartyMember member) {
+            return new PartyMemberResponse(
+                    member.getId(),
+                    member.getParty().getId(),
+                    member.getAccount().getId(),
+                    member.getRole(),
+                    member.getStatus(),
+                    member.getJoinedAt()
+            );
+        }
+    }
+}
