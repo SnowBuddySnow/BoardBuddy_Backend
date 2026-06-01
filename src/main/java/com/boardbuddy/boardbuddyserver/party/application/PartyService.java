@@ -1,8 +1,7 @@
 package com.boardbuddy.boardbuddyserver.party.application;
-import com.boardbuddy.boardbuddyserver.account.domain.Account;
-import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.party.domain.Party;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyJoinPolicy;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyMember;
