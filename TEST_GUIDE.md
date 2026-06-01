@@ -1,20 +1,20 @@
-# BoardBuddies Server 테스트 가이드
+# BoardBuddy Server 테스트 가이드
 
 ## 1단계: 애플리케이션 실행
 
 ### 방법 1: Gradle로 실행 (권장)
 ```bash
-cd /Users/iyeonsu/Documents/GitHub/BoardBuddies/server
+cd /Users/iyeonsu/Documents/GitHub/BoardBuddy/server
 ./gradlew bootRun
 ```
 
 ### 방법 2: IDE에서 실행
-IntelliJ에서 `BoardBuddiesServerApplication.java` 파일을 열고 Run 버튼 클릭
+IntelliJ에서 `BoardBuddyServerApplication.java` 파일을 열고 Run 버튼 클릭
 
 ### 실행 확인
 서버가 정상 실행되면 콘솔에 다음과 같은 메시지가 표시됩니다:
 ```
-Started BoardBuddiesServerApplication in X.XXX seconds
+Started BoardBuddyServerApplication in X.XXX seconds
 ```
 
 기본 포트: `http://localhost:8080`

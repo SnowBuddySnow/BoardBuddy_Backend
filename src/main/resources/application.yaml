@@ -24,12 +24,12 @@ logging:
     org.hibernate.SQL: WARN  # SQL 쿼리는 경고 레벨 이상만 출력
     org.hibernate.type.descriptor.sql.BasicBinder: WARN  # 파라미터 바인딩 로그 비활성화
     org.springframework.web: INFO
-    com.boardbuddies: INFO  # 애플리케이션 로그는 INFO 레벨
+    com.boardbuddy: INFO  # 애플리케이션 로그는 INFO 레벨
 
 boardbuddy:
   auth:
     jwt:
-      secret: ${JWT_SECRET:boardbuddies-development-jwt-secret-minimum-32-chars}
+      secret: ${JWT_SECRET:boardbuddy-development-jwt-secret-minimum-32-chars}
       access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:3600000}
       refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:604800000}
     oauth:

@@ -1,6 +1,6 @@
 # BoardBuddy Backend
 
-Spring Boot backend migrated from the legacy `BoardBuddies/server` project.
+Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 
 ## Migration Plan
 

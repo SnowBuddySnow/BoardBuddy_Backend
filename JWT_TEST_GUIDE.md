@@ -8,7 +8,7 @@
 
 ## 1단계: 서버 실행
 
-IntelliJ에서 `BoardBuddiesServerApplication` 실행
+IntelliJ에서 `BoardBuddyServerApplication` 실행
 
 ---
 
