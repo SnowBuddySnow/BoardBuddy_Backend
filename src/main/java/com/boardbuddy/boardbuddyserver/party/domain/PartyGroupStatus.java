@@ -1,8 +1,8 @@
 package com.boardbuddy.boardbuddyserver.party.domain;
 
-public enum PartyStatus {
+public enum PartyGroupStatus {
     OPEN,
     FULL,
-    CANCELED,
-    COMPLETED
+    CLOSED,
+    CANCELED
 }

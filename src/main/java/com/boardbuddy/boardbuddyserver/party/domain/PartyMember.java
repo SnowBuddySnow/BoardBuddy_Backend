@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.party.domain;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.School;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -27,8 +28,8 @@ import java.time.LocalDateTime;
 @Table(
         name = "party_members",
         uniqueConstraints = @UniqueConstraint(
-                name = "uq_party_members_active_account",
-                columnNames = {"party_id", "account_id", "active_key"}
+                name = "uq_party_members_active_event_account",
+                columnNames = {"party_event_id", "account_id", "active_key"}
         )
 )
 @Getter
@@ -42,16 +43,20 @@ public class PartyMember {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "party_id", nullable = false)
-    private Party party;
+    @JoinColumn(name = "party_event_id", nullable = false)
+    private PartyEvent event;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "party_group_id", nullable = false)
+    private PartyGroup group;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false)
     private Account account;
 
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
-    private PartyMemberRole role;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "school_id", nullable = false)
+    private School school;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -73,6 +78,14 @@ public class PartyMember {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public boolean isActiveFor(Account account) {
+        return this.status == PartyMemberStatus.JOINED && this.account.getId().equals(account.getId());
+    }
+
+    public boolean schoolIdEquals(Long schoolId) {
+        return this.school.getId().equals(schoolId);
+    }
 
     public void leave() {
         this.status = PartyMemberStatus.LEFT;
