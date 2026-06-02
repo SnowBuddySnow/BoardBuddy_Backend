@@ -26,7 +26,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 @Entity
 @Table(
@@ -83,14 +85,14 @@ public class ReservationDay {
         return this.bookings.stream()
                 .anyMatch(b -> b.getParticipantAccount() != null 
                         && b.getParticipantAccount().getId().equals(participant.getId())
-                        && b.getStatus() != ReservationStatus.CANCELED);
+                        && b.isActive());
     }
 
     public boolean hasBookingFor(ReservationGuest guest) {
         return this.bookings.stream()
                 .anyMatch(b -> b.getGuest() != null 
                         && b.getGuest().getId().equals(guest.getId())
-                        && b.getStatus() != ReservationStatus.CANCELED);
+                        && b.isActive());
     }
 
     public ReservationBooking createBooking(Account requester, Account participant, ReservationGuest guest) {
@@ -101,25 +103,93 @@ public class ReservationDay {
             throw new IllegalStateException("Guest already has a reservation for this day");
         }
 
-        long confirmedCount = this.bookings.stream()
-                .filter(b -> b.getStatus() == ReservationStatus.CONFIRMED)
-                .count();
-
-        ReservationStatus reservationStatus = this.capacityLimited && confirmedCount >= this.capacity
-                ? ReservationStatus.WAITING
-                : ReservationStatus.CONFIRMED;
-
         ReservationBooking booking = ReservationBooking.builder()
                 .reservationDay(this)
                 .participantAccount(participant)
                 .guest(guest)
                 .requestedByAccount(requester)
-                .status(reservationStatus)
+                .status(ReservationStatus.WAITING)
                 .teachingRequested(false)
                 .build();
+
+        if (hasConfirmableCapacity()) {
+            booking.markConfirmed(LocalDateTime.now());
+        } else {
+            booking.markWaiting(nextWaitlistPosition(), LocalDateTime.now());
+        }
 
         this.bookings.add(booking);
         this.touchForOptimisticLock();
         return booking;
+    }
+
+    public ReservationBooking cancelBooking(Long reservationId, Account requester) {
+        ReservationBooking booking = findActiveBooking(reservationId);
+        if (!booking.getRequestedByAccount().getId().equals(requester.getId())
+                && (booking.getParticipantAccount() == null
+                || !booking.getParticipantAccount().getId().equals(requester.getId()))) {
+            throw new IllegalStateException("Only the requester or participant can cancel this reservation");
+        }
+
+        boolean wasConfirmed = booking.isConfirmed();
+        booking.cancel(LocalDateTime.now());
+        if (wasConfirmed) {
+            promoteNextWaiting();
+        }
+        this.touchForOptimisticLock();
+        return booking;
+    }
+
+    public long confirmedCount() {
+        return this.bookings.stream()
+                .filter(ReservationBooking::isConfirmed)
+                .count();
+    }
+
+    public long waitingCount() {
+        return this.bookings.stream()
+                .filter(ReservationBooking::isWaiting)
+                .count();
+    }
+
+    public Optional<ReservationBooking> nextWaitingBooking() {
+        return this.bookings.stream()
+                .filter(ReservationBooking::isWaiting)
+                .min(Comparator
+                        .comparing(ReservationBooking::getWaitlistPosition, Comparator.nullsLast(Integer::compareTo))
+                        .thenComparing(ReservationBooking::getCreatedAt, Comparator.nullsLast(LocalDateTime::compareTo))
+                        .thenComparing(ReservationBooking::getId, Comparator.nullsLast(Long::compareTo)));
+    }
+
+    public Optional<ReservationBooking> findBooking(Long reservationId) {
+        return this.bookings.stream()
+                .filter(booking -> booking.getId().equals(reservationId))
+                .findFirst();
+    }
+
+    private ReservationBooking findActiveBooking(Long reservationId) {
+        return findBooking(reservationId)
+                .filter(ReservationBooking::isActive)
+                .orElseThrow(() -> new IllegalArgumentException("Active reservation not found: " + reservationId));
+    }
+
+    private boolean hasConfirmableCapacity() {
+        return !this.capacityLimited || confirmedCount() < this.capacity;
+    }
+
+    private int nextWaitlistPosition() {
+        return this.bookings.stream()
+                .filter(ReservationBooking::isWaiting)
+                .map(ReservationBooking::getWaitlistPosition)
+                .filter(position -> position != null)
+                .max(Integer::compareTo)
+                .orElse(0) + 1;
+    }
+
+    private void promoteNextWaiting() {
+        if (!hasConfirmableCapacity()) {
+            return;
+        }
+        nextWaitingBooking().ifPresent(booking -> booking.promote(LocalDateTime.now()));
     }
 }

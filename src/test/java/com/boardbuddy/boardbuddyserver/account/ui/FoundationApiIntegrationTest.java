@@ -36,6 +36,8 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -143,6 +145,9 @@ class FoundationApiIntegrationTest {
         Account account = accountRepository.saveAndFlush(Account.builder()
                 .status(AccountStatus.ACTIVE)
                 .build());
+        Account waitingAccount = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .build());
         CoreCrew crew = crewRepository.saveAndFlush(CoreCrew.builder()
                 .name("Api Snow Club")
                 .status(CrewStatus.ACTIVE)
@@ -158,18 +163,61 @@ class FoundationApiIntegrationTest {
                 .status(CrewMembershipStatus.ACTIVE)
                 .joinedAt(LocalDateTime.now())
                 .build());
+        crewMembershipRepository.saveAndFlush(CrewMembership.builder()
+                .account(waitingAccount)
+                .crew(crew)
+                .role(CrewRole.MEMBER)
+                .status(CrewMembershipStatus.ACTIVE)
+                .joinedAt(LocalDateTime.now())
+                .build());
 
-        LocalDate reservationDate = LocalDate.now().plusDays(30);
+        LocalDate reservationDate = LocalDate.now().plusDays(7);
         String payload = objectMapper.writeValueAsString(Map.of(
                 "dates", java.util.List.of(reservationDate.toString())
         ));
 
-        mockMvc.perform(post("/api/crews/{crewId}/reservations", crew.getId())
+        String firstResponse = mockMvc.perform(post("/api/crews/{crewId}/reservations", crew.getId())
                         .header("Authorization", bearer(account))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"));
+                .andExpect(jsonPath("$.data.results[0].success").value(true))
+                .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        long confirmedReservationId = objectMapper.readTree(firstResponse)
+                .path("data")
+                .path("results")
+                .path(0)
+                .path("reservationId")
+                .asLong();
+
+        mockMvc.perform(post("/api/crews/{crewId}/reservations", crew.getId())
+                        .header("Authorization", bearer(waitingAccount))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.results[0].success").value(true))
+                .andExpect(jsonPath("$.data.results[0].status").value("WAITING"))
+                .andExpect(jsonPath("$.data.results[0].waitlistPosition").value(1));
+
+        mockMvc.perform(get("/api/crews/{crewId}/reservations/days/{reservationDate}", crew.getId(), reservationDate)
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.confirmedCount").value(1))
+                .andExpect(jsonPath("$.data.waitingCount").value(1));
+
+        mockMvc.perform(delete("/api/crews/{crewId}/reservations/{reservationId}", crew.getId(), confirmedReservationId)
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELED"));
+
+        mockMvc.perform(get("/api/crews/{crewId}/reservations/days/{reservationDate}", crew.getId(), reservationDate)
+                        .header("Authorization", bearer(waitingAccount)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.confirmedCount").value(1))
+                .andExpect(jsonPath("$.data.waitingCount").value(0));
 
         ReservationDay reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
                 .orElseThrow();

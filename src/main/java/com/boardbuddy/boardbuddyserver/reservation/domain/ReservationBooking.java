@@ -27,8 +27,14 @@ import java.time.LocalDateTime;
 @Table(
         name = "reservations",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uq_reservations_day_account", columnNames = {"reservation_day_id", "participant_account_id"}),
-                @UniqueConstraint(name = "uq_reservations_day_guest", columnNames = {"reservation_day_id", "guest_id"})
+                @UniqueConstraint(
+                        name = "uq_reservations_active_day_account",
+                        columnNames = {"reservation_day_id", "participant_account_id", "active_participant_key"}
+                ),
+                @UniqueConstraint(
+                        name = "uq_reservations_active_day_guest",
+                        columnNames = {"reservation_day_id", "guest_id", "active_guest_key"}
+                )
         }
 )
 @Getter
@@ -64,6 +70,24 @@ public class ReservationBooking {
     @Column(name = "teaching_requested", nullable = false)
     private Boolean teachingRequested;
 
+    @Column(name = "waitlist_position")
+    private Integer waitlistPosition;
+
+    @Column(name = "confirmed_at")
+    private LocalDateTime confirmedAt;
+
+    @Column(name = "waiting_at")
+    private LocalDateTime waitingAt;
+
+    @Column(name = "promoted_at")
+    private LocalDateTime promotedAt;
+
+    @Column(name = "active_participant_key", insertable = false, updatable = false)
+    private Integer activeParticipantKey;
+
+    @Column(name = "active_guest_key", insertable = false, updatable = false)
+    private Integer activeGuestKey;
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -74,4 +98,45 @@ public class ReservationBooking {
 
     @Column(name = "canceled_at")
     private LocalDateTime canceledAt;
+
+    public boolean isActive() {
+        return this.status != ReservationStatus.CANCELED;
+    }
+
+    public boolean isConfirmed() {
+        return this.status == ReservationStatus.CONFIRMED;
+    }
+
+    public boolean isWaiting() {
+        return this.status == ReservationStatus.WAITING;
+    }
+
+    public void markConfirmed(LocalDateTime now) {
+        this.status = ReservationStatus.CONFIRMED;
+        this.confirmedAt = now;
+        this.waitingAt = null;
+        this.waitlistPosition = null;
+    }
+
+    public void markWaiting(int waitlistPosition, LocalDateTime now) {
+        this.status = ReservationStatus.WAITING;
+        this.waitlistPosition = waitlistPosition;
+        this.waitingAt = now;
+    }
+
+    public void promote(LocalDateTime now) {
+        this.status = ReservationStatus.CONFIRMED;
+        this.promotedAt = now;
+        this.confirmedAt = now;
+        this.waitlistPosition = null;
+    }
+
+    public void cancel(LocalDateTime now) {
+        if (this.status == ReservationStatus.CANCELED) {
+            throw new IllegalStateException("Reservation is already canceled");
+        }
+        this.status = ReservationStatus.CANCELED;
+        this.canceledAt = now;
+        this.waitlistPosition = null;
+    }
 }

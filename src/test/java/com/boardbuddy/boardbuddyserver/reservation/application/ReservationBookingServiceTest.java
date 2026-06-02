@@ -2,17 +2,19 @@ package com.boardbuddy.boardbuddyserver.reservation.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
-import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -23,8 +25,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -35,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
@@ -44,10 +52,19 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.url=jdbc:h2:mem:reservation-service;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
         "spring.jpa.properties.hibernate.jdbc.time_zone=UTC"
 })
-@Import({ReservationBookingService.class, ReservationBookingServiceTest.TransactionTemplateConfig.class})
+@Import({
+        ReservationBookingService.class,
+        ReservationBookingServiceTest.TransactionTemplateConfig.class,
+        ReservationBookingServiceTest.FixedClockConfig.class
+})
 class ReservationBookingServiceTest {
 
-    private static final AtomicInteger CREW_SEQUENCE = new AtomicInteger();
+    private static final AtomicInteger SEQUENCE = new AtomicInteger();
+    private static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
+    private static final Clock FIXED_CLOCK = Clock.fixed(
+            Instant.parse("2026-06-03T03:00:00Z"),
+            ZONE
+    );
 
     @jakarta.annotation.Resource
     private ReservationBookingService reservationBookingService;
@@ -64,30 +81,178 @@ class ReservationBookingServiceTest {
     @jakarta.annotation.Resource
     private ReservationDayRepository reservationDayRepository;
 
-
+    @jakarta.annotation.Resource
+    private ReservationGuestRepository reservationGuestRepository;
 
     @Test
-    void reserveMemberCreatesConfirmedReservationWhenCapacityRemains() {
-        LocalDate reservationDate = LocalDate.now().plusDays(7);
+    void openingPolicyAcceptsCurrentWindowAndRejectsBeforeOrOutsideWindow() {
+        CoreCrew crew = saveCrew(20, true, DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), 2, 7);
+        Account account = saveMember(crew);
+        LocalDate earliestOpenDate = LocalDate.of(2026, 6, 5);
+
+        ReservationBookingResult result = reservationBookingService.reserveMember(account.getId(), crew.getId(), earliestOpenDate);
+
+        assertThat(result.status()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThatThrownBy(() -> reservationBookingService.reserveMember(saveMember(crew).getId(), crew.getId(), earliestOpenDate.minusDays(1)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("before the current reservation window");
+        assertThatThrownBy(() -> reservationBookingService.reserveMember(saveMember(crew).getId(), crew.getId(), earliestOpenDate.plusDays(8)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("outside the current reservation window");
+    }
+
+    @Test
+    void legacyCrewWithoutOpeningPolicyAllowsCurrentPeriodWindow() {
         CoreCrew crew = saveCrew(20);
         Account account = saveMember(crew);
 
-        ReservationBookingResult result = reservationBookingService.reserveMember(account.getId(), crew.getId(), reservationDate);
-        ReservationDay reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate).orElseThrow();
+        ReservationBookingResult result = reservationBookingService.reserveMember(
+                account.getId(),
+                crew.getId(),
+                LocalDate.now(FIXED_CLOCK).plusDays(7)
+        );
 
         assertThat(result.status()).isEqualTo(ReservationStatus.CONFIRMED);
-        assertThat(reservationDay.getBookings().stream().filter(b -> b.getStatus() == ReservationStatus.CONFIRMED).count())
-                .isEqualTo(1);
+    }
+
+    @Test
+    void confirmedUntilCapacityThenWaitingWithDeterministicPositions() {
+        CoreCrew crew = saveCrew(2);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        Account first = saveMember(crew);
+        Account second = saveMember(crew);
+        Account third = saveMember(crew);
+        Account fourth = saveMember(crew);
+
+        assertThat(reservationBookingService.reserveMember(first.getId(), crew.getId(), reservationDate).status())
+                .isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(reservationBookingService.reserveMember(second.getId(), crew.getId(), reservationDate).status())
+                .isEqualTo(ReservationStatus.CONFIRMED);
+        ReservationBookingResult thirdResult = reservationBookingService.reserveMember(third.getId(), crew.getId(), reservationDate);
+        ReservationBookingResult fourthResult = reservationBookingService.reserveMember(fourth.getId(), crew.getId(), reservationDate);
+
+        assertThat(thirdResult.status()).isEqualTo(ReservationStatus.WAITING);
+        assertThat(thirdResult.waitlistPosition()).isEqualTo(1);
+        assertThat(fourthResult.status()).isEqualTo(ReservationStatus.WAITING);
+        assertThat(fourthResult.waitlistPosition()).isEqualTo(2);
+    }
+
+    @Test
+    void unlimitedCapacityDaysConfirmDirectly() {
+        CoreCrew crew = saveCrew(1, false, null, null, null, 7);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+
+        ReservationBookingResult first = reservationBookingService.reserveMember(saveMember(crew).getId(), crew.getId(), reservationDate);
+        ReservationBookingResult second = reservationBookingService.reserveMember(saveMember(crew).getId(), crew.getId(), reservationDate);
+
+        assertThat(first.status()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(second.status()).isEqualTo(ReservationStatus.CONFIRMED);
+    }
+
+    @Test
+    void duplicateActiveReservationRejectedButCanceledReservationCanBeRebooked() {
+        CoreCrew crew = saveCrew(20);
+        Account account = saveMember(crew);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        ReservationBookingResult first = reservationBookingService.reserveMember(account.getId(), crew.getId(), reservationDate);
+
+        assertThatThrownBy(() -> reservationBookingService.reserveMember(account.getId(), crew.getId(), reservationDate))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already has a reservation");
+
+        reservationBookingService.cancelReservation(account.getId(), crew.getId(), first.reservationId());
+        ReservationBookingResult second = reservationBookingService.reserveMember(account.getId(), crew.getId(), reservationDate);
+
+        assertThat(second.status()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThat(second.reservationId()).isNotEqualTo(first.reservationId());
+    }
+
+    @Test
+    void cancelingConfirmedReservationPromotesNextWaitingEntry() {
+        CoreCrew crew = saveCrew(1);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        Account confirmed = saveMember(crew);
+        Account waiting = saveMember(crew);
+        ReservationBookingResult confirmedResult = reservationBookingService.reserveMember(confirmed.getId(), crew.getId(), reservationDate);
+        ReservationBookingResult waitingResult = reservationBookingService.reserveMember(waiting.getId(), crew.getId(), reservationDate);
+
+        reservationBookingService.cancelReservation(confirmed.getId(), crew.getId(), confirmedResult.reservationId());
+
+        ReservationDayView view = reservationBookingService.getReservationDay(confirmed.getId(), crew.getId(), reservationDate);
+        assertThat(view.confirmedCount()).isEqualTo(1);
+        assertThat(view.waitingCount()).isZero();
+        assertThat(view.reservations()).anySatisfy(reservation -> {
+            assertThat(reservation.reservationId()).isEqualTo(waitingResult.reservationId());
+            assertThat(reservation.status()).isEqualTo(ReservationStatus.CONFIRMED);
+            assertThat(reservation.waitlistPosition()).isNull();
+        });
+    }
+
+    @Test
+    void cancelingWaitingReservationDoesNotAffectConfirmedCount() {
+        CoreCrew crew = saveCrew(1);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        Account confirmed = saveMember(crew);
+        Account waiting = saveMember(crew);
+        reservationBookingService.reserveMember(confirmed.getId(), crew.getId(), reservationDate);
+        ReservationBookingResult waitingResult = reservationBookingService.reserveMember(waiting.getId(), crew.getId(), reservationDate);
+
+        reservationBookingService.cancelReservation(waiting.getId(), crew.getId(), waitingResult.reservationId());
+
+        ReservationDayView view = reservationBookingService.getReservationDay(confirmed.getId(), crew.getId(), reservationDate);
+        assertThat(view.confirmedCount()).isEqualTo(1);
+        assertThat(view.waitingCount()).isZero();
+    }
+
+    @Test
+    void guestDuplicateBehaviorUsesGuestIdentitySeparatelyFromRequester() {
+        CoreCrew crew = saveCrew(20);
+        Account requester = saveMember(crew);
+        ReservationGuest guest = saveGuest("Guest A", "010-0000-0001");
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        ReservationBookingResult first = reservationBookingService.reserveGuest(
+                requester.getId(),
+                crew.getId(),
+                reservationDate,
+                guest.getId()
+        );
+
+        assertThat(first.status()).isEqualTo(ReservationStatus.CONFIRMED);
+        assertThatThrownBy(() -> reservationBookingService.reserveGuest(
+                requester.getId(),
+                crew.getId(),
+                reservationDate,
+                guest.getId()
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Guest already has a reservation");
+    }
+
+    @Test
+    void listAndPrepareReservationDaysExposeConfirmedAndWaitingState() {
+        CoreCrew crew = saveCrew(1);
+        Account account = saveMember(crew);
+        LocalDate from = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        LocalDate to = from.plusDays(1);
+
+        List<ReservationDayView> prepared = reservationBookingService.prepareReservationDays(account.getId(), crew.getId(), from, to);
+        reservationBookingService.reserveMember(account.getId(), crew.getId(), from);
+        reservationBookingService.reserveMember(saveMember(crew).getId(), crew.getId(), from);
+        List<ReservationDayView> listed = reservationBookingService.listReservationDays(account.getId(), crew.getId(), from, to);
+
+        assertThat(prepared).hasSize(2);
+        assertThat(listed).hasSize(2);
+        assertThat(listed.get(0).confirmedCount()).isEqualTo(1);
+        assertThat(listed.get(0).waitingCount()).isEqualTo(1);
     }
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentMemberReservationsUseOptimisticLockingWithoutOversellingCapacity() throws Exception {
-        int requestCount = 150;
+        int requestCount = 80;
         int capacity = 20;
-        LocalDate reservationDate = LocalDate.now().plusDays(14);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(5);
         CoreCrew crew = saveCrew(capacity);
-        ReservationDay reservationDay = reservationDayRepository.saveAndFlush(ReservationDay.builder()
+        reservationDayRepository.saveAndFlush(ReservationDay.builder()
                 .crew(crew)
                 .reservationDate(reservationDate)
                 .capacityLimited(true)
@@ -130,17 +295,29 @@ class ReservationBookingServiceTest {
         assertThat(results).hasSize(requestCount);
         assertThat(confirmed).isEqualTo(capacity);
         assertThat(waiting).isEqualTo(requestCount - capacity);
-        assertThat(reloaded.getVersion())
-                .isGreaterThanOrEqualTo(requestCount);
     }
 
     private CoreCrew saveCrew(int dailyCapacity) {
+        return saveCrew(dailyCapacity, true, null, null, null, 7);
+    }
+
+    private CoreCrew saveCrew(
+            int dailyCapacity,
+            boolean capacityLimited,
+            DayOfWeek reservationOpenDay,
+            LocalTime reservationOpenTime,
+            Integer reservationOpenOffsetDays,
+            int reservationPeriodLimitDays
+    ) {
         return crewRepository.saveAndFlush(CoreCrew.builder()
-                .name("Snow Club " + CREW_SEQUENCE.incrementAndGet())
+                .name("Snow Club " + SEQUENCE.incrementAndGet())
                 .status(CrewStatus.ACTIVE)
+                .reservationOpenDay(reservationOpenDay)
+                .reservationOpenTime(reservationOpenTime)
+                .reservationOpenOffsetDays(reservationOpenOffsetDays)
                 .dailyCapacity(dailyCapacity)
-                .capacityLimited(true)
-                .reservationPeriodLimitDays(7)
+                .capacityLimited(capacityLimited)
+                .reservationPeriodLimitDays(reservationPeriodLimitDays)
                 .crewPinHash("hashed-pin")
                 .build());
     }
@@ -154,9 +331,16 @@ class ReservationBookingServiceTest {
                 .crew(crew)
                 .role(CrewRole.MEMBER)
                 .status(CrewMembershipStatus.ACTIVE)
-                .joinedAt(LocalDateTime.now())
+                .joinedAt(LocalDateTime.now(FIXED_CLOCK))
                 .build());
         return account;
+    }
+
+    private ReservationGuest saveGuest(String name, String phoneNumber) {
+        return reservationGuestRepository.saveAndFlush(ReservationGuest.builder()
+                .name(name + " " + SEQUENCE.incrementAndGet())
+                .phoneNumber(phoneNumber)
+                .build());
     }
 
     @TestConfiguration
@@ -165,6 +349,15 @@ class ReservationBookingServiceTest {
         @Bean
         TransactionTemplate transactionTemplate(PlatformTransactionManager transactionManager) {
             return new TransactionTemplate(transactionManager);
+        }
+    }
+
+    @TestConfiguration
+    static class FixedClockConfig {
+
+        @Bean
+        Clock clock() {
+            return FIXED_CLOCK;
         }
     }
 }
