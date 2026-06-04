@@ -1,8 +1,8 @@
 package com.boardbuddy.boardbuddyserver.account.infrastructure;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * 카카오 사용자 정보 응답
@@ -71,4 +71,3 @@ public class KakaoUserInfo {
             : null;
     }
 }
-

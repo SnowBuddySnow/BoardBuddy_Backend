@@ -26,7 +26,7 @@ import com.boardbuddy.boardbuddyserver.party.infrastructure.RestrictionRepositor
 import com.boardbuddy.boardbuddyserver.party.infrastructure.StrikeRepository;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;

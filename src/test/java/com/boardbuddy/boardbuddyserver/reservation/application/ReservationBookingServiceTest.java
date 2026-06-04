@@ -16,7 +16,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;

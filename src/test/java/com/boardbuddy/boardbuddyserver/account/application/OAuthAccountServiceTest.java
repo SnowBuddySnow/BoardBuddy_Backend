@@ -13,7 +13,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserI
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
