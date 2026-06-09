@@ -46,10 +46,6 @@ public class AttendanceRecord {
     private PartyEvent event;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "party_group_id", nullable = false)
-    private PartyGroup group;
-
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false)
     private Account account;
 

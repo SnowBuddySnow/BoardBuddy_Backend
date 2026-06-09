@@ -36,6 +36,10 @@ public class Account {
     @Builder.Default
     private AccountStatus status = AccountStatus.PENDING_PROFILE;
 
+    @Column(name = "is_platform_admin", nullable = false)
+    @Builder.Default
+    private boolean isPlatformAdmin = false;
+
     @Version
     @Column(nullable = false)
     private Long version;

@@ -1,7 +1,8 @@
 package com.boardbuddy.boardbuddyserver.party.domain;
 
-public enum PartyMemberStatus {
+public enum ParticipantStatus {
     JOINED,
-    LEFT,
+    PENDING,
+    CANCELLED,
     REMOVED
 }

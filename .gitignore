@@ -40,6 +40,9 @@ out/
 # 로컬 환경 설정 파일 (실제 키 포함)
 application-local.yaml
 src/main/resources/application-local.yaml
+.env
+.env.local
+.env.*.local
 
 ### macOS ###
 # General

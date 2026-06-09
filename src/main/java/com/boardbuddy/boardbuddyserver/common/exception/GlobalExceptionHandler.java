@@ -19,7 +19,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DuplicateReservationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDuplicateReservation(DuplicateReservationException ex) {
         return ResponseEntity.badRequest()
-                .body(ApiResponse.error(400, ex.getMessage()));
+            .body(ApiResponse.error(400, ex.getMessage()));
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiResponse<Void>> handleForbidden(ForbiddenException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+            .body(ApiResponse.error(403, ex.getMessage()));
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleResourceNotFound(ResourceNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+            .body(ApiResponse.error(404, ex.getMessage()));
     }
 
     @ExceptionHandler({
@@ -32,3 +44,4 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(400, ex.getMessage()));
     }
 }
+
