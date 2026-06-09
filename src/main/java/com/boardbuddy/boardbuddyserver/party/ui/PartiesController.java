@@ -46,7 +46,12 @@ public class PartiesController {
             @CurrentAccount Long accountId
     ) {
         List<PartyResponse> response = partyService.listViewableParties(accountId).stream()
-                .map(PartyResponse::from)
+                .map(party -> PartyResponse.from(
+                        party,
+                        partyService.getJoinedCount(party.getId()),
+                        party.getOrganizerGroup().getName(),
+                        partyService.getCurrentUserStatus(party.getId(), accountId)
+                ))
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Parties retrieved successfully", response));
     }
@@ -57,7 +62,13 @@ public class PartiesController {
             @PathVariable Long partyId
     ) {
         PartyEvent party = partyService.getParty(accountId, partyId);
-        return ResponseEntity.ok(ApiResponse.success(200, "Party retrieved successfully", PartyResponse.from(party)));
+        PartyResponse response = PartyResponse.from(
+                party,
+                partyService.getJoinedCount(party.getId()),
+                party.getOrganizerGroup().getName(),
+                partyService.getCurrentUserStatus(party.getId(), accountId)
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Party retrieved successfully", response));
     }
 
     @PostMapping("/api/parties/{partyId}/join")
@@ -86,7 +97,12 @@ public class PartiesController {
             @CurrentAccount Long accountId
     ) {
         List<PartyResponse> response = partyService.listDashboardParties(accountId).stream()
-                .map(PartyResponse::from)
+                .map(party -> PartyResponse.from(
+                        party,
+                        partyService.getJoinedCount(party.getId()),
+                        party.getOrganizerGroup().getName(),
+                        partyService.getCurrentUserStatus(party.getId(), accountId)
+                ))
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Dashboard parties retrieved successfully", response));
     }
@@ -97,8 +113,14 @@ public class PartiesController {
             @Valid @RequestBody CreatePartyRequest request
     ) {
         PartyEvent party = partyService.createParty(accountId, request.toCommand());
+        PartyResponse response = PartyResponse.from(
+                party,
+                partyService.getJoinedCount(party.getId()),
+                party.getOrganizerGroup().getName(),
+                partyService.getCurrentUserStatus(party.getId(), accountId)
+        );
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "Party created successfully", PartyResponse.from(party)));
+                .body(ApiResponse.success(201, "Party created successfully", response));
     }
 
     @GetMapping("/api/dashboard/parties/{partyId}")
@@ -107,7 +129,13 @@ public class PartiesController {
             @PathVariable Long partyId
     ) {
         PartyEvent party = partyService.getPartyDashboard(accountId, partyId);
-        return ResponseEntity.ok(ApiResponse.success(200, "Dashboard party retrieved successfully", PartyResponse.from(party)));
+        PartyResponse response = PartyResponse.from(
+                party,
+                partyService.getJoinedCount(party.getId()),
+                party.getOrganizerGroup().getName(),
+                partyService.getCurrentUserStatus(party.getId(), accountId)
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Dashboard party retrieved successfully", response));
     }
 
     @PatchMapping("/api/dashboard/parties/{partyId}")
@@ -117,7 +145,13 @@ public class PartiesController {
             @Valid @RequestBody UpdatePartyRequest request
     ) {
         PartyEvent party = partyService.updateParty(accountId, partyId, request.toCommand());
-        return ResponseEntity.ok(ApiResponse.success(200, "Party updated successfully", PartyResponse.from(party)));
+        PartyResponse response = PartyResponse.from(
+                party,
+                partyService.getJoinedCount(party.getId()),
+                party.getOrganizerGroup().getName(),
+                partyService.getCurrentUserStatus(party.getId(), accountId)
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Party updated successfully", response));
     }
 
     @DeleteMapping("/api/dashboard/parties/{partyId}")
@@ -277,9 +311,12 @@ public class PartiesController {
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
             Long createdByUserId,
-            Long organizerGroupId
+            Long organizerGroupId,
+            String organizerGroupName,
+            Long joinedCount,
+            ParticipantStatus currentUserStatus
     ) {
-        public static PartyResponse from(PartyEvent party) {
+        public static PartyResponse from(PartyEvent party, Long joinedCount, String organizerGroupName, ParticipantStatus currentUserStatus) {
             return new PartyResponse(
                     party.getId(),
                     party.getTitle(),
@@ -294,7 +331,10 @@ public class PartiesController {
                     party.getVisibilityType(),
                     party.getJoinPolicy(),
                     party.getCreatedByUserId(),
-                    party.getOrganizerGroup().getId()
+                    party.getOrganizerGroup().getId(),
+                    organizerGroupName,
+                    joinedCount,
+                    currentUserStatus
             );
         }
     }

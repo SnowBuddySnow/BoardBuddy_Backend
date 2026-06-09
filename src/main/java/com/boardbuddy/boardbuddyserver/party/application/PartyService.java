@@ -543,6 +543,19 @@ public class PartyService {
         groupMembershipRepository.delete(membership);
     }
 
+    @Transactional(readOnly = true)
+    public Long getJoinedCount(Long partyId) {
+        return participantRepository.countByPartyEventIdAndStatus(partyId, ParticipantStatus.JOINED);
+    }
+
+    @Transactional(readOnly = true)
+    public ParticipantStatus getCurrentUserStatus(Long partyId, Long accountId) {
+        if (accountId == null) return null;
+        return participantRepository.findByPartyEventIdAndAccountId(partyId, accountId)
+                .map(PartyParticipant::getStatus)
+                .orElse(null);
+    }
+
     // --- Private Lookup Helpers ---
 
     private Account getAccount(Long accountId) {
