@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
@@ -17,6 +18,7 @@ import org.springframework.context.annotation.Import;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest(properties = {
         "spring.flyway.enabled=false",
@@ -75,6 +77,7 @@ class AccountServiceTest {
         AccountProfile profile = accountService.completeProfile(
                 account.getId(),
                 new AccountProfileCommand(
+                        AccountType.KUSBF,
                         "Jane",
                         LocalDate.of(2000, 1, 1),
                         school.getId(),
@@ -89,7 +92,33 @@ class AccountServiceTest {
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
-                .extracting(Account::getStatus)
-                .isEqualTo(AccountStatus.ACTIVE);
+                .satisfies(saved -> {
+                    assertThat(saved.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+                    assertThat(saved.getUserType()).isEqualTo(AccountType.KUSBF);
+                });
+    }
+
+    @Test
+    void kusbfProfileRequiresSchoolAndStudentNumber() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.NAVER,
+                "naver-456",
+                "member2@example.com",
+                null
+        ));
+
+        assertThatThrownBy(() -> accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.KUSBF,
+                        "Jane",
+                        LocalDate.of(2000, 1, 1),
+                        null,
+                        null,
+                        ProfileGender.FEMALE,
+                        "010-0000-0000"
+                )
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("KUSBF user requires school and student number");
     }
 }

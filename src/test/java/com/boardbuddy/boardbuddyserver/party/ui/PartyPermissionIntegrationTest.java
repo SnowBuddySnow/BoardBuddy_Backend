@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
@@ -211,10 +212,15 @@ class PartyPermissionIntegrationTest {
     }
 
     private PartyEvent savePartyEvent(Account creator, PartyOrganizerGroup group, VisibilityType visibility, JoinPolicy joinPolicy, PartyStatus status) {
+        return savePartyEvent(creator, group, visibility, joinPolicy, status, false);
+    }
+
+    private PartyEvent savePartyEvent(Account creator, PartyOrganizerGroup group, VisibilityType visibility, JoinPolicy joinPolicy, PartyStatus status, boolean kusbfAssociated) {
         return transactionTemplate.execute(txStatus -> partyEventRepository.saveAndFlush(PartyEvent.builder()
                 .title("Party " + nextValue())
                 .startsAt(LocalDateTime.now().plusDays(1))
                 .capacity(10)
+                .kusbfAssociated(kusbfAssociated)
                 .status(status)
                 .visibilityType(visibility)
                 .joinPolicy(joinPolicy)
@@ -402,6 +408,42 @@ class PartyPermissionIntegrationTest {
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING"));
+    }
+
+    @Test
+    void kusbfPartyRequiresKusbfUserWithActiveKusbfCrew() throws Exception {
+        School school = saveSchool();
+        Account generalUser = saveProfiledAccount(school);
+        Account kusbfUser = transactionTemplate.execute(status -> {
+            Account account = accountRepository.saveAndFlush(Account.builder()
+                    .status(AccountStatus.ACTIVE)
+                    .userType(AccountType.KUSBF)
+                    .build());
+            accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                    .account(account)
+                    .displayName("KUSBF User " + nextValue())
+                    .school(school)
+                    .studentNumber("K" + nextValue())
+                    .build());
+            return account;
+        });
+
+        CoreCrew kusbfCrew = saveCrew(school);
+        makeCrewMember(kusbfUser, kusbfCrew);
+
+        PartyOrganizerGroup group = saveOrganizerGroup();
+        Account creator = saveAccount();
+        PartyEvent party = savePartyEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, PartyStatus.OPEN, true);
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(generalUser)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("KUSBF party requires a KUSBF account with an active KUSBF crew"));
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(kusbfUser)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("JOINED"));
     }
 
     /**

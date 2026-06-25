@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.party.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
@@ -136,6 +137,9 @@ public class PartyService {
         if (party.getStatus() != PartyStatus.OPEN) {
             return false;
         }
+        if (!meetsPartyUserTypeRequirements(user, party)) {
+            return false;
+        }
         if (!canViewParty(user, party)) {
             return false;
         }
@@ -189,6 +193,10 @@ public class PartyService {
 
         if (!canViewParty(user, party)) {
             throw new ResourceNotFoundException("Party not found"); // Visibility-safe 404
+        }
+
+        if (!meetsPartyUserTypeRequirements(user, party)) {
+            throw new ForbiddenException("KUSBF party requires a KUSBF account with an active KUSBF crew");
         }
 
         if (party.getStatus() != PartyStatus.OPEN) {
@@ -304,6 +312,7 @@ public class PartyService {
                 .locationName(command.locationName())
                 .locationAddress(command.locationAddress())
                 .capacity(command.capacity())
+                .kusbfAssociated(normalizeKusbfAssociated(command.kusbfAssociated()))
                 .status(PartyStatus.DRAFT)
                 .visibilityType(command.visibilityType())
                 .joinPolicy(command.joinPolicy())
@@ -313,18 +322,24 @@ public class PartyService {
 
         PartyEvent saved = partyEventRepository.save(party);
 
-        if (command.visibilityType() == VisibilityType.CREW_LIMITED && command.allowedCrewIds() != null) {
-            for (Long crewId : command.allowedCrewIds()) {
+        saveAllowedCrews(saved, command.allowedCrewIds(), normalizeKusbfAssociated(command.kusbfAssociated()));
+        return saved;
+    }
+
+    private void saveAllowedCrews(PartyEvent saved, List<Long> allowedCrewIds, Boolean kusbfAssociated) {
+        if (allowedCrewIds != null) {
+            for (Long crewId : allowedCrewIds) {
                 CoreCrew crew = crewRepository.findById(crewId)
                         .orElseThrow(() -> new IllegalArgumentException("Crew not found: " + crewId));
+                if (Boolean.TRUE.equals(kusbfAssociated) && !crew.isKusbfAssociated()) {
+                    throw new IllegalArgumentException("KUSBF parties can only allow KUSBF crews");
+                }
                 allowedCrewRepository.save(PartyEventAllowedCrew.builder()
                         .partyEvent(saved)
                         .crew(crew)
                         .build());
             }
         }
-
-        return saved;
     }
 
     @Transactional(readOnly = true)
@@ -368,6 +383,7 @@ public class PartyService {
                 command.locationName(),
                 command.locationAddress(),
                 command.capacity(),
+                normalizeKusbfAssociated(command.kusbfAssociated()),
                 command.visibilityType(),
                 command.joinPolicy(),
                 group
@@ -381,16 +397,7 @@ public class PartyService {
 
         // Update allowed crews
         allowedCrewRepository.deleteByPartyEventId(party.getId());
-        if (command.visibilityType() == VisibilityType.CREW_LIMITED && command.allowedCrewIds() != null) {
-            for (Long crewId : command.allowedCrewIds()) {
-                CoreCrew crew = crewRepository.findById(crewId)
-                        .orElseThrow(() -> new IllegalArgumentException("Crew not found: " + crewId));
-                allowedCrewRepository.save(PartyEventAllowedCrew.builder()
-                        .partyEvent(saved)
-                        .crew(crew)
-                        .build());
-            }
-        }
+        saveAllowedCrews(saved, command.allowedCrewIds(), normalizeKusbfAssociated(command.kusbfAssociated()));
 
         return saved;
     }
@@ -563,6 +570,22 @@ public class PartyService {
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
     }
 
+    private boolean meetsPartyUserTypeRequirements(Account user, PartyEvent party) {
+        if (!party.isKusbfAssociated()) {
+            return true;
+        }
+        return user.getUserType() == AccountType.KUSBF
+                && crewMembershipRepository.existsByAccountAndStatusAndCrew_KusbfAssociated(
+                user,
+                CrewMembershipStatus.ACTIVE,
+                true
+        );
+    }
+
+    private boolean normalizeKusbfAssociated(Boolean kusbfAssociated) {
+        return kusbfAssociated == null || kusbfAssociated;
+    }
+
     // --- Command Records ---
 
     public record CreatePartyCommand(
@@ -574,6 +597,7 @@ public class PartyService {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
             Long organizerGroupId,
@@ -589,6 +613,7 @@ public class PartyService {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
             Long organizerGroupId,

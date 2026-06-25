@@ -4,8 +4,10 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
+import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.account.application.AccountProfileCommand;
 import com.boardbuddy.boardbuddyserver.account.application.AccountService;
@@ -63,6 +65,7 @@ public class AccountController {
             throw new IllegalStateException("Cannot update another account profile");
         }
         AccountProfile profile = accountService.completeProfile(accountId, new AccountProfileCommand(
+                request.userType(),
                 request.displayName(),
                 request.birthDate(),
                 request.schoolId(),
@@ -83,6 +86,7 @@ public class AccountController {
     }
 
     public record AccountProfileRequest(
+            AccountType userType,
             @NotBlank @Size(max = 50) String displayName,
             LocalDate birthDate,
             Long schoolId,
@@ -95,19 +99,34 @@ public class AccountController {
     public record AccountResponse(
             Long accountId,
             AccountStatus status,
+            AccountType userType,
+            UniversityVerificationStatus universityVerificationStatus,
             String accessToken
     ) {
         static AccountResponse from(Account account, String accessToken) {
-            return new AccountResponse(account.getId(), account.getStatus(), accessToken);
+            return new AccountResponse(
+                    account.getId(),
+                    account.getStatus(),
+                    account.getUserType(),
+                    account.getUniversityVerificationStatus(),
+                    accessToken
+            );
         }
     }
 
     public record AccountProfileResponse(
             Long accountId,
+            AccountType userType,
+            UniversityVerificationStatus universityVerificationStatus,
             String displayName
     ) {
         static AccountProfileResponse from(AccountProfile profile) {
-            return new AccountProfileResponse(profile.getAccountId(), profile.getDisplayName());
+            return new AccountProfileResponse(
+                    profile.getAccountId(),
+                    profile.getAccount().getUserType(),
+                    profile.getAccount().getUniversityVerificationStatus(),
+                    profile.getDisplayName()
+            );
         }
     }
 }

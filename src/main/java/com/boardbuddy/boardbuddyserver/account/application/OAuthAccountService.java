@@ -30,6 +30,8 @@ public class OAuthAccountService {
         return new OAuthLoginResult(
                 account.getId(),
                 account.getStatus(),
+                account.getUserType(),
+                account.getUniversityVerificationStatus(),
                 provider,
                 jwtService.generateAccessToken(account.getId())
         );

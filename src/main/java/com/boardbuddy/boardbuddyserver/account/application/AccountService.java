@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
@@ -33,6 +34,10 @@ public class AccountService {
     public AccountProfile completeProfile(Long accountId, AccountProfileCommand command) {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
+        AccountType userType = command.userType() == null ? AccountType.GENERAL : command.userType();
+        if (userType == AccountType.KUSBF && (command.schoolId() == null || command.studentNumber() == null || command.studentNumber().isBlank())) {
+            throw new IllegalArgumentException("KUSBF user requires school and student number");
+        }
         School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
                 .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
 
@@ -47,6 +52,7 @@ public class AccountService {
                 .build();
 
         AccountProfile savedProfile = accountProfileRepository.save(profile);
+        account.setUserType(userType);
         account.activate();
         return savedProfile;
     }

@@ -50,6 +50,10 @@ public class CoreCrew {
     @JoinColumn(name = "affiliated_school_id")
     private School affiliatedSchool;
 
+    @Column(name = "is_kusbf_associated", nullable = false)
+    @Builder.Default
+    private Boolean kusbfAssociated = true;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
@@ -90,5 +94,9 @@ public class CoreCrew {
 
     public boolean isActive() {
         return this.status == CrewStatus.ACTIVE;
+    }
+
+    public boolean isKusbfAssociated() {
+        return Boolean.TRUE.equals(this.kusbfAssociated);
     }
 }

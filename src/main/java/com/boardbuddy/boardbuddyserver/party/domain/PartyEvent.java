@@ -59,6 +59,10 @@ public class PartyEvent {
     @Column(nullable = false)
     private Integer capacity;
 
+    @Column(name = "is_kusbf_associated", nullable = false)
+    @Builder.Default
+    private Boolean kusbfAssociated = true;
+
     @Setter
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
@@ -101,6 +105,7 @@ public class PartyEvent {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
             PartyOrganizerGroup organizerGroup
@@ -113,8 +118,13 @@ public class PartyEvent {
         this.locationName = locationName;
         this.locationAddress = locationAddress;
         this.capacity = capacity;
+        this.kusbfAssociated = kusbfAssociated;
         this.visibilityType = visibilityType;
         this.joinPolicy = joinPolicy;
         this.organizerGroup = organizerGroup;
+    }
+
+    public boolean isKusbfAssociated() {
+        return Boolean.TRUE.equals(this.kusbfAssociated);
     }
 }

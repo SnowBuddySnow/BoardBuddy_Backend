@@ -36,6 +36,16 @@ public class Account {
     @Builder.Default
     private AccountStatus status = AccountStatus.PENDING_PROFILE;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "user_type", nullable = false, length = 20)
+    @Builder.Default
+    private AccountType userType = AccountType.GENERAL;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "university_verification_status", nullable = false, length = 30)
+    @Builder.Default
+    private UniversityVerificationStatus universityVerificationStatus = UniversityVerificationStatus.NOT_VERIFIED;
+
     @Column(name = "is_platform_admin", nullable = false)
     @Builder.Default
     private boolean isPlatformAdmin = false;
@@ -54,6 +64,10 @@ public class Account {
 
     public void activate() {
         this.status = AccountStatus.ACTIVE;
+    }
+
+    public void setUserType(AccountType userType) {
+        this.userType = userType == null ? AccountType.GENERAL : userType;
     }
 
     public boolean isActive() {

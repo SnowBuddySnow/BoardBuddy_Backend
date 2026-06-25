@@ -248,6 +248,7 @@ public class PartiesController {
             @Size(max = 200) String locationName,
             @Size(max = 500) String locationAddress,
             @NotNull @Min(1) Integer capacity,
+            Boolean kusbfAssociated,
             @NotNull VisibilityType visibilityType,
             @NotNull JoinPolicy joinPolicy,
             @NotNull Long organizerGroupId,
@@ -256,7 +257,7 @@ public class PartiesController {
         public PartyService.CreatePartyCommand toCommand() {
             return new PartyService.CreatePartyCommand(
                     title, description, activityType, startsAt, endsAt,
-                    locationName, locationAddress, capacity, visibilityType, joinPolicy,
+                    locationName, locationAddress, capacity, kusbfAssociated, visibilityType, joinPolicy,
                     organizerGroupId, allowedCrewIds
             );
         }
@@ -271,6 +272,7 @@ public class PartiesController {
             @Size(max = 200) String locationName,
             @Size(max = 500) String locationAddress,
             @NotNull @Min(1) Integer capacity,
+            Boolean kusbfAssociated,
             @NotNull VisibilityType visibilityType,
             @NotNull JoinPolicy joinPolicy,
             Long organizerGroupId,
@@ -280,7 +282,7 @@ public class PartiesController {
         public PartyService.UpdatePartyCommand toCommand() {
             return new PartyService.UpdatePartyCommand(
                     title, description, activityType, startsAt, endsAt,
-                    locationName, locationAddress, capacity, visibilityType, joinPolicy,
+                    locationName, locationAddress, capacity, kusbfAssociated, visibilityType, joinPolicy,
                     organizerGroupId, status, allowedCrewIds
             );
         }
@@ -307,6 +309,7 @@ public class PartiesController {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Boolean kusbfAssociated,
             PartyStatus status,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
@@ -327,6 +330,7 @@ public class PartiesController {
                     party.getLocationName(),
                     party.getLocationAddress(),
                     party.getCapacity(),
+                    party.isKusbfAssociated(),
                     party.getStatus(),
                     party.getVisibilityType(),
                     party.getJoinPolicy(),

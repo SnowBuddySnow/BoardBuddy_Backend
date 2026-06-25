@@ -1,7 +1,9 @@
 package com.boardbuddy.boardbuddyserver.account.ui;
 
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
+import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.account.application.OAuthAccountService;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult;
@@ -52,6 +54,8 @@ public class AuthApiController {
     public record OAuthLoginResponse(
             Long accountId,
             AccountStatus status,
+            AccountType userType,
+            UniversityVerificationStatus universityVerificationStatus,
             SocialLoginProvider provider,
             String accessToken
     ) {
@@ -59,6 +63,8 @@ public class AuthApiController {
             return new OAuthLoginResponse(
                     result.accountId(),
                     result.status(),
+                    result.userType(),
+                    result.universityVerificationStatus(),
                     result.provider(),
                     result.accessToken()
             );

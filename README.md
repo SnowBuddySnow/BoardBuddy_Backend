@@ -12,8 +12,8 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 
 ## Tech Stack
 
-- Java 17
-- Spring Boot 3.4
+- Java 25
+- Spring Boot 4
 - Spring Data JPA
 - Flyway
 - MySQL
