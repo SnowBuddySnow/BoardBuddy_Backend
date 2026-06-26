@@ -1,13 +1,32 @@
 -- Drop old party-related tables that are no longer aligned with the simplified scoped permission model
 DROP TABLE IF EXISTS attendance_records;
 DROP TABLE IF EXISTS strikes;
-DROP TABLE IF EXISTS restrictions;
 DROP TABLE IF EXISTS manager_action_logs;
 DROP TABLE IF EXISTS party_contacts;
+DROP TABLE IF EXISTS party_event_allowed_crews;
+DROP TABLE IF EXISTS party_participants;
 DROP TABLE IF EXISTS party_members;
 DROP TABLE IF EXISTS party_groups;
 DROP TABLE IF EXISTS party_events;
+DROP TABLE IF EXISTS party_organizer_group_memberships;
+DROP TABLE IF EXISTS party_organizer_groups;
 DROP TABLE IF EXISTS party_global_policy;
+DROP TABLE IF EXISTS restrictions;
+
+SET @drop_is_platform_admin = (
+    SELECT IF(
+        COUNT(*) > 0,
+        'ALTER TABLE accounts DROP COLUMN is_platform_admin',
+        'SELECT 1'
+    )
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'accounts'
+      AND COLUMN_NAME = 'is_platform_admin'
+);
+PREPARE drop_is_platform_admin_stmt FROM @drop_is_platform_admin;
+EXECUTE drop_is_platform_admin_stmt;
+DEALLOCATE PREPARE drop_is_platform_admin_stmt;
 
 -- Add Platform Admin flag to accounts table
 ALTER TABLE accounts ADD COLUMN is_platform_admin TINYINT(1) NOT NULL DEFAULT 0;
