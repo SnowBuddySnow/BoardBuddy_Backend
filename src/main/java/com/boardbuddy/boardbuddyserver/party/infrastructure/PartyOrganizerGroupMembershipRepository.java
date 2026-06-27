@@ -16,4 +16,5 @@ public interface PartyOrganizerGroupMembershipRepository extends JpaRepository<P
     List<PartyOrganizerGroupMembership> findByPartyOrganizerGroupId(Long groupId);
     boolean existsByPartyOrganizerGroupIdAndAccountId(Long groupId, Long accountId);
     boolean existsByPartyOrganizerGroupIdAndAccountIdAndRoleIn(Long groupId, Long accountId, Collection<PartyOrganizerGroupRole> roles);
+    boolean existsByPartyOrganizerGroupIdAndCrewId(Long groupId, Long crewId);
 }

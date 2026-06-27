@@ -48,6 +48,13 @@ public class PartyParticipant {
     @Column(nullable = false, length = 20)
     private ParticipantStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", length = 20)
+    private PaymentStatus paymentStatus;
+
+    @Column(name = "manager_memo", length = 1000)
+    private String managerMemo;
+
     @Column(name = "joined_at", nullable = false)
     private LocalDateTime joinedAt;
 
@@ -66,5 +73,10 @@ public class PartyParticipant {
     public void cancel() {
         this.status = ParticipantStatus.CANCELLED;
         this.cancelledAt = LocalDateTime.now();
+    }
+
+    public void updateManagementDetails(PaymentStatus paymentStatus, String managerMemo) {
+        this.paymentStatus = paymentStatus;
+        this.managerMemo = managerMemo == null || managerMemo.isBlank() ? null : managerMemo.trim();
     }
 }

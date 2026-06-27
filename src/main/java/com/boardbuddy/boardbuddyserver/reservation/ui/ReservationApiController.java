@@ -2,6 +2,8 @@ package com.boardbuddy.boardbuddyserver.reservation.ui;
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingResult;
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationDayView;
@@ -9,12 +11,14 @@ import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookin
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -55,6 +59,20 @@ public class ReservationApiController {
         ReservationBookingResult result = reservationBookingService.cancelReservation(accountId, crewId, reservationId);
         return ResponseEntity.ok(ApiResponse.success(200, "Reservation canceled",
                 ReservationResultResponse.from(null, result)));
+    }
+
+    @PatchMapping("/{reservationId}/management")
+    public ResponseEntity<ApiResponse<ReservationManagementResponse>> updateManagementDetails(
+            @PathVariable Long crewId,
+            @PathVariable Long reservationId,
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody UpdateReservationManagementRequest request
+    ) {
+        ReservationBooking booking = reservationBookingService.updateReservationManagementDetails(
+                accountId, crewId, reservationId, request.paymentStatus(), request.managerMemo()
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Reservation management details updated",
+                ReservationManagementResponse.from(booking)));
     }
 
     @GetMapping("/days")
@@ -123,6 +141,24 @@ public class ReservationApiController {
     ) {
     }
 
+    public record UpdateReservationManagementRequest(
+            ReservationPaymentStatus paymentStatus,
+            @Size(max = 1000) String managerMemo
+    ) {
+    }
+
+    public record ReservationManagementResponse(
+            Long reservationId,
+            ReservationPaymentStatus paymentStatus,
+            String managerMemo
+    ) {
+        static ReservationManagementResponse from(ReservationBooking booking) {
+            return new ReservationManagementResponse(
+                    booking.getId(), booking.getPaymentStatus(), booking.getManagerMemo()
+            );
+        }
+    }
+
     public record ReservationCreateResponse(
             Long crewId,
             Long accountId,
@@ -164,6 +200,7 @@ public class ReservationApiController {
             Integer capacity,
             long confirmedCount,
             long waitingCount,
+            boolean canManageReservations,
             List<ReservationBookingResponse> reservations
     ) {
         static ReservationDayResponse from(ReservationDayView view) {
@@ -175,6 +212,7 @@ public class ReservationApiController {
                     view.capacity(),
                     view.confirmedCount(),
                     view.waitingCount(),
+                    view.canManageReservations(),
                     view.reservations().stream()
                             .map(ReservationBookingResponse::from)
                             .toList()
@@ -188,7 +226,9 @@ public class ReservationApiController {
             Long guestId,
             Long requestedByAccountId,
             ReservationStatus status,
-            Integer waitlistPosition
+            Integer waitlistPosition,
+            ReservationPaymentStatus paymentStatus,
+            String managerMemo
     ) {
         static ReservationBookingResponse from(ReservationDayView.ReservationBookingView view) {
             return new ReservationBookingResponse(
@@ -197,7 +237,9 @@ public class ReservationApiController {
                     view.guestId(),
                     view.requestedByAccountId(),
                     view.status(),
-                    view.waitlistPosition()
+                    view.waitlistPosition(),
+                    view.paymentStatus(),
+                    view.managerMemo()
             );
         }
     }

@@ -59,6 +59,9 @@ public class PartyEvent {
     @Column(nullable = false)
     private Integer capacity;
 
+    @Column(name = "crew_member_limit")
+    private Integer crewMemberLimit;
+
     @Column(name = "is_kusbf_associated", nullable = false)
     @Builder.Default
     private Boolean kusbfAssociated = true;
@@ -105,6 +108,7 @@ public class PartyEvent {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Integer crewMemberLimit,
             Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
@@ -118,6 +122,7 @@ public class PartyEvent {
         this.locationName = locationName;
         this.locationAddress = locationAddress;
         this.capacity = capacity;
+        this.crewMemberLimit = crewMemberLimit;
         this.kusbfAssociated = kusbfAssociated;
         this.visibilityType = visibilityType;
         this.joinPolicy = joinPolicy;

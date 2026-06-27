@@ -22,6 +22,7 @@ import com.boardbuddy.boardbuddyserver.party.domain.PartyEvent;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyEventAllowedCrew;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroup;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupMembership;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupCrew;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupRole;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyParticipant;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyStatus;
@@ -30,6 +31,7 @@ import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyEventAllowedCre
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyEventRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupMembershipRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupRepository;
+import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupCrewRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyParticipantRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,6 +106,9 @@ class PartyPermissionIntegrationTest {
 
     @Autowired
     private PartyOrganizerGroupMembershipRepository groupMembershipRepository;
+
+    @Autowired
+    private PartyOrganizerGroupCrewRepository groupCrewRepository;
 
     @Autowired
     private PartyEventRepository partyEventRepository;
@@ -203,11 +208,23 @@ class PartyPermissionIntegrationTest {
 
     private void addGroupMembership(PartyOrganizerGroup group, Account account, PartyOrganizerGroupRole role) {
         transactionTemplate.executeWithoutResult(status -> {
+            CrewMembership crewMembership = crewMembershipRepository
+                    .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
+                    .orElse(null);
             groupMembershipRepository.saveAndFlush(PartyOrganizerGroupMembership.builder()
                     .partyOrganizerGroup(group)
                     .account(account)
+                    .crew(crewMembership == null ? null : crewMembership.getCrew())
                     .role(role)
                     .build());
+            if (crewMembership != null && !groupCrewRepository.existsByPartyOrganizerGroupIdAndCrewId(
+                    group.getId(), crewMembership.getCrew().getId()
+            )) {
+                groupCrewRepository.saveAndFlush(PartyOrganizerGroupCrew.builder()
+                        .partyOrganizerGroup(group)
+                        .crew(crewMembership.getCrew())
+                        .build());
+            }
         });
     }
 
@@ -216,10 +233,23 @@ class PartyPermissionIntegrationTest {
     }
 
     private PartyEvent savePartyEvent(Account creator, PartyOrganizerGroup group, VisibilityType visibility, JoinPolicy joinPolicy, PartyStatus status, boolean kusbfAssociated) {
+        return savePartyEvent(creator, group, visibility, joinPolicy, status, kusbfAssociated, null);
+    }
+
+    private PartyEvent savePartyEvent(
+            Account creator,
+            PartyOrganizerGroup group,
+            VisibilityType visibility,
+            JoinPolicy joinPolicy,
+            PartyStatus status,
+            boolean kusbfAssociated,
+            Integer crewMemberLimit
+    ) {
         return transactionTemplate.execute(txStatus -> partyEventRepository.saveAndFlush(PartyEvent.builder()
                 .title("Party " + nextValue())
                 .startsAt(LocalDateTime.now().plusDays(1))
                 .capacity(10)
+                .crewMemberLimit(crewMemberLimit)
                 .kusbfAssociated(kusbfAssociated)
                 .status(status)
                 .visibilityType(visibility)
@@ -284,6 +314,8 @@ class PartyPermissionIntegrationTest {
     @Test
     void organizerGroupEditorCanCreateAndEditParty() throws Exception {
         Account editor = saveAccount();
+        CoreCrew editorCrew = saveCrew(saveSchool());
+        makeCrewAdmin(editor, editorCrew);
         PartyOrganizerGroup group = saveOrganizerGroup();
         addGroupMembership(group, editor, PartyOrganizerGroupRole.EDITOR);
 
@@ -408,6 +440,203 @@ class PartyPermissionIntegrationTest {
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING"));
+    }
+
+    @Test
+    void crewMemberLimitRejectsAnotherJoinedMemberFromSameCrew() throws Exception {
+        School school = saveSchool();
+        CoreCrew crew = saveCrew(school);
+        Account firstMember = saveProfiledAccount(school);
+        Account secondMember = saveProfiledAccount(school);
+        makeCrewMember(firstMember, crew);
+        makeCrewMember(secondMember, crew);
+
+        PartyOrganizerGroup group = saveOrganizerGroup();
+        PartyEvent party = savePartyEvent(
+                saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, PartyStatus.OPEN, false, 1
+        );
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(firstMember)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("JOINED"));
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(secondMember)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Crew member limit exceeded"));
+
+        mockMvc.perform(get("/api/parties/{partyId}", party.getId())
+                        .header("Authorization", bearer(secondMember)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.crewMemberLimit").value(1));
+    }
+
+    @Test
+    void crewMemberLimitIsEnforcedWhenManagerApprovesPendingMembers() throws Exception {
+        School school = saveSchool();
+        CoreCrew crew = saveCrew(school);
+        Account firstMember = saveProfiledAccount(school);
+        Account secondMember = saveProfiledAccount(school);
+        makeCrewMember(firstMember, crew);
+        makeCrewMember(secondMember, crew);
+
+        PartyOrganizerGroup group = saveOrganizerGroup();
+        Account manager = saveAccount();
+        makeCrewAdmin(manager, crew);
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+        PartyEvent party = savePartyEvent(
+                saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.APPROVAL_REQUIRED, PartyStatus.OPEN, false, 1
+        );
+
+        for (Account member : List.of(firstMember, secondMember)) {
+            mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                            .header("Authorization", bearer(member)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.status").value("PENDING"));
+        }
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/participants/{userId}", party.getId(), firstMember.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "JOINED"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("JOINED"));
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/participants/{userId}", party.getId(), secondMember.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "JOINED"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Crew member limit exceeded"));
+    }
+
+    @Test
+    void managerCanSetAndClearParticipantPaymentStatusAndMemo() throws Exception {
+        School school = saveSchool();
+        Account member = saveProfiledAccount(school);
+        PartyOrganizerGroup group = saveOrganizerGroup();
+        Account manager = saveAccount();
+        CoreCrew managerCrew = saveCrew(school);
+        makeCrewAdmin(manager, managerCrew);
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+        PartyEvent party = savePartyEvent(
+                saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, PartyStatus.OPEN, false
+        );
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(member)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/participants/{userId}/management", party.getId(), member.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "paymentStatus", "PAID",
+                                "managerMemo", "입금자명 확인 완료"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
+                .andExpect(jsonPath("$.data.managerMemo").value("입금자명 확인 완료"));
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/participants/{userId}/management", party.getId(), member.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentStatus\":null,\"managerMemo\":null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.paymentStatus").doesNotExist())
+                .andExpect(jsonPath("$.data.managerMemo").doesNotExist());
+    }
+
+    @Test
+    void certifiedManagersCanFormGroupAndSnapshotCrewsIntoLimitedParty() throws Exception {
+        School firstSchool = saveSchool();
+        School secondSchool = saveSchool();
+        CoreCrew firstCrew = saveCrew(firstSchool);
+        CoreCrew secondCrew = saveCrew(secondSchool);
+        Account owner = saveAccount();
+        Account invitedManager = saveAccount();
+        Account ordinaryMember = saveAccount();
+        makeCrewAdmin(owner, firstCrew);
+        makeCrewAdmin(invitedManager, secondCrew);
+        makeCrewMember(ordinaryMember, firstCrew);
+
+        String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Joint Winter Managers"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.name").value("Joint Winter Managers"))
+                .andReturn().getResponse().getContentAsString();
+        long groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/invitations", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "userId", ordinaryMember.getId(),
+                                "role", "EDITOR"
+                        ))))
+                .andExpect(status().isForbidden());
+
+        String invitationResponse = mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/invitations", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "userId", invitedManager.getId(),
+                                "role", "EDITOR"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.invitedCrewId").value(secondCrew.getId()))
+                .andReturn().getResponse().getContentAsString();
+        long invitationId = objectMapper.readTree(invitationResponse).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/dashboard/organizer-group-invitations/{invitationId}/accept", invitationId)
+                        .header("Authorization", bearer(invitedManager)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.crewId").value(secondCrew.getId()))
+                .andExpect(jsonPath("$.data.role").value("EDITOR"));
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/crews", groupId)
+                        .header("Authorization", bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2));
+
+        String partyResponse = mockMvc.perform(post("/api/dashboard/parties")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Joint Crew Party",
+                                "startsAt", LocalDateTime.now().plusDays(3).withNano(0).toString(),
+                                "capacity", 20,
+                                "kusbfAssociated", false,
+                                "visibilityType", "CREW_LIMITED",
+                                "joinPolicy", "INSTANT",
+                                "organizerGroupId", groupId
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long partyId = objectMapper.readTree(partyResponse).path("data").path("id").asLong();
+
+        assertThat(allowedCrewRepository.findByPartyEventId(partyId))
+                .extracting(allowed -> allowed.getCrew().getId())
+                .containsExactlyInAnyOrder(firstCrew.getId(), secondCrew.getId());
+
+        mockMvc.perform(post("/api/dashboard/parties")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "title", "Manual Allowlist Party",
+                                "startsAt", LocalDateTime.now().plusDays(4).withNano(0).toString(),
+                                "capacity", 20,
+                                "kusbfAssociated", false,
+                                "visibilityType", "CREW_LIMITED",
+                                "joinPolicy", "INSTANT",
+                                "organizerGroupId", groupId,
+                                "allowedCrewIds", List.of(firstCrew.getId())
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Allowed crews are derived from the organizer group"));
     }
 
     @Test

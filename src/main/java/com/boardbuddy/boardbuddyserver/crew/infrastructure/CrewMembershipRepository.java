@@ -8,10 +8,13 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Collection;
+import java.util.Optional;
 
 public interface CrewMembershipRepository extends JpaRepository<CrewMembership, Long> {
 
     boolean existsByAccountAndCrewAndStatus(Account account, CoreCrew crew, CrewMembershipStatus status);
+
+    Optional<CrewMembership> findByAccountAndCrewAndStatus(Account account, CoreCrew crew, CrewMembershipStatus status);
 
     boolean existsByAccountAndStatusAndRoleIn(
             Account account,
@@ -24,4 +27,6 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
             CrewMembershipStatus status,
             Boolean kusbfAssociated
     );
+
+    Optional<CrewMembership> findByAccountAndStatus(Account account, CrewMembershipStatus status);
 }

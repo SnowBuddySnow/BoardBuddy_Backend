@@ -12,7 +12,9 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,9 @@ class ReservationBookingServiceTest {
 
     @jakarta.annotation.Resource
     private ReservationGuestRepository reservationGuestRepository;
+
+    @jakarta.annotation.Resource
+    private ReservationBookingRepository reservationBookingRepository;
 
     @Test
     void openingPolicyAcceptsCurrentWindowAndRejectsBeforeOrOutsideWindow() {
@@ -246,6 +251,44 @@ class ReservationBookingServiceTest {
     }
 
     @Test
+    void reservationManagementDetailsAreNullableAndVisibleOnlyToManagers() {
+        CoreCrew crew = saveCrew(20);
+        Account member = saveMember(crew);
+        Account manager = saveMember(crew, CrewRole.MANAGER);
+        LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
+        ReservationBookingResult result = reservationBookingService.reserveMember(member.getId(), crew.getId(), reservationDate);
+
+        var updated = reservationBookingService.updateReservationManagementDetails(
+                manager.getId(), crew.getId(), result.reservationId(), ReservationPaymentStatus.PAID, "입금 확인"
+        );
+
+        assertThat(updated.getPaymentStatus()).isEqualTo(ReservationPaymentStatus.PAID);
+        assertThat(updated.getManagerMemo()).isEqualTo("입금 확인");
+        ReservationDayView managerView = reservationBookingService.getReservationDay(manager.getId(), crew.getId(), reservationDate);
+        assertThat(managerView.canManageReservations()).isTrue();
+        assertThat(managerView.reservations()).singleElement().satisfies(reservation -> {
+            assertThat(reservation.paymentStatus()).isEqualTo(ReservationPaymentStatus.PAID);
+            assertThat(reservation.managerMemo()).isEqualTo("입금 확인");
+        });
+
+        ReservationDayView memberView = reservationBookingService.getReservationDay(member.getId(), crew.getId(), reservationDate);
+        assertThat(memberView.canManageReservations()).isFalse();
+        assertThat(memberView.reservations()).singleElement().satisfies(reservation -> {
+            assertThat(reservation.paymentStatus()).isNull();
+            assertThat(reservation.managerMemo()).isNull();
+        });
+        assertThatThrownBy(() -> reservationBookingService.updateReservationManagementDetails(
+                member.getId(), crew.getId(), result.reservationId(), ReservationPaymentStatus.UNPAID, null
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("crew manager role");
+
+        reservationBookingService.updateReservationManagementDetails(manager.getId(), crew.getId(), result.reservationId(), null, null);
+        var cleared = reservationBookingRepository.findById(result.reservationId()).orElseThrow();
+        assertThat(cleared.getPaymentStatus()).isNull();
+        assertThat(cleared.getManagerMemo()).isNull();
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void concurrentMemberReservationsUseOptimisticLockingWithoutOversellingCapacity() throws Exception {
         int requestCount = 80;
@@ -323,13 +366,17 @@ class ReservationBookingServiceTest {
     }
 
     private Account saveMember(CoreCrew crew) {
+        return saveMember(crew, CrewRole.MEMBER);
+    }
+
+    private Account saveMember(CoreCrew crew, CrewRole role) {
         Account account = accountRepository.saveAndFlush(Account.builder()
                 .status(AccountStatus.ACTIVE)
                 .build());
         crewMembershipRepository.saveAndFlush(CrewMembership.builder()
                 .account(account)
                 .crew(crew)
-                .role(CrewRole.MEMBER)
+                .role(role)
                 .status(CrewMembershipStatus.ACTIVE)
                 .joinedAt(LocalDateTime.now(FIXED_CLOCK))
                 .build());

@@ -4,16 +4,22 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.party.domain.JoinPolicy;
+import com.boardbuddy.boardbuddyserver.party.domain.OrganizerGroupInvitationStatus;
 import com.boardbuddy.boardbuddyserver.party.domain.ParticipantStatus;
+import com.boardbuddy.boardbuddyserver.party.domain.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyEvent;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyEventAllowedCrew;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroup;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupCrew;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupInvitation;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupMembership;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupRole;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyParticipant;
@@ -23,6 +29,8 @@ import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyEventAllowedCre
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyEventRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupMembershipRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupRepository;
+import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupCrewRepository;
+import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyOrganizerGroupInvitationRepository;
 import com.boardbuddy.boardbuddyserver.party.infrastructure.PartyParticipantRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -44,6 +52,8 @@ public class PartyService {
     private final CrewMembershipRepository crewMembershipRepository;
     private final PartyOrganizerGroupRepository organizerGroupRepository;
     private final PartyOrganizerGroupMembershipRepository groupMembershipRepository;
+    private final PartyOrganizerGroupCrewRepository groupCrewRepository;
+    private final PartyOrganizerGroupInvitationRepository groupInvitationRepository;
     private final PartyEventRepository partyEventRepository;
     private final PartyParticipantRepository participantRepository;
     private final PartyEventAllowedCrewRepository allowedCrewRepository;
@@ -51,36 +61,30 @@ public class PartyService {
     // --- Permission Check Helpers ---
 
     public boolean canCreateParty(Account user, PartyOrganizerGroup group) {
-        if (user.isPlatformAdmin()) {
-            return true;
-        }
-        return groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountIdAndRoleIn(
-                group.getId(),
-                user.getId(),
-                List.of(PartyOrganizerGroupRole.OWNER, PartyOrganizerGroupRole.EDITOR)
-        );
+        return hasCertifiedOrganizerRole(user, group.getId(), List.of(
+                PartyOrganizerGroupRole.OWNER,
+                PartyOrganizerGroupRole.EDITOR
+        ));
     }
 
     public boolean canEditParty(Account user, PartyEvent party) {
         if (user.isPlatformAdmin()) {
             return true;
         }
-        return groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountIdAndRoleIn(
-                party.getOrganizerGroup().getId(),
-                user.getId(),
-                List.of(PartyOrganizerGroupRole.OWNER, PartyOrganizerGroupRole.EDITOR)
-        );
+        return hasCertifiedOrganizerRole(user, party.getOrganizerGroup().getId(), List.of(
+                PartyOrganizerGroupRole.OWNER,
+                PartyOrganizerGroupRole.EDITOR
+        ));
     }
 
     public boolean canDeleteParty(Account user, PartyEvent party) {
         if (user.isPlatformAdmin()) {
             return true;
         }
-        return groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountIdAndRoleIn(
-                party.getOrganizerGroup().getId(),
-                user.getId(),
-                List.of(PartyOrganizerGroupRole.OWNER, PartyOrganizerGroupRole.EDITOR)
-        );
+        return hasCertifiedOrganizerRole(user, party.getOrganizerGroup().getId(), List.of(
+                PartyOrganizerGroupRole.OWNER,
+                PartyOrganizerGroupRole.EDITOR
+        ));
     }
 
     public boolean canViewPartyDashboard(Account user, PartyEvent party) {
@@ -147,6 +151,9 @@ public class PartyService {
         if (joinedCount >= party.getCapacity()) {
             return false;
         }
+        if (isCrewLimitReached(user, party)) {
+            return false;
+        }
         if (participantRepository.existsByPartyEventIdAndAccountIdAndStatus(
                 party.getId(),
                 user.getId(),
@@ -188,7 +195,7 @@ public class PartyService {
     @Transactional
     public PartyParticipant joinParty(Long accountId, Long partyId) {
         Account user = getAccount(accountId);
-        PartyEvent party = partyEventRepository.findById(partyId)
+        PartyEvent party = partyEventRepository.findByIdForUpdate(partyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Party not found"));
 
         if (!canViewParty(user, party)) {
@@ -219,6 +226,10 @@ public class PartyService {
         ParticipantStatus targetStatus = party.getJoinPolicy() == JoinPolicy.APPROVAL_REQUIRED
                 ? ParticipantStatus.PENDING
                 : ParticipantStatus.JOINED;
+
+        if (targetStatus == ParticipantStatus.JOINED) {
+            validateCrewCapacity(user, party);
+        }
 
         if (party.getJoinPolicy() == JoinPolicy.INVITE_ONLY) {
             PartyParticipant invite = participantRepository.findByPartyEventIdAndAccountIdAndStatus(
@@ -312,6 +323,7 @@ public class PartyService {
                 .locationName(command.locationName())
                 .locationAddress(command.locationAddress())
                 .capacity(command.capacity())
+                .crewMemberLimit(validateCrewMemberLimit(command.crewMemberLimit(), command.capacity(), command.visibilityType()))
                 .kusbfAssociated(normalizeKusbfAssociated(command.kusbfAssociated()))
                 .status(PartyStatus.DRAFT)
                 .visibilityType(command.visibilityType())
@@ -322,23 +334,39 @@ public class PartyService {
 
         PartyEvent saved = partyEventRepository.save(party);
 
-        saveAllowedCrews(saved, command.allowedCrewIds(), normalizeKusbfAssociated(command.kusbfAssociated()));
+        validateNoManualCrewAllowlist(command.allowedCrewIds());
+        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType(), normalizeKusbfAssociated(command.kusbfAssociated()));
         return saved;
     }
 
-    private void saveAllowedCrews(PartyEvent saved, List<Long> allowedCrewIds, Boolean kusbfAssociated) {
-        if (allowedCrewIds != null) {
-            for (Long crewId : allowedCrewIds) {
-                CoreCrew crew = crewRepository.findById(crewId)
-                        .orElseThrow(() -> new IllegalArgumentException("Crew not found: " + crewId));
-                if (Boolean.TRUE.equals(kusbfAssociated) && !crew.isKusbfAssociated()) {
-                    throw new IllegalArgumentException("KUSBF parties can only allow KUSBF crews");
-                }
-                allowedCrewRepository.save(PartyEventAllowedCrew.builder()
-                        .partyEvent(saved)
-                        .crew(crew)
-                        .build());
+    private void validateNoManualCrewAllowlist(List<Long> allowedCrewIds) {
+        if (allowedCrewIds != null && !allowedCrewIds.isEmpty()) {
+            throw new IllegalArgumentException("Allowed crews are derived from the organizer group");
+        }
+    }
+
+    private void saveOrganizerGroupCrewSnapshot(
+            PartyEvent party,
+            PartyOrganizerGroup group,
+            VisibilityType visibilityType,
+            Boolean kusbfAssociated
+    ) {
+        if (visibilityType != VisibilityType.CREW_LIMITED) {
+            return;
+        }
+        List<PartyOrganizerGroupCrew> groupCrews = groupCrewRepository.findByPartyOrganizerGroupId(group.getId());
+        if (groupCrews.isEmpty()) {
+            throw new IllegalStateException("Crew-limited parties require at least one organizer group crew");
+        }
+        for (PartyOrganizerGroupCrew groupCrew : groupCrews) {
+            CoreCrew crew = groupCrew.getCrew();
+            if (Boolean.TRUE.equals(kusbfAssociated) && !crew.isKusbfAssociated()) {
+                throw new IllegalArgumentException("KUSBF parties can only allow KUSBF crews");
             }
+            allowedCrewRepository.save(PartyEventAllowedCrew.builder()
+                    .partyEvent(party)
+                    .crew(crew)
+                    .build());
         }
     }
 
@@ -383,6 +411,7 @@ public class PartyService {
                 command.locationName(),
                 command.locationAddress(),
                 command.capacity(),
+                validateCrewMemberLimit(command.crewMemberLimit(), command.capacity(), command.visibilityType()),
                 normalizeKusbfAssociated(command.kusbfAssociated()),
                 command.visibilityType(),
                 command.joinPolicy(),
@@ -397,7 +426,8 @@ public class PartyService {
 
         // Update allowed crews
         allowedCrewRepository.deleteByPartyEventId(party.getId());
-        saveAllowedCrews(saved, command.allowedCrewIds(), normalizeKusbfAssociated(command.kusbfAssociated()));
+        validateNoManualCrewAllowlist(command.allowedCrewIds());
+        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType(), normalizeKusbfAssociated(command.kusbfAssociated()));
 
         return saved;
     }
@@ -431,7 +461,7 @@ public class PartyService {
     @Transactional
     public PartyParticipant updateParticipantStatus(Long accountId, Long partyId, Long targetUserId, ParticipantStatus newStatus) {
         Account user = getAccount(accountId);
-        PartyEvent party = partyEventRepository.findById(partyId)
+        PartyEvent party = partyEventRepository.findByIdForUpdate(partyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Party not found"));
 
         if (!canEditParty(user, party)) {
@@ -440,6 +470,14 @@ public class PartyService {
 
         PartyParticipant participant = participantRepository.findByPartyEventIdAndAccountId(partyId, targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Participant not found"));
+
+        if (newStatus == ParticipantStatus.JOINED && participant.getStatus() != ParticipantStatus.JOINED) {
+            long joinedCount = participantRepository.countByPartyEventIdAndStatus(partyId, ParticipantStatus.JOINED);
+            if (joinedCount >= party.getCapacity()) {
+                throw new IllegalStateException("Party capacity exceeded");
+            }
+            validateCrewCapacity(participant.getAccount(), party);
+        }
 
         participant.setStatus(newStatus);
         if (newStatus == ParticipantStatus.CANCELLED) {
@@ -451,7 +489,160 @@ public class PartyService {
         return participantRepository.save(participant);
     }
 
+    @Transactional
+    public PartyParticipant updateParticipantManagementDetails(
+            Long accountId,
+            Long partyId,
+            Long targetUserId,
+            PaymentStatus paymentStatus,
+            String managerMemo
+    ) {
+        Account user = getAccount(accountId);
+        PartyEvent party = partyEventRepository.findById(partyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Party not found"));
+
+        if (!canEditParty(user, party)) {
+            throw new ForbiddenException("You do not have permission to manage participants");
+        }
+
+        PartyParticipant participant = participantRepository.findByPartyEventIdAndAccountId(partyId, targetUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Participant not found"));
+        participant.updateManagementDetails(paymentStatus, managerMemo);
+        return participantRepository.save(participant);
+    }
+
     // --- Organizer Group Management APIs ---
+
+    @Transactional
+    public PartyOrganizerGroup createOrganizerGroup(Long accountId, String name) {
+        Account creator = getAccount(accountId);
+        CrewMembership crewMembership = getCertifiedCrewManagerMembership(creator);
+        PartyOrganizerGroup group = organizerGroupRepository.save(PartyOrganizerGroup.builder()
+                .name(name.trim())
+                .build());
+        groupMembershipRepository.save(PartyOrganizerGroupMembership.builder()
+                .partyOrganizerGroup(group)
+                .account(creator)
+                .crew(crewMembership.getCrew())
+                .role(PartyOrganizerGroupRole.OWNER)
+                .build());
+        groupCrewRepository.save(PartyOrganizerGroupCrew.builder()
+                .partyOrganizerGroup(group)
+                .crew(crewMembership.getCrew())
+                .build());
+        return group;
+    }
+
+    @Transactional
+    public PartyOrganizerGroupInvitation inviteCrewManager(
+            Long accountId,
+            Long groupId,
+            Long targetAccountId,
+            PartyOrganizerGroupRole proposedRole
+    ) {
+        Account inviter = getAccount(accountId);
+        if (!hasCertifiedOrganizerRole(inviter, groupId, List.of(PartyOrganizerGroupRole.OWNER))) {
+            throw new ForbiddenException("Only a certified group OWNER can invite managers");
+        }
+        if (proposedRole == PartyOrganizerGroupRole.OWNER) {
+            throw new IllegalArgumentException("Invitations may grant EDITOR or VIEWER role only");
+        }
+        PartyOrganizerGroup group = organizerGroupRepository.findById(groupId)
+                .orElseThrow(() -> new ResourceNotFoundException("Organizer group not found"));
+        Account target = getAccount(targetAccountId);
+        CrewMembership targetCrewMembership = getCertifiedCrewManagerMembership(target);
+        if (groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountId(groupId, targetAccountId)) {
+            throw new IllegalStateException("Manager already belongs to this organizer group");
+        }
+        if (groupInvitationRepository.existsByPartyOrganizerGroupIdAndInvitedAccountIdAndStatus(
+                groupId, targetAccountId, OrganizerGroupInvitationStatus.PENDING
+        )) {
+            throw new IllegalStateException("A pending invitation already exists for this manager");
+        }
+        return groupInvitationRepository.save(PartyOrganizerGroupInvitation.builder()
+                .partyOrganizerGroup(group)
+                .invitedAccount(target)
+                .invitedCrew(targetCrewMembership.getCrew())
+                .invitedByAccount(inviter)
+                .proposedRole(proposedRole)
+                .status(OrganizerGroupInvitationStatus.PENDING)
+                .build());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PartyOrganizerGroupInvitation> listMyPendingInvitations(Long accountId) {
+        getAccount(accountId);
+        return groupInvitationRepository.findByInvitedAccountIdAndStatusOrderByCreatedAtDesc(
+                accountId, OrganizerGroupInvitationStatus.PENDING
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<PartyOrganizerGroupInvitation> listGroupInvitations(Long accountId, Long groupId) {
+        Account user = getAccount(accountId);
+        if (!user.isPlatformAdmin() && !groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountId(groupId, accountId)) {
+            throw new ForbiddenException("You do not belong to this organizer group");
+        }
+        return groupInvitationRepository.findByPartyOrganizerGroupIdOrderByCreatedAtDesc(groupId);
+    }
+
+    @Transactional
+    public PartyOrganizerGroupMembership acceptOrganizerGroupInvitation(Long accountId, Long invitationId) {
+        Account account = getAccount(accountId);
+        PartyOrganizerGroupInvitation invitation = groupInvitationRepository.findByIdAndInvitedAccountId(invitationId, accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
+        CrewMembership currentCrewMembership = getCertifiedCrewManagerMembership(account);
+        if (!currentCrewMembership.getCrew().getId().equals(invitation.getInvitedCrew().getId())) {
+            throw new IllegalStateException("Invitation crew no longer matches the manager's active crew");
+        }
+        invitation.accept(LocalDateTime.now());
+        PartyOrganizerGroupMembership membership = groupMembershipRepository
+                .findByPartyOrganizerGroupIdAndAccountId(invitation.getPartyOrganizerGroup().getId(), accountId)
+                .orElseGet(() -> groupMembershipRepository.save(PartyOrganizerGroupMembership.builder()
+                        .partyOrganizerGroup(invitation.getPartyOrganizerGroup())
+                        .account(account)
+                        .crew(currentCrewMembership.getCrew())
+                        .role(invitation.getProposedRole())
+                        .build()));
+        if (!groupCrewRepository.existsByPartyOrganizerGroupIdAndCrewId(
+                invitation.getPartyOrganizerGroup().getId(), currentCrewMembership.getCrew().getId()
+        )) {
+            groupCrewRepository.save(PartyOrganizerGroupCrew.builder()
+                    .partyOrganizerGroup(invitation.getPartyOrganizerGroup())
+                    .crew(currentCrewMembership.getCrew())
+                    .build());
+        }
+        groupInvitationRepository.save(invitation);
+        return membership;
+    }
+
+    @Transactional
+    public void declineOrganizerGroupInvitation(Long accountId, Long invitationId) {
+        getAccount(accountId);
+        PartyOrganizerGroupInvitation invitation = groupInvitationRepository.findByIdAndInvitedAccountId(invitationId, accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
+        invitation.decline(LocalDateTime.now());
+        groupInvitationRepository.save(invitation);
+    }
+
+    @Transactional
+    public void revokeOrganizerGroupInvitation(Long accountId, Long groupId, Long invitationId) {
+        Account account = getAccount(accountId);
+        if (!hasCertifiedOrganizerRole(account, groupId, List.of(PartyOrganizerGroupRole.OWNER))) {
+            throw new ForbiddenException("Only a certified group OWNER can revoke invitations");
+        }
+        PartyOrganizerGroupInvitation invitation = groupInvitationRepository.findById(invitationId)
+                .filter(item -> item.getPartyOrganizerGroup().getId().equals(groupId))
+                .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
+        invitation.revoke(LocalDateTime.now());
+        groupInvitationRepository.save(invitation);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PartyOrganizerGroupCrew> getGroupCrews(Long accountId, Long groupId) {
+        getOrganizerGroup(accountId, groupId);
+        return groupCrewRepository.findByPartyOrganizerGroupId(groupId);
+    }
 
     @Transactional(readOnly = true)
     public List<PartyOrganizerGroup> listOrganizerGroups(Long accountId) {
@@ -494,33 +685,36 @@ public class PartyService {
         PartyOrganizerGroup group = organizerGroupRepository.findById(groupId)
                 .orElseThrow(() -> new ResourceNotFoundException("Organizer group not found"));
 
-        boolean isAuthorized = user.isPlatformAdmin() || groupMembershipRepository.existsByPartyOrganizerGroupIdAndAccountIdAndRoleIn(
-                groupId,
-                user.getId(),
-                List.of(PartyOrganizerGroupRole.OWNER)
-        );
-
-        if (!isAuthorized) {
-            throw new ForbiddenException("Only group OWNER or platform admin can add members");
+        if (!user.isPlatformAdmin()) {
+            throw new ForbiddenException("Organizer group members must be added through invitations");
         }
 
         Account targetAccount = getAccount(targetAccountId);
+        CrewMembership targetCrewMembership = getCertifiedCrewManagerMembership(targetAccount);
 
         PartyOrganizerGroupMembership existing = groupMembershipRepository.findByPartyOrganizerGroupIdAndAccountId(groupId, targetAccountId)
                 .orElse(null);
 
         if (existing != null) {
             existing.setRole(role);
+            existing.setCrew(targetCrewMembership.getCrew());
             return groupMembershipRepository.save(existing);
         }
 
         PartyOrganizerGroupMembership membership = PartyOrganizerGroupMembership.builder()
                 .partyOrganizerGroup(group)
                 .account(targetAccount)
+                .crew(targetCrewMembership.getCrew())
                 .role(role)
                 .build();
-
-        return groupMembershipRepository.save(membership);
+        PartyOrganizerGroupMembership saved = groupMembershipRepository.save(membership);
+        if (!groupCrewRepository.existsByPartyOrganizerGroupIdAndCrewId(groupId, targetCrewMembership.getCrew().getId())) {
+            groupCrewRepository.save(PartyOrganizerGroupCrew.builder()
+                    .partyOrganizerGroup(group)
+                    .crew(targetCrewMembership.getCrew())
+                    .build());
+        }
+        return saved;
     }
 
     @Transactional
@@ -547,7 +741,12 @@ public class PartyService {
             }
         }
 
+        Long crewId = membership.getCrew() == null ? null : membership.getCrew().getId();
         groupMembershipRepository.delete(membership);
+        groupMembershipRepository.flush();
+        if (crewId != null && !groupMembershipRepository.existsByPartyOrganizerGroupIdAndCrewId(groupId, crewId)) {
+            groupCrewRepository.deleteByPartyOrganizerGroupIdAndCrewId(groupId, crewId);
+        }
     }
 
     @Transactional(readOnly = true)
@@ -564,6 +763,40 @@ public class PartyService {
     }
 
     // --- Private Lookup Helpers ---
+
+    private boolean hasCertifiedOrganizerRole(
+            Account account,
+            Long groupId,
+            Collection<PartyOrganizerGroupRole> roles
+    ) {
+        PartyOrganizerGroupMembership organizerMembership = groupMembershipRepository
+                .findByPartyOrganizerGroupIdAndAccountId(groupId, account.getId())
+                .orElse(null);
+        if (organizerMembership == null || !roles.contains(organizerMembership.getRole()) || organizerMembership.getCrew() == null) {
+            return false;
+        }
+        CrewMembership activeCrewMembership = crewMembershipRepository
+                .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
+                .orElse(null);
+        return activeCrewMembership != null
+                && activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
+                && isCertifiedManagerRole(activeCrewMembership.getRole())
+                && activeCrewMembership.getCrew().isActive();
+    }
+
+    private CrewMembership getCertifiedCrewManagerMembership(Account account) {
+        CrewMembership membership = crewMembershipRepository
+                .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
+                .orElseThrow(() -> new ForbiddenException("An active crew manager membership is required"));
+        if (!membership.getCrew().isActive() || !isCertifiedManagerRole(membership.getRole())) {
+            throw new ForbiddenException("An active MANAGER, PRESIDENT, or DEV crew role is required");
+        }
+        return membership;
+    }
+
+    private boolean isCertifiedManagerRole(CrewRole role) {
+        return role == CrewRole.MANAGER || role == CrewRole.PRESIDENT || role == CrewRole.DEV;
+    }
 
     private Account getAccount(Long accountId) {
         return accountRepository.findById(accountId)
@@ -586,6 +819,43 @@ public class PartyService {
         return kusbfAssociated == null || kusbfAssociated;
     }
 
+    private Integer validateCrewMemberLimit(Integer crewMemberLimit, Integer capacity, VisibilityType visibilityType) {
+        if (crewMemberLimit == null) {
+            return null;
+        }
+        if (visibilityType != VisibilityType.PUBLIC && visibilityType != VisibilityType.CREW_LIMITED) {
+            throw new IllegalArgumentException("Crew member limit is only available for public or crew-limited parties");
+        }
+        if (crewMemberLimit < 1 || crewMemberLimit > capacity) {
+            throw new IllegalArgumentException("Crew member limit must be between 1 and party capacity");
+        }
+        return crewMemberLimit;
+    }
+
+    private void validateCrewCapacity(Account user, PartyEvent party) {
+        if (isCrewLimitReached(user, party)) {
+            throw new IllegalStateException("Crew member limit exceeded");
+        }
+    }
+
+    private boolean isCrewLimitReached(Account user, PartyEvent party) {
+        if (party.getCrewMemberLimit() == null) {
+            return false;
+        }
+        CrewMembership membership = crewMembershipRepository
+                .findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
+                .orElse(null);
+        if (membership == null) {
+            return false;
+        }
+        long joinedFromCrew = participantRepository.countJoinedByPartyEventIdAndCrewId(
+                party.getId(),
+                membership.getCrew().getId(),
+                ParticipantStatus.JOINED
+        );
+        return joinedFromCrew >= party.getCrewMemberLimit();
+    }
+
     // --- Command Records ---
 
     public record CreatePartyCommand(
@@ -597,6 +867,7 @@ public class PartyService {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Integer crewMemberLimit,
             Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,
@@ -613,6 +884,7 @@ public class PartyService {
             String locationName,
             String locationAddress,
             Integer capacity,
+            Integer crewMemberLimit,
             Boolean kusbfAssociated,
             VisibilityType visibilityType,
             JoinPolicy joinPolicy,

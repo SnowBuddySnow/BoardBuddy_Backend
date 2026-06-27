@@ -3,10 +3,12 @@ package com.boardbuddy.boardbuddyserver.reservation.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
@@ -70,7 +72,7 @@ public class ReservationBookingService {
         validateBookableMember(requester, crew);
         ReservationDay reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
                 .orElseThrow(() -> new IllegalArgumentException("Reservation day not found: " + reservationDate));
-        return ReservationDayView.from(reservationDay);
+        return ReservationDayView.from(reservationDay, canManageReservations(requester, crew));
     }
 
     @Transactional(readOnly = true)
@@ -82,8 +84,30 @@ public class ReservationBookingService {
             throw new IllegalArgumentException("from must be on or before to");
         }
         return reservationDayRepository.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, from, to).stream()
-                .map(ReservationDayView::from)
+                .map(day -> ReservationDayView.from(day, canManageReservations(requester, crew)))
                 .toList();
+    }
+
+    @Transactional
+    public ReservationBooking updateReservationManagementDetails(
+            Long accountId,
+            Long crewId,
+            Long reservationId,
+            ReservationPaymentStatus paymentStatus,
+            String managerMemo
+    ) {
+        Account requester = findAccount(accountId);
+        CoreCrew crew = findCrew(crewId);
+        if (!canManageReservations(requester, crew)) {
+            throw new IllegalStateException("Reservation management requires a crew manager role");
+        }
+        ReservationBooking booking = reservationBookingRepository.findById(reservationId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found: " + reservationId));
+        if (!booking.getReservationDay().getCrew().getId().equals(crewId)) {
+            throw new IllegalArgumentException("Reservation does not belong to this crew");
+        }
+        booking.updateManagementDetails(paymentStatus, managerMemo);
+        return reservationBookingRepository.save(booking);
     }
 
     @Transactional
@@ -214,6 +238,15 @@ public class ReservationBookingService {
         if (!activeMember) {
             throw new IllegalStateException("Account is not an active crew member");
         }
+    }
+
+    private boolean canManageReservations(Account account, CoreCrew crew) {
+        if (account.isPlatformAdmin()) {
+            return true;
+        }
+        return crewMembershipRepository.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+                .map(membership -> List.of(CrewRole.MANAGER, CrewRole.PRESIDENT, CrewRole.DEV).contains(membership.getRole()))
+                .orElse(false);
     }
 
     private void validateReservationWindow(CoreCrew crew, LocalDate reservationDate) {

@@ -67,6 +67,13 @@ public class ReservationBooking {
     @Column(nullable = false, length = 20)
     private ReservationStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", length = 20)
+    private ReservationPaymentStatus paymentStatus;
+
+    @Column(name = "manager_memo", length = 1000)
+    private String managerMemo;
+
     @Column(name = "teaching_requested", nullable = false)
     private Boolean teachingRequested;
 
@@ -138,5 +145,10 @@ public class ReservationBooking {
         this.status = ReservationStatus.CANCELED;
         this.canceledAt = now;
         this.waitlistPosition = null;
+    }
+
+    public void updateManagementDetails(ReservationPaymentStatus paymentStatus, String managerMemo) {
+        this.paymentStatus = paymentStatus;
+        this.managerMemo = managerMemo == null || managerMemo.isBlank() ? null : managerMemo.trim();
     }
 }
