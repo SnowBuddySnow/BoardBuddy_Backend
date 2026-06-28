@@ -179,4 +179,28 @@ class AccountServiceTest {
         )).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Gender is required");
     }
+
+    @Test
+    void profileRequiresVerifiedPhoneNumber() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-unverified-phone",
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.GENERAL,
+                        "Boarder",
+                        null,
+                        null,
+                        null,
+                        ProfileGender.MALE,
+                        "010-2222-3333"
+                )
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Phone number must be verified");
+    }
 }

@@ -118,7 +118,7 @@ public class AccountController {
             Long schoolId,
             @Size(max = 30) String studentNumber,
             @NotNull ProfileGender gender,
-            @Size(max = 20) String phoneNumber
+            @NotBlank @Size(max = 20) String phoneNumber
     ) {
     }
 

@@ -44,6 +44,7 @@ class SchoolNormalizationTest {
                 .account(account)
                 .displayName("Member")
                 .gender(ProfileGender.FEMALE)
+                .phoneNumber("+821000000001")
                 .school(school)
                 .studentNumber("20260001")
                 .build());
@@ -76,6 +77,7 @@ class SchoolNormalizationTest {
                 .account(account)
                 .displayName("Member")
                 .gender(ProfileGender.FEMALE)
+                .phoneNumber("+821000000002")
                 .school(accountSchool)
                 .studentNumber("20260002")
                 .build());
