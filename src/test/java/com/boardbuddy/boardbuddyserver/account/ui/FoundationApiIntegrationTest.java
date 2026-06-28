@@ -16,6 +16,8 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -92,6 +94,9 @@ class FoundationApiIntegrationTest {
     @Autowired
     private FoundationJwtService jwtService;
 
+    @Autowired
+    private VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
+
     @Test
     void accountRequestLifecyclePersistsThroughControllerServiceAndMySql() throws Exception {
         String socialPayload = objectMapper.writeValueAsString(Map.of(
@@ -115,6 +120,12 @@ class FoundationApiIntegrationTest {
         String accessToken = socialJson.path("data").path("accessToken").asText();
         School school = schoolRepository.saveAndFlush(School.builder()
                 .name("KAIST")
+                .build());
+        Account pendingAccount = accountRepository.findById(accountId).orElseThrow();
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(pendingAccount)
+                .normalizedPhoneNumber("+821011112222")
+                .verifiedAt(LocalDateTime.now())
                 .build());
 
         String profilePayload = objectMapper.writeValueAsString(Map.of(

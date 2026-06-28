@@ -9,6 +9,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepo
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ public class AccountService {
     private final SocialIdentityRepository socialIdentityRepository;
     private final AccountProfileRepository accountProfileRepository;
     private final SchoolRepository schoolRepository;
+    private final VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
 
     @Transactional
     public Account registerOrFindSocialAccount(SocialAccountCommand command) {
@@ -48,6 +50,10 @@ public class AccountService {
         }
         School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
                 .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
+        String normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber());
+        verifiedPhoneIdentityRepository.findByAccountId(accountId)
+                .filter(identity -> identity.getNormalizedPhoneNumber().equals(normalizedPhone))
+                .orElseThrow(() -> new IllegalStateException("Phone number must be verified before profile completion"));
 
         AccountProfile profile = AccountProfile.builder()
                 .account(account)
@@ -57,7 +63,7 @@ public class AccountService {
                 .studentNumber(normalizeOptional(command.studentNumber()))
                 .schoolEmail(normalizeOptional(command.schoolEmail()))
                 .gender(command.gender())
-                .phoneNumber(command.phoneNumber())
+                .phoneNumber(normalizedPhone)
                 .build();
 
         AccountProfile savedProfile = accountProfileRepository.save(profile);

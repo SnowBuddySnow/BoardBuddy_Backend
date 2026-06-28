@@ -7,10 +7,13 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
@@ -43,6 +46,9 @@ class AccountServiceTest {
     @jakarta.annotation.Resource
     private SchoolRepository schoolRepository;
 
+    @jakarta.annotation.Resource
+    private VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
+
     @Test
     void registerOrFindSocialAccountIsIdempotentForProviderIdentity() {
         SocialAccountCommand command = new SocialAccountCommand(
@@ -70,6 +76,11 @@ class AccountServiceTest {
         ));
         School school = schoolRepository.saveAndFlush(School.builder()
                 .name("KAIST")
+                .build());
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(account)
+                .normalizedPhoneNumber("+821000000000")
+                .verifiedAt(LocalDateTime.now())
                 .build());
 
         AccountProfile profile = accountService.completeProfile(

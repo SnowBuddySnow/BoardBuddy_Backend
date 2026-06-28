@@ -32,6 +32,11 @@ boardbuddy:
       secret: ${JWT_SECRET:boardbuddy-development-jwt-secret-minimum-32-chars}
       access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:3600000}
       refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION_MS:604800000}
+    phone-verification:
+      code-pepper: ${PHONE_VERIFICATION_CODE_PEPPER:boardbuddy-development-only-phone-verification-pepper}
+      code-ttl-seconds: ${PHONE_VERIFICATION_CODE_TTL_SECONDS:300}
+      max-attempts: ${PHONE_VERIFICATION_MAX_ATTEMPTS:5}
+      max-requests-per-hour: ${PHONE_VERIFICATION_MAX_REQUESTS_PER_HOUR:5}
     oauth:
       kakao:
         client-id: ${KAKAO_CLIENT_ID:local-kakao-client-id}

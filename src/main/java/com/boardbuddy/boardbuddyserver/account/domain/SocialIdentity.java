@@ -64,4 +64,8 @@ public class SocialIdentity {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void reassignTo(Account account) {
+        this.account = account;
+    }
 }

@@ -5,10 +5,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(PhoneVerificationUnavailableException.class)
+    public ResponseEntity<ApiResponse<Void>> handlePhoneVerificationUnavailable(PhoneVerificationUnavailableException ex) {
+        return ResponseEntity.status(503).body(ApiResponse.error(503, ex.getMessage()));
+    }
 
     @ExceptionHandler(JwtTokenExpiredException.class)
     public ResponseEntity<ApiResponse<Void>> handleExpiredJwt(JwtTokenExpiredException ex) {
@@ -44,4 +49,3 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(400, ex.getMessage()));
     }
 }
-

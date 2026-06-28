@@ -14,6 +14,7 @@ import java.util.Map;
 public class FoundationAuthProperties {
 
     private Jwt jwt = new Jwt();
+    private PhoneVerification phoneVerification = new PhoneVerification();
     private Map<SocialLoginProvider, OAuthProvider> oauth = new EnumMap<>(SocialLoginProvider.class);
 
     public OAuthProvider requireProvider(SocialLoginProvider provider) {
@@ -40,5 +41,14 @@ public class FoundationAuthProperties {
         private String redirectUri;
         private String tokenUri;
         private String userInfoUri;
+    }
+
+    @Getter
+    @Setter
+    public static class PhoneVerification {
+        private String codePepper = "boardbuddy-development-only-phone-verification-pepper";
+        private long codeTtlSeconds = 300;
+        private int maxAttempts = 5;
+        private int maxRequestsPerHour = 5;
     }
 }

@@ -16,6 +16,7 @@ services:
       SPRING_FLYWAY_ENABLED: "true"
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
+      PHONE_VERIFICATION_CODE_PEPPER: ${PHONE_VERIFICATION_CODE_PEPPER:-change-this-phone-verification-pepper-before-production}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-your-kakao-client-id}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:8080/api/auth/kakao/callback}

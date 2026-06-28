@@ -13,11 +13,14 @@ import com.boardbuddy.boardbuddyserver.account.application.AccountProfileCommand
 import com.boardbuddy.boardbuddyserver.account.application.AccountService;
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import com.boardbuddy.boardbuddyserver.account.application.SocialAccountCommand;
+import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService;
+import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResult;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +38,7 @@ public class AccountController {
 
     private final AccountService accountService;
     private final FoundationJwtService jwtService;
+    private final PhoneVerificationService phoneVerificationService;
 
     @PostMapping("/social")
     public ResponseEntity<ApiResponse<AccountResponse>> registerOrFindSocialAccount(
@@ -77,6 +81,29 @@ public class AccountController {
         return ResponseEntity.ok(ApiResponse.success(200, "Profile completed", AccountProfileResponse.from(profile)));
     }
 
+    @PostMapping("/phone-verifications")
+    public ResponseEntity<ApiResponse<PhoneChallengeResponse>> startPhoneVerification(
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody StartPhoneVerificationRequest request
+    ) {
+        PhoneVerificationService.ChallengeStarted started =
+                phoneVerificationService.start(accountId, request.phoneNumber());
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(202,
+                "Phone verification code requested",
+                new PhoneChallengeResponse(started.challengeId(), started.expiresInSeconds())));
+    }
+
+    @PostMapping("/phone-verifications/{challengeId}/confirm")
+    public ResponseEntity<ApiResponse<PhoneVerificationResponse>> confirmPhoneVerification(
+            @CurrentAccount Long accountId,
+            @PathVariable String challengeId,
+            @Valid @RequestBody ConfirmPhoneVerificationRequest request
+    ) {
+        PhoneVerificationResult result = phoneVerificationService.confirm(accountId, challengeId, request.code());
+        return ResponseEntity.ok(ApiResponse.success(200, "Phone number verified",
+                PhoneVerificationResponse.from(result)));
+    }
+
     public record SocialAccountRequest(
             @NotNull SocialLoginProvider provider,
             @NotBlank @Size(max = 120) String providerUserId,
@@ -95,6 +122,27 @@ public class AccountController {
             @NotNull ProfileGender gender,
             @Size(max = 20) String phoneNumber
     ) {
+    }
+
+    public record StartPhoneVerificationRequest(@NotBlank @Size(max = 20) String phoneNumber) { }
+
+    public record ConfirmPhoneVerificationRequest(
+            @NotBlank @Pattern(regexp = "\\d{6}") String code
+    ) { }
+
+    public record PhoneChallengeResponse(String challengeId, long expiresInSeconds) { }
+
+    public record PhoneVerificationResponse(
+            String resolution,
+            Long accountId,
+            AccountStatus status,
+            AccountType userType,
+            String accessToken
+    ) {
+        static PhoneVerificationResponse from(PhoneVerificationResult result) {
+            return new PhoneVerificationResponse(result.resolution().name(), result.accountId(), result.status(),
+                    result.userType(), result.accessToken());
+        }
     }
 
     public record AccountResponse(
