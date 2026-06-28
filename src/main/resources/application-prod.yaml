@@ -22,6 +22,9 @@ spring:
 
 boardbuddy:
   auth:
+    phone-verification:
+      # Never allow the development bypass under the production profile.
+      required: true
     jwt:
       secret: ${JWT_SECRET}
       access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION_MS:3600000}

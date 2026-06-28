@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
@@ -23,6 +24,7 @@ public class AccountService {
     private final AccountProfileRepository accountProfileRepository;
     private final SchoolRepository schoolRepository;
     private final VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
+    private final FoundationAuthProperties authProperties;
 
     @Transactional
     public Account registerOrFindSocialAccount(SocialAccountCommand command) {
@@ -50,9 +52,13 @@ public class AccountService {
         School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
                 .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
         String normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber());
-        verifiedPhoneIdentityRepository.findByAccountId(accountId)
-                .filter(identity -> identity.getNormalizedPhoneNumber().equals(normalizedPhone))
-                .orElseThrow(() -> new IllegalStateException("Phone number must be verified before profile completion"));
+        // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
+        // Remove this guard and keep the repository check body to restore unconditional verification.
+        if (authProperties.getPhoneVerification().isRequired()) {
+            verifiedPhoneIdentityRepository.findByAccountId(accountId)
+                    .filter(identity -> identity.getNormalizedPhoneNumber().equals(normalizedPhone))
+                    .orElseThrow(() -> new IllegalStateException("Phone number must be verified before profile completion"));
+        }
 
         AccountProfile profile = AccountProfile.builder()
                 .account(account)

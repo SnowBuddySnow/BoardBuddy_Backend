@@ -46,6 +46,7 @@ public class FoundationAuthProperties {
     @Getter
     @Setter
     public static class PhoneVerification {
+        private boolean required = true;
         private String codePepper = "boardbuddy-development-only-phone-verification-pepper";
         private long codeTtlSeconds = 300;
         private int maxAttempts = 5;

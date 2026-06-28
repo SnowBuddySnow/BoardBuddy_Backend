@@ -10,6 +10,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
@@ -26,10 +27,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.datasource.url=jdbc:h2:mem:account-service;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1"
+        "spring.datasource.url=jdbc:h2:mem:account-service;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
+        "boardbuddy.auth.phone-verification.required=true"
 })
-@Import(AccountService.class)
+@Import({AccountService.class, AccountServiceTest.Config.class})
 class AccountServiceTest {
+
+    @org.springframework.boot.context.properties.EnableConfigurationProperties(FoundationAuthProperties.class)
+    static class Config { }
 
     @jakarta.annotation.Resource
     private AccountService accountService;
@@ -48,6 +53,9 @@ class AccountServiceTest {
 
     @jakarta.annotation.Resource
     private VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
+
+    @jakarta.annotation.Resource
+    private FoundationAuthProperties authProperties;
 
     @Test
     void registerOrFindSocialAccountIsIdempotentForProviderIdentity() {
@@ -202,5 +210,36 @@ class AccountServiceTest {
                 )
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Phone number must be verified");
+    }
+
+    @Test
+    void developmentPolicyCanSkipPhoneVerification() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-dev-phone-bypass",
+                null,
+                null
+        ));
+
+        authProperties.getPhoneVerification().setRequired(false);
+        try {
+            AccountProfile profile = accountService.completeProfile(
+                    account.getId(),
+                    new AccountProfileCommand(
+                            AccountType.GENERAL,
+                            "Dev Boarder",
+                            null,
+                            null,
+                            null,
+                            ProfileGender.MALE,
+                            "010-4444-5555"
+                    )
+            );
+
+            assertThat(profile.getPhoneNumber()).isEqualTo("+821044445555");
+            assertThat(verifiedPhoneIdentityRepository.findByAccountId(account.getId())).isEmpty();
+        } finally {
+            authProperties.getPhoneVerification().setRequired(true);
+        }
     }
 }
