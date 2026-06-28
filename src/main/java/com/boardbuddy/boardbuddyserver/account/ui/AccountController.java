@@ -73,7 +73,6 @@ public class AccountController {
                 request.email(),
                 request.schoolId(),
                 request.studentNumber(),
-                request.schoolEmail(),
                 request.gender(),
                 request.phoneNumber()
         ));
@@ -118,7 +117,6 @@ public class AccountController {
             @Email @Size(max = 150) String email,
             Long schoolId,
             @Size(max = 30) String studentNumber,
-            @Email @Size(max = 150) String schoolEmail,
             @NotNull ProfileGender gender,
             @Size(max = 20) String phoneNumber
     ) {

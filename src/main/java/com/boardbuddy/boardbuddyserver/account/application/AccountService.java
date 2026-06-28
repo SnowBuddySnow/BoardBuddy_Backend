@@ -44,8 +44,7 @@ public class AccountService {
             throw new IllegalArgumentException("KUSBF user requires school and student number");
         }
         if (userType == AccountType.GENERAL && (command.schoolId() != null
-                || hasText(command.studentNumber())
-                || hasText(command.schoolEmail()))) {
+                || hasText(command.studentNumber()))) {
             throw new IllegalArgumentException("General user cannot register school information");
         }
         School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
@@ -61,7 +60,6 @@ public class AccountService {
                 .email(normalizeOptional(command.email()))
                 .school(school)
                 .studentNumber(normalizeOptional(command.studentNumber()))
-                .schoolEmail(normalizeOptional(command.schoolEmail()))
                 .gender(command.gender())
                 .phoneNumber(normalizedPhone)
                 .build();

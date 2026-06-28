@@ -91,7 +91,6 @@ class AccountServiceTest {
                         "jane@example.com",
                         school.getId(),
                         "20260001",
-                        "jane@kaist.ac.kr",
                         ProfileGender.FEMALE,
                         "010-0000-0000"
                 )
@@ -100,7 +99,6 @@ class AccountServiceTest {
         assertThat(profile.getAccountId()).isEqualTo(account.getId());
         assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
         assertThat(profile.getEmail()).isEqualTo("jane@example.com");
-        assertThat(profile.getSchoolEmail()).isEqualTo("jane@kaist.ac.kr");
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
@@ -124,7 +122,6 @@ class AccountServiceTest {
                 new AccountProfileCommand(
                         AccountType.KUSBF,
                         "Jane",
-                        null,
                         null,
                         null,
                         null,
@@ -152,7 +149,6 @@ class AccountServiceTest {
                         null,
                         1L,
                         "20260001",
-                        "boarder@school.ac.kr",
                         ProfileGender.MALE,
                         "010-1111-2222"
                 )
@@ -174,7 +170,6 @@ class AccountServiceTest {
                 new AccountProfileCommand(
                         AccountType.GENERAL,
                         "Boarder",
-                        null,
                         null,
                         null,
                         null,

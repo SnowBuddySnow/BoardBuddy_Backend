@@ -58,9 +58,6 @@ public class AccountProfile {
     @Column(name = "student_number", length = 30)
     private String studentNumber;
 
-    @Column(name = "school_email", length = 150)
-    private String schoolEmail;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10)
     private ProfileGender gender;

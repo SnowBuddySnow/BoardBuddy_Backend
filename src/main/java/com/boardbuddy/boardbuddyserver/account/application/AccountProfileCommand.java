@@ -9,7 +9,6 @@ public record AccountProfileCommand(
         String email,
         Long schoolId,
         String studentNumber,
-        String schoolEmail,
         ProfileGender gender,
         String phoneNumber
 ) {
