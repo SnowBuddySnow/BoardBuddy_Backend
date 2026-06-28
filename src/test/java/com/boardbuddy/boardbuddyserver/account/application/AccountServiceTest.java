@@ -15,8 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
-import java.time.LocalDate;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -79,9 +77,10 @@ class AccountServiceTest {
                 new AccountProfileCommand(
                         AccountType.KUSBF,
                         "Jane",
-                        LocalDate.of(2000, 1, 1),
+                        "jane@example.com",
                         school.getId(),
                         "20260001",
+                        "jane@kaist.ac.kr",
                         ProfileGender.FEMALE,
                         "010-0000-0000"
                 )
@@ -89,6 +88,8 @@ class AccountServiceTest {
 
         assertThat(profile.getAccountId()).isEqualTo(account.getId());
         assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
+        assertThat(profile.getEmail()).isEqualTo("jane@example.com");
+        assertThat(profile.getSchoolEmail()).isEqualTo("jane@kaist.ac.kr");
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
@@ -112,7 +113,8 @@ class AccountServiceTest {
                 new AccountProfileCommand(
                         AccountType.KUSBF,
                         "Jane",
-                        LocalDate.of(2000, 1, 1),
+                        null,
+                        null,
                         null,
                         null,
                         ProfileGender.FEMALE,
@@ -120,5 +122,55 @@ class AccountServiceTest {
                 )
         )).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("KUSBF user requires school and student number");
+    }
+
+    @Test
+    void generalProfileRejectsSchoolInformation() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-general",
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.GENERAL,
+                        "Boarder",
+                        null,
+                        1L,
+                        "20260001",
+                        "boarder@school.ac.kr",
+                        ProfileGender.MALE,
+                        "010-1111-2222"
+                )
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("General user cannot register school information");
+    }
+
+    @Test
+    void profileRequiresGender() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-no-gender",
+                null,
+                null
+        ));
+
+        assertThatThrownBy(() -> accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.GENERAL,
+                        "Boarder",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "010-1111-2222"
+                )
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Gender is required");
     }
 }

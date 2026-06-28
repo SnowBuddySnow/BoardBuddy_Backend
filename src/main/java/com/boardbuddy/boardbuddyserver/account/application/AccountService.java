@@ -35,8 +35,16 @@ public class AccountService {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
         AccountType userType = command.userType() == null ? AccountType.GENERAL : command.userType();
+        if (command.gender() == null) {
+            throw new IllegalArgumentException("Gender is required");
+        }
         if (userType == AccountType.KUSBF && (command.schoolId() == null || command.studentNumber() == null || command.studentNumber().isBlank())) {
             throw new IllegalArgumentException("KUSBF user requires school and student number");
+        }
+        if (userType == AccountType.GENERAL && (command.schoolId() != null
+                || hasText(command.studentNumber())
+                || hasText(command.schoolEmail()))) {
+            throw new IllegalArgumentException("General user cannot register school information");
         }
         School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
                 .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
@@ -44,9 +52,10 @@ public class AccountService {
         AccountProfile profile = AccountProfile.builder()
                 .account(account)
                 .displayName(command.displayName())
-                .birthDate(command.birthDate())
+                .email(normalizeOptional(command.email()))
                 .school(school)
-                .studentNumber(command.studentNumber())
+                .studentNumber(normalizeOptional(command.studentNumber()))
+                .schoolEmail(normalizeOptional(command.schoolEmail()))
                 .gender(command.gender())
                 .phoneNumber(command.phoneNumber())
                 .build();
@@ -55,6 +64,14 @@ public class AccountService {
         account.setUserType(userType);
         account.activate();
         return savedProfile;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private String normalizeOptional(String value) {
+        return hasText(value) ? value.trim() : null;
     }
 
     private Account createSocialAccount(SocialAccountCommand command) {

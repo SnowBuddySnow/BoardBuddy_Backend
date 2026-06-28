@@ -43,6 +43,7 @@ class SchoolNormalizationTest {
         AccountProfile profile = accountProfileRepository.saveAndFlush(AccountProfile.builder()
                 .account(account)
                 .displayName("Member")
+                .gender(ProfileGender.FEMALE)
                 .school(school)
                 .studentNumber("20260001")
                 .build());
@@ -74,6 +75,7 @@ class SchoolNormalizationTest {
         AccountProfile profile = accountProfileRepository.saveAndFlush(AccountProfile.builder()
                 .account(account)
                 .displayName("Member")
+                .gender(ProfileGender.FEMALE)
                 .school(accountSchool)
                 .studentNumber("20260002")
                 .build());

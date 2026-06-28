@@ -118,10 +118,12 @@ class FoundationApiIntegrationTest {
                 .build());
 
         String profilePayload = objectMapper.writeValueAsString(Map.of(
+                "userType", "KUSBF",
                 "displayName", "Api Member",
-                "birthDate", "2000-01-01",
+                "email", "member@example.com",
                 "schoolId", school.getId(),
                 "studentNumber", "API-1",
+                "schoolEmail", "member@kaist.ac.kr",
                 "gender", "FEMALE",
                 "phoneNumber", "010-1111-2222"
         ));

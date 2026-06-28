@@ -5,6 +5,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
+import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
@@ -157,6 +158,7 @@ class PartyPermissionIntegrationTest {
             accountProfileRepository.saveAndFlush(AccountProfile.builder()
                     .account(account)
                     .displayName("Member " + value)
+                    .gender(ProfileGender.FEMALE)
                     .school(schoolRepository.getReferenceById(school.getId()))
                     .studentNumber("ST-" + value)
                     .build());
@@ -639,6 +641,7 @@ class PartyPermissionIntegrationTest {
             accountProfileRepository.saveAndFlush(AccountProfile.builder()
                     .account(account)
                     .displayName("KUSBF User " + nextValue())
+                    .gender(ProfileGender.FEMALE)
                     .school(school)
                     .studentNumber("K" + nextValue())
                     .build());

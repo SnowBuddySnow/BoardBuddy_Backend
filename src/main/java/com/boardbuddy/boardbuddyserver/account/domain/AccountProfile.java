@@ -20,7 +20,6 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -49,8 +48,8 @@ public class AccountProfile {
     @Column(name = "display_name", nullable = false, length = 50)
     private String displayName;
 
-    @Column(name = "birth_date")
-    private LocalDate birthDate;
+    @Column(length = 150)
+    private String email;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "school_id")
@@ -59,8 +58,11 @@ public class AccountProfile {
     @Column(name = "student_number", length = 30)
     private String studentNumber;
 
+    @Column(name = "school_email", length = 150)
+    private String schoolEmail;
+
     @Enumerated(EnumType.STRING)
-    @Column(length = 10)
+    @Column(nullable = false, length = 10)
     private ProfileGender gender;
 
     @Column(name = "phone_number", length = 20)

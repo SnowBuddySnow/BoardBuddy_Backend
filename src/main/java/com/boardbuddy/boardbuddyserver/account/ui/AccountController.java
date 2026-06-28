@@ -15,6 +15,7 @@ import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import com.boardbuddy.boardbuddyserver.account.application.SocialAccountCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -26,8 +27,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/accounts")
@@ -67,9 +66,10 @@ public class AccountController {
         AccountProfile profile = accountService.completeProfile(accountId, new AccountProfileCommand(
                 request.userType(),
                 request.displayName(),
-                request.birthDate(),
+                request.email(),
                 request.schoolId(),
                 request.studentNumber(),
+                request.schoolEmail(),
                 request.gender(),
                 request.phoneNumber()
         ));
@@ -88,10 +88,11 @@ public class AccountController {
     public record AccountProfileRequest(
             AccountType userType,
             @NotBlank @Size(max = 50) String displayName,
-            LocalDate birthDate,
+            @Email @Size(max = 150) String email,
             Long schoolId,
             @Size(max = 30) String studentNumber,
-            ProfileGender gender,
+            @Email @Size(max = 150) String schoolEmail,
+            @NotNull ProfileGender gender,
             @Size(max = 20) String phoneNumber
     ) {
     }
