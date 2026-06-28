@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.party.domain;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

@@ -1,0 +1,210 @@
+package com.boardbuddy.boardbuddyserver.party.ui;
+
+import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
+import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
+import com.boardbuddy.boardbuddyserver.party.application.OrganizerGroupService;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroup;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupCrew;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupInvitation;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupMembership;
+import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroupRole;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/dashboard")
+@RequiredArgsConstructor
+public class OrganizerGroupsController {
+
+    private final OrganizerGroupService organizerGroupService;
+
+    @GetMapping("/organizer-groups")
+    public ResponseEntity<ApiResponse<List<GroupResponse>>> listGroups(@CurrentAccount Long accountId) {
+        List<GroupResponse> response = organizerGroupService.listForAccount(accountId).stream()
+                .map(GroupResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer groups retrieved successfully", response));
+    }
+
+    @PostMapping("/organizer-groups")
+    public ResponseEntity<ApiResponse<GroupResponse>> createGroup(
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody CreateGroupRequest request
+    ) {
+        PartyOrganizerGroup group = organizerGroupService.create(accountId, request.name());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "Organizer group created successfully", GroupResponse.from(group)));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}")
+    public ResponseEntity<ApiResponse<GroupResponse>> getGroup(@CurrentAccount Long accountId, @PathVariable Long groupId) {
+        PartyOrganizerGroup group = organizerGroupService.getVisibleGroup(accountId, groupId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group retrieved successfully", GroupResponse.from(group)));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}/members")
+    public ResponseEntity<ApiResponse<List<MembershipResponse>>> listMembers(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId
+    ) {
+        List<MembershipResponse> response = organizerGroupService.listMembers(accountId, groupId).stream()
+                .map(MembershipResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group members retrieved successfully", response));
+    }
+
+    @DeleteMapping("/organizer-groups/{groupId}/members/{userId}")
+    public ResponseEntity<ApiResponse<Void>> removeMember(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @PathVariable Long userId
+    ) {
+        organizerGroupService.removeMember(accountId, groupId, userId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Member removed successfully"));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}/crews")
+    public ResponseEntity<ApiResponse<List<GroupCrewResponse>>> listCrews(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId
+    ) {
+        List<GroupCrewResponse> response = organizerGroupService.listCrews(accountId, groupId).stream()
+                .map(GroupCrewResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group crews retrieved successfully", response));
+    }
+
+    @PostMapping("/organizer-groups/{groupId}/invitations")
+    public ResponseEntity<ApiResponse<InvitationResponse>> invite(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @Valid @RequestBody InviteManagerRequest request
+    ) {
+        PartyOrganizerGroupInvitation invitation = organizerGroupService.invite(
+                accountId, groupId, request.userId(), request.role()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "Crew manager invited successfully", InvitationResponse.from(invitation)));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}/invitations")
+    public ResponseEntity<ApiResponse<List<InvitationResponse>>> listInvitations(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId
+    ) {
+        List<InvitationResponse> response = organizerGroupService.listInvitations(accountId, groupId).stream()
+                .map(InvitationResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitations retrieved successfully", response));
+    }
+
+    @DeleteMapping("/organizer-groups/{groupId}/invitations/{invitationId}")
+    public ResponseEntity<ApiResponse<Void>> revokeInvitation(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @PathVariable Long invitationId
+    ) {
+        organizerGroupService.revokeInvitation(accountId, groupId, invitationId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitation revoked"));
+    }
+
+    @GetMapping("/organizer-group-invitations")
+    public ResponseEntity<ApiResponse<List<InvitationResponse>>> listMyInvitations(@CurrentAccount Long accountId) {
+        List<InvitationResponse> response = organizerGroupService.listPendingForAccount(accountId).stream()
+                .map(InvitationResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Pending organizer group invitations retrieved successfully", response));
+    }
+
+    @PostMapping("/organizer-group-invitations/{invitationId}/accept")
+    public ResponseEntity<ApiResponse<MembershipResponse>> acceptInvitation(
+            @CurrentAccount Long accountId,
+            @PathVariable Long invitationId
+    ) {
+        PartyOrganizerGroupMembership membership = organizerGroupService.acceptInvitation(accountId, invitationId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitation accepted", MembershipResponse.from(membership)));
+    }
+
+    @PostMapping("/organizer-group-invitations/{invitationId}/decline")
+    public ResponseEntity<ApiResponse<Void>> declineInvitation(
+            @CurrentAccount Long accountId,
+            @PathVariable Long invitationId
+    ) {
+        organizerGroupService.declineInvitation(accountId, invitationId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitation declined"));
+    }
+
+    public record CreateGroupRequest(@NotBlank @Size(max = 100) String name) {}
+
+    public record InviteManagerRequest(@NotNull Long userId, @NotNull PartyOrganizerGroupRole role) {}
+
+    public record GroupResponse(Long id, String name) {
+        static GroupResponse from(PartyOrganizerGroup group) {
+            return new GroupResponse(group.getId(), group.getName());
+        }
+    }
+
+    public record MembershipResponse(
+            Long id, Long groupId, Long userId, Long crewId, String crewName, PartyOrganizerGroupRole role
+    ) {
+        static MembershipResponse from(PartyOrganizerGroupMembership membership) {
+            return new MembershipResponse(
+                    membership.getId(),
+                    membership.getPartyOrganizerGroup().getId(),
+                    membership.getAccount().getId(),
+                    membership.getCrew() == null ? null : membership.getCrew().getId(),
+                    membership.getCrew() == null ? null : membership.getCrew().getName(),
+                    membership.getRole()
+            );
+        }
+    }
+
+    public record GroupCrewResponse(Long id, Long crewId, String crewName) {
+        static GroupCrewResponse from(PartyOrganizerGroupCrew groupCrew) {
+            return new GroupCrewResponse(groupCrew.getId(), groupCrew.getCrew().getId(), groupCrew.getCrew().getName());
+        }
+    }
+
+    public record InvitationResponse(
+            Long id,
+            Long groupId,
+            String groupName,
+            Long invitedAccountId,
+            Long invitedCrewId,
+            String invitedCrewName,
+            Long invitedByAccountId,
+            PartyOrganizerGroupRole proposedRole,
+            String status,
+            LocalDateTime createdAt
+    ) {
+        static InvitationResponse from(PartyOrganizerGroupInvitation invitation) {
+            return new InvitationResponse(
+                    invitation.getId(),
+                    invitation.getPartyOrganizerGroup().getId(),
+                    invitation.getPartyOrganizerGroup().getName(),
+                    invitation.getInvitedAccount().getId(),
+                    invitation.getInvitedCrew().getId(),
+                    invitation.getInvitedCrew().getName(),
+                    invitation.getInvitedByAccount().getId(),
+                    invitation.getProposedRole(),
+                    invitation.getStatus().name(),
+                    invitation.getCreatedAt()
+            );
+        }
+    }
+}

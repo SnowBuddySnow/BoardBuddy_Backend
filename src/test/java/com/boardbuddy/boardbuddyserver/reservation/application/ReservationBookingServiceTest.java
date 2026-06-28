@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
@@ -12,7 +13,6 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
@@ -259,15 +259,15 @@ class ReservationBookingServiceTest {
         ReservationBookingResult result = reservationBookingService.reserveMember(member.getId(), crew.getId(), reservationDate);
 
         var updated = reservationBookingService.updateReservationManagementDetails(
-                manager.getId(), crew.getId(), result.reservationId(), ReservationPaymentStatus.PAID, "입금 확인"
+                manager.getId(), crew.getId(), result.reservationId(), PaymentStatus.PAID, "입금 확인"
         );
 
-        assertThat(updated.getPaymentStatus()).isEqualTo(ReservationPaymentStatus.PAID);
+        assertThat(updated.getPaymentStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(updated.getManagerMemo()).isEqualTo("입금 확인");
         ReservationDayView managerView = reservationBookingService.getReservationDay(manager.getId(), crew.getId(), reservationDate);
         assertThat(managerView.canManageReservations()).isTrue();
         assertThat(managerView.reservations()).singleElement().satisfies(reservation -> {
-            assertThat(reservation.paymentStatus()).isEqualTo(ReservationPaymentStatus.PAID);
+            assertThat(reservation.paymentStatus()).isEqualTo(PaymentStatus.PAID);
             assertThat(reservation.managerMemo()).isEqualTo("입금 확인");
         });
 
@@ -278,7 +278,7 @@ class ReservationBookingServiceTest {
             assertThat(reservation.managerMemo()).isNull();
         });
         assertThatThrownBy(() -> reservationBookingService.updateReservationManagementDetails(
-                member.getId(), crew.getId(), result.reservationId(), ReservationPaymentStatus.UNPAID, null
+                member.getId(), crew.getId(), result.reservationId(), PaymentStatus.UNPAID, null
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("crew manager role");
 

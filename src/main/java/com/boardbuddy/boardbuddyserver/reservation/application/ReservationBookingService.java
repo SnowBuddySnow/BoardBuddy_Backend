@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
@@ -8,7 +9,6 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
@@ -93,7 +93,7 @@ public class ReservationBookingService {
             Long accountId,
             Long crewId,
             Long reservationId,
-            ReservationPaymentStatus paymentStatus,
+            PaymentStatus paymentStatus,
             String managerMemo
     ) {
         Account requester = findAccount(accountId);

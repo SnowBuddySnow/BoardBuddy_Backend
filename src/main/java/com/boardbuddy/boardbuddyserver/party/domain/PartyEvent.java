@@ -44,6 +44,11 @@ public class PartyEvent {
     @Column(name = "activity_type", length = 50)
     private String activityType;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "planning_mode", nullable = false, length = 30)
+    @Builder.Default
+    private PartyPlanningMode planningMode = PartyPlanningMode.MANAGER_PLANNED;
+
     @Column(name = "starts_at", nullable = false)
     private LocalDateTime startsAt;
 
@@ -103,6 +108,7 @@ public class PartyEvent {
             String title,
             String description,
             String activityType,
+            PartyPlanningMode planningMode,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             String locationName,
@@ -117,6 +123,7 @@ public class PartyEvent {
         this.title = title;
         this.description = description;
         this.activityType = activityType;
+        this.planningMode = planningMode;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
         this.locationName = locationName;

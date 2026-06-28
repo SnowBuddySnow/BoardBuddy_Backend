@@ -1,9 +1,9 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui;
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingResult;
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationDayView;
@@ -142,14 +142,14 @@ public class ReservationApiController {
     }
 
     public record UpdateReservationManagementRequest(
-            ReservationPaymentStatus paymentStatus,
+            PaymentStatus paymentStatus,
             @Size(max = 1000) String managerMemo
     ) {
     }
 
     public record ReservationManagementResponse(
             Long reservationId,
-            ReservationPaymentStatus paymentStatus,
+            PaymentStatus paymentStatus,
             String managerMemo
     ) {
         static ReservationManagementResponse from(ReservationBooking booking) {
@@ -227,7 +227,7 @@ public class ReservationApiController {
             Long requestedByAccountId,
             ReservationStatus status,
             Integer waitlistPosition,
-            ReservationPaymentStatus paymentStatus,
+            PaymentStatus paymentStatus,
             String managerMemo
     ) {
         static ReservationBookingResponse from(ReservationDayView.ReservationBookingView view) {

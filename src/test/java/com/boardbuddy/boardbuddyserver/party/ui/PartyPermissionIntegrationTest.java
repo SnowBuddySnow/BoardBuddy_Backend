@@ -335,6 +335,7 @@ class PartyPermissionIntegrationTest {
                         .content(createPayload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.title").value("Editor Party"))
+                .andExpect(jsonPath("$.data.planningMode").value("MANAGER_PLANNED"))
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andReturn().getResponse().getContentAsString();
 
@@ -343,6 +344,7 @@ class PartyPermissionIntegrationTest {
         // 2b. Edit party
         String updatePayload = objectMapper.writeValueAsString(Map.of(
                 "title", "Editor Party Updated",
+                "planningMode", "MEMBER_PLANNED",
                 "startsAt", LocalDateTime.now().plusDays(2).withNano(0).toString(),
                 "capacity", 25,
                 "visibilityType", "PUBLIC",
@@ -355,6 +357,7 @@ class PartyPermissionIntegrationTest {
                         .content(updatePayload))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.title").value("Editor Party Updated"))
+                .andExpect(jsonPath("$.data.planningMode").value("MEMBER_PLANNED"))
                 .andExpect(jsonPath("$.data.capacity").value(25));
     }
 
@@ -622,21 +625,6 @@ class PartyPermissionIntegrationTest {
                 .extracting(allowed -> allowed.getCrew().getId())
                 .containsExactlyInAnyOrder(firstCrew.getId(), secondCrew.getId());
 
-        mockMvc.perform(post("/api/dashboard/parties")
-                        .header("Authorization", bearer(owner))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "title", "Manual Allowlist Party",
-                                "startsAt", LocalDateTime.now().plusDays(4).withNano(0).toString(),
-                                "capacity", 20,
-                                "kusbfAssociated", false,
-                                "visibilityType", "CREW_LIMITED",
-                                "joinPolicy", "INSTANT",
-                                "organizerGroupId", groupId,
-                                "allowedCrewIds", List.of(firstCrew.getId())
-                        ))))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Allowed crews are derived from the organizer group"));
     }
 
     @Test

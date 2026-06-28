@@ -3,7 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationPaymentStatus;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -49,7 +49,7 @@ public record ReservationDayView(
             Long requestedByAccountId,
             ReservationStatus status,
             Integer waitlistPosition,
-            ReservationPaymentStatus paymentStatus,
+            PaymentStatus paymentStatus,
             String managerMemo
     ) {
         static ReservationBookingView from(ReservationBooking booking, boolean includeManagementDetails) {

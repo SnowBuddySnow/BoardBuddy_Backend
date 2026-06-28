@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.domain;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -69,7 +70,7 @@ public class ReservationBooking {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_status", length = 20)
-    private ReservationPaymentStatus paymentStatus;
+    private PaymentStatus paymentStatus;
 
     @Column(name = "manager_memo", length = 1000)
     private String managerMemo;
@@ -147,7 +148,7 @@ public class ReservationBooking {
         this.waitlistPosition = null;
     }
 
-    public void updateManagementDetails(ReservationPaymentStatus paymentStatus, String managerMemo) {
+    public void updateManagementDetails(PaymentStatus paymentStatus, String managerMemo) {
         this.paymentStatus = paymentStatus;
         this.managerMemo = managerMemo == null || managerMemo.isBlank() ? null : managerMemo.trim();
     }
