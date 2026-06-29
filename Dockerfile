@@ -26,7 +26,7 @@ RUN chown -R boardbuddy:boardbuddy /app
 
 USER boardbuddy
 
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseContainerSupport"
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+UseContainerSupport --enable-native-access=ALL-UNNAMED"
 
 EXPOSE 8080
 

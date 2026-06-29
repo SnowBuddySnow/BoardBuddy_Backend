@@ -16,14 +16,18 @@ services:
       SPRING_FLYWAY_ENABLED: "true"
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
-      PHONE_VERIFICATION_CODE_PEPPER: ${PHONE_VERIFICATION_CODE_PEPPER:-change-this-phone-verification-pepper-before-production}
+      # Backward-compatible for existing deployments. A separately generated
+      # PHONE_VERIFICATION_CODE_PEPPER remains preferred, but deriving a
+      # domain-specific value from the required JWT secret avoids taking the
+      # application down when this newer setting has not been provisioned yet.
+      PHONE_VERIFICATION_CODE_PEPPER: ${PHONE_VERIFICATION_CODE_PEPPER:-boardbuddy-phone-verification-${JWT_SECRET}}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-your-kakao-client-id}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:8080/api/auth/kakao/callback}
       NAVER_CLIENT_ID: ${NAVER_CLIENT_ID:-your-naver-client-id}
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-your-naver-client-secret}
       NAVER_REDIRECT_URI: ${NAVER_REDIRECT_URI:-http://localhost:8080/api/auth/naver/callback}
-      JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx256m}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx256m --enable-native-access=ALL-UNNAMED}
     deploy:
       resources:
         limits:
