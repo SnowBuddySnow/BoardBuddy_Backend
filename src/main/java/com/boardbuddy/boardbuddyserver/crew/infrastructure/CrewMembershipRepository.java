@@ -8,6 +8,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface CrewMembershipRepository extends JpaRepository<CrewMembership, Long> {
@@ -29,4 +30,10 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
     );
 
     Optional<CrewMembership> findByAccountAndStatus(Account account, CrewMembershipStatus status);
+
+    List<CrewMembership> findAllByAccount_IdAndStatus(Long accountId, CrewMembershipStatus status);
+
+    List<CrewMembership> findAllByCrew_IdAndAccount_IdInAndStatus(
+            Long crewId, Collection<Long> accountIds, CrewMembershipStatus status
+    );
 }
