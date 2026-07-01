@@ -555,6 +555,87 @@ class PartyPermissionIntegrationTest {
     }
 
     @Test
+    void chatAccessIsManagedSeparatelyAndVisibleOnlyToJoinedParticipants() throws Exception {
+        School school = saveSchool();
+        Account manager = saveAccount();
+        CoreCrew managerCrew = saveCrew(school);
+        makeCrewAdmin(manager, managerCrew);
+        PartyOrganizerGroup group = saveOrganizerGroup();
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+
+        Account joinedMember = saveProfiledAccount(school);
+        Account outsider = saveProfiledAccount(school);
+        PartyEvent party = savePartyEvent(
+                saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, PartyStatus.OPEN, false
+        );
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "chatUrl", "https://open.kakao.com/o/example",
+                                "chatPasscode", " 2468 ",
+                                "chatInstructions", " 닉네임을 이름으로 설정해 주세요. "
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chatUrl").value("https://open.kakao.com/o/example"))
+                .andExpect(jsonPath("$.data.chatPasscode").value("2468"))
+                .andExpect(jsonPath("$.data.chatInstructions").value("닉네임을 이름으로 설정해 주세요."));
+
+        mockMvc.perform(get("/api/parties/{partyId}", party.getId())
+                        .header("Authorization", bearer(outsider)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chatUrl").doesNotExist())
+                .andExpect(jsonPath("$.data.chatPasscode").doesNotExist())
+                .andExpect(jsonPath("$.data.chatInstructions").doesNotExist());
+
+        mockMvc.perform(get("/api/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(outsider)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(outsider))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatUrl\":\"https://example.com/unauthorized\"}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/parties/{partyId}/join", party.getId())
+                        .header("Authorization", bearer(joinedMember)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("JOINED"));
+
+        mockMvc.perform(get("/api/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(joinedMember)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chatUrl").value("https://open.kakao.com/o/example"))
+                .andExpect(jsonPath("$.data.chatPasscode").value("2468"));
+
+        mockMvc.perform(post("/api/parties/{partyId}/cancel", party.getId())
+                        .header("Authorization", bearer(joinedMember)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(joinedMember)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatUrl\":\"http://insecure.example.com\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Chat URL must be a valid HTTPS URL"));
+
+        mockMvc.perform(patch("/api/dashboard/parties/{partyId}/chat-access", party.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatUrl\":\"\",\"chatPasscode\":\"ignored\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.chatUrl").doesNotExist())
+                .andExpect(jsonPath("$.data.chatPasscode").doesNotExist())
+                .andExpect(jsonPath("$.data.chatInstructions").doesNotExist());
+    }
+
+    @Test
     void certifiedManagersCanFormGroupAndSnapshotCrewsIntoLimitedParty() throws Exception {
         School firstSchool = saveSchool();
         School secondSchool = saveSchool();

@@ -28,6 +28,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -476,6 +478,49 @@ public class PartyService {
     }
 
     @Transactional(readOnly = true)
+    public PartyEvent getChatAccess(Long accountId, Long partyId) {
+        Account user = getAccount(accountId);
+        PartyEvent party = partyEventRepository.findById(partyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Party not found"));
+        boolean joined = participantRepository.existsByPartyEventIdAndAccountIdAndStatus(
+                partyId, accountId, ParticipantStatus.JOINED
+        );
+        if (!joined && !canViewPartyDashboard(user, party)) {
+            throw new ForbiddenException("Chat access is available only to joined participants");
+        }
+        return party;
+    }
+
+    @Transactional
+    public PartyEvent updateChatAccess(
+            Long accountId,
+            Long partyId,
+            String chatUrl,
+            String chatPasscode,
+            String chatInstructions
+    ) {
+        Account user = getAccount(accountId);
+        PartyEvent party = partyEventRepository.findById(partyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Party not found"));
+        if (!canEditParty(user, party)) {
+            throw new ForbiddenException("You do not have permission to edit chat access");
+        }
+
+        String normalizedUrl = normalizeOptionalText(chatUrl);
+        if (normalizedUrl == null) {
+            party.updateChatAccess(null, null, null);
+        } else {
+            validateExternalChatUrl(normalizedUrl);
+            party.updateChatAccess(
+                    normalizedUrl,
+                    normalizeOptionalText(chatPasscode),
+                    normalizeOptionalText(chatInstructions)
+            );
+        }
+        return partyEventRepository.save(party);
+    }
+
+    @Transactional(readOnly = true)
     public Long getJoinedCount(Long partyId) {
         return participantRepository.countByPartyEventIdAndStatus(partyId, ParticipantStatus.JOINED);
     }
@@ -513,6 +558,24 @@ public class PartyService {
 
     private PartyPlanningMode normalizePlanningMode(PartyPlanningMode planningMode) {
         return planningMode == null ? PartyPlanningMode.MANAGER_PLANNED : planningMode;
+    }
+
+    private String normalizeOptionalText(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    private void validateExternalChatUrl(String chatUrl) {
+        try {
+            URI uri = new URI(chatUrl);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) {
+                throw new IllegalArgumentException("Chat URL must be a valid HTTPS URL");
+            }
+        } catch (URISyntaxException exception) {
+            throw new IllegalArgumentException("Chat URL must be a valid HTTPS URL");
+        }
     }
 
     private Integer validateCrewMemberLimit(Integer crewMemberLimit, Integer capacity, VisibilityType visibilityType) {

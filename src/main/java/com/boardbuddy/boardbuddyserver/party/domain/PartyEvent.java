@@ -61,6 +61,15 @@ public class PartyEvent {
     @Column(name = "location_address", length = 500)
     private String locationAddress;
 
+    @Column(name = "chat_url", length = 1000)
+    private String chatUrl;
+
+    @Column(name = "chat_passcode", length = 100)
+    private String chatPasscode;
+
+    @Column(name = "chat_instructions", length = 1000)
+    private String chatInstructions;
+
     @Column(nullable = false)
     private Integer capacity;
 
@@ -138,5 +147,11 @@ public class PartyEvent {
 
     public boolean isKusbfAssociated() {
         return Boolean.TRUE.equals(this.kusbfAssociated);
+    }
+
+    public void updateChatAccess(String chatUrl, String chatPasscode, String chatInstructions) {
+        this.chatUrl = chatUrl;
+        this.chatPasscode = chatPasscode;
+        this.chatInstructions = chatInstructions;
     }
 }

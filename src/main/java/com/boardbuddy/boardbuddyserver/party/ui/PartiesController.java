@@ -89,6 +89,15 @@ public class PartiesController {
         return ResponseEntity.ok(ApiResponse.success(200, "Participation cancelled successfully", ParticipantResponse.from(participant)));
     }
 
+    @GetMapping("/api/parties/{partyId}/chat-access")
+    public ResponseEntity<ApiResponse<ChatAccessResponse>> getChatAccess(
+            @CurrentAccount Long accountId,
+            @PathVariable Long partyId
+    ) {
+        PartyEvent party = partyService.getChatAccess(accountId, partyId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Party chat access retrieved successfully", ChatAccessResponse.from(party)));
+    }
+
     // --- Dashboard / Organizer APIs ---
 
     @GetMapping("/api/dashboard/parties")
@@ -197,6 +206,18 @@ public class PartiesController {
         return ResponseEntity.ok(ApiResponse.success(200, "Participant management details updated successfully", ParticipantResponse.from(participant)));
     }
 
+    @PatchMapping("/api/dashboard/parties/{partyId}/chat-access")
+    public ResponseEntity<ApiResponse<ChatAccessResponse>> updateChatAccess(
+            @CurrentAccount Long accountId,
+            @PathVariable Long partyId,
+            @Valid @RequestBody UpdateChatAccessRequest request
+    ) {
+        PartyEvent party = partyService.updateChatAccess(
+                accountId, partyId, request.chatUrl(), request.chatPasscode(), request.chatInstructions()
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Party chat access updated successfully", ChatAccessResponse.from(party)));
+    }
+
     // --- Request DTOs ---
 
     public record CreatePartyRequest(
@@ -257,6 +278,12 @@ public class PartiesController {
     public record UpdateParticipantManagementRequest(
             PaymentStatus paymentStatus,
             @Size(max = 1000) String managerMemo
+    ) {}
+
+    public record UpdateChatAccessRequest(
+            @Size(max = 1000) String chatUrl,
+            @Size(max = 100) String chatPasscode,
+            @Size(max = 1000) String chatInstructions
     ) {}
 
     // --- Response DTOs ---
@@ -333,4 +360,13 @@ public class PartiesController {
         }
     }
 
+    public record ChatAccessResponse(
+            String chatUrl,
+            String chatPasscode,
+            String chatInstructions
+    ) {
+        public static ChatAccessResponse from(PartyEvent party) {
+            return new ChatAccessResponse(party.getChatUrl(), party.getChatPasscode(), party.getChatInstructions());
+        }
+    }
 }
