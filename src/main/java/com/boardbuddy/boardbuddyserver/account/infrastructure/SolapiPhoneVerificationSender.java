@@ -22,12 +22,12 @@ public class SolapiPhoneVerificationSender implements PhoneVerificationSender {
     private final RestClient client;
     private final FoundationAuthProperties.Solapi properties;
 
-    public SolapiPhoneVerificationSender(RestClient.Builder builder, FoundationAuthProperties authProperties) {
+    public SolapiPhoneVerificationSender(FoundationAuthProperties authProperties) {
         this.properties = authProperties.getPhoneVerification().getSolapi();
         requireConfigured("SOLAPI_API_KEY", properties.getApiKey());
         requireConfigured("SOLAPI_API_SECRET", properties.getApiSecret());
         requireConfigured("SOLAPI_SENDER_NUMBER", properties.getSenderNumber());
-        this.client = builder.baseUrl(properties.getApiBaseUrl()).build();
+        this.client = RestClient.builder().baseUrl(properties.getApiBaseUrl()).build();
     }
 
     @Override
