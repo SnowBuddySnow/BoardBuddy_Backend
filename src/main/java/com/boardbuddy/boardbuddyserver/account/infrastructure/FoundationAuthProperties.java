@@ -51,5 +51,16 @@ public class FoundationAuthProperties {
         private long codeTtlSeconds = 300;
         private int maxAttempts = 5;
         private int maxRequestsPerHour = 5;
+        private Solapi solapi = new Solapi();
+    }
+
+    @Getter
+    @Setter
+    public static class Solapi {
+        private boolean enabled;
+        private String apiKey;
+        private String apiSecret;
+        private String senderNumber;
+        private String apiBaseUrl = "https://api.solapi.com";
     }
 }

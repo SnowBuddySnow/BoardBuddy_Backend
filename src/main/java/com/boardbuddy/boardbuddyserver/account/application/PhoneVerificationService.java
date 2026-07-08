@@ -12,6 +12,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,7 +48,7 @@ public class PhoneVerificationService {
         }
 
         String id = UUID.randomUUID().toString();
-        String code = "%06d".formatted(secureRandom.nextInt(1_000_000));
+        String code = generateCode(secureRandom);
         long ttl = authProperties.getPhoneVerification().getCodeTtlSeconds();
         PhoneVerificationChallenge challenge = PhoneVerificationChallenge.builder()
                 .id(id)
@@ -151,6 +153,24 @@ public class PhoneVerificationService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 is unavailable", ex);
         }
+    }
+
+    /** Generates a six-digit OTP containing exactly four distinct digits. */
+    static String generateCode(SecureRandom random) {
+        List<Character> digits = new ArrayList<>(10);
+        for (char digit = '0'; digit <= '9'; digit++) digits.add(digit);
+        Collections.shuffle(digits, random);
+
+        List<Character> code = new ArrayList<>(6);
+        List<Character> pool = digits.subList(0, 4);
+        code.addAll(pool);
+        code.add(pool.get(random.nextInt(pool.size())));
+        code.add(pool.get(random.nextInt(pool.size())));
+        Collections.shuffle(code, random);
+
+        StringBuilder result = new StringBuilder(6);
+        code.forEach(result::append);
+        return result.toString();
     }
 
     public record ChallengeStarted(String challengeId, long expiresInSeconds) { }

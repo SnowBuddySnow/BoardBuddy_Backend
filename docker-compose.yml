@@ -21,6 +21,10 @@ services:
       # domain-specific value from the required JWT secret avoids taking the
       # application down when this newer setting has not been provisioned yet.
       PHONE_VERIFICATION_CODE_PEPPER: ${PHONE_VERIFICATION_CODE_PEPPER:-boardbuddy-phone-verification-${JWT_SECRET}}
+      SOLAPI_ENABLED: ${SOLAPI_ENABLED:-true}
+      SOLAPI_API_KEY: ${SOLAPI_API_KEY}
+      SOLAPI_API_SECRET: ${SOLAPI_API_SECRET}
+      SOLAPI_SENDER_NUMBER: ${SOLAPI_SENDER_NUMBER}
       KAKAO_CLIENT_ID: ${KAKAO_CLIENT_ID:-your-kakao-client-id}
       KAKAO_CLIENT_SECRET: ${KAKAO_CLIENT_SECRET:-}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:-http://localhost:8080/api/auth/kakao/callback}

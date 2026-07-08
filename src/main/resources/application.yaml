@@ -40,6 +40,12 @@ boardbuddy:
       code-ttl-seconds: ${PHONE_VERIFICATION_CODE_TTL_SECONDS:300}
       max-attempts: ${PHONE_VERIFICATION_MAX_ATTEMPTS:5}
       max-requests-per-hour: ${PHONE_VERIFICATION_MAX_REQUESTS_PER_HOUR:5}
+      solapi:
+        enabled: ${SOLAPI_ENABLED:false}
+        api-key: ${SOLAPI_API_KEY:}
+        api-secret: ${SOLAPI_API_SECRET:}
+        sender-number: ${SOLAPI_SENDER_NUMBER:}
+        api-base-url: ${SOLAPI_API_BASE_URL:https://api.solapi.com}
     oauth:
       kakao:
         client-id: ${KAKAO_CLIENT_ID:local-kakao-client-id}

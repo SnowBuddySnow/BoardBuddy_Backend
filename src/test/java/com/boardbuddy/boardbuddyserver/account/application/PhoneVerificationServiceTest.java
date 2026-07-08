@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import java.time.LocalDateTime;
+import java.security.SecureRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +31,15 @@ class PhoneVerificationServiceTest {
     @jakarta.annotation.Resource SocialIdentityRepository socialIdentities;
     @jakarta.annotation.Resource VerifiedPhoneIdentityRepository phoneIdentities;
     @jakarta.annotation.Resource PhoneVerificationChallengeRepository challenges;
+
+    @Test
+    void generatedOtpHasSixDigitsFromExactlyFourDistinctDigits() {
+        for (int i = 0; i < 100; i++) {
+            String code = PhoneVerificationService.generateCode(new SecureRandom());
+            assertThat(code).matches("\\d{6}");
+            assertThat(code.chars().distinct().count()).isEqualTo(4);
+        }
+    }
 
     @Test
     void verifiesAndStoresCanonicalPhoneNumber() {
