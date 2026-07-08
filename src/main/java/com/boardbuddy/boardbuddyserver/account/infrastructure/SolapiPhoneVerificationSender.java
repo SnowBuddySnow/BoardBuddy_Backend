@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.infrastructure;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -18,6 +19,7 @@ import java.util.UUID;
 
 @Component
 @ConditionalOnProperty(prefix = "boardbuddy.auth.phone-verification.solapi", name = "enabled", havingValue = "true")
+@Slf4j
 public class SolapiPhoneVerificationSender implements PhoneVerificationSender {
     private final RestClient client;
     private final FoundationAuthProperties.Solapi properties;
@@ -47,10 +49,18 @@ public class SolapiPhoneVerificationSender implements PhoneVerificationSender {
                     .body(Map.of("messages", List.of(message)))
                     .retrieve()
                     .body(SolapiSendResponse.class);
-            if (response == null || (response.failedMessageList() != null && !response.failedMessageList().isEmpty())) {
+            if (response == null) {
+                log.error("SOLAPI returned an empty response while sending a verification message");
+                throw new PhoneVerificationUnavailableException("SOLAPI rejected the verification message");
+            }
+            if (response.failedMessageList() != null && !response.failedMessageList().isEmpty()) {
+                SolapiFailedMessage failure = response.failedMessageList().getFirst();
+                log.warn("SOLAPI rejected verification message: statusCode={}, statusMessage={}",
+                        failure.statusCode(), failure.statusMessage());
                 throw new PhoneVerificationUnavailableException("SOLAPI rejected the verification message");
             }
         } catch (RestClientException ex) {
+            log.error("SOLAPI request failed: {}", ex.getMessage());
             throw new PhoneVerificationUnavailableException("SOLAPI could not send the verification code", ex);
         }
     }
@@ -88,5 +98,7 @@ public class SolapiPhoneVerificationSender implements PhoneVerificationSender {
         if (!StringUtils.hasText(value)) throw new IllegalStateException(name + " must be configured");
     }
 
-    private record SolapiSendResponse(List<Map<String, Object>> failedMessageList) { }
+    private record SolapiSendResponse(List<SolapiFailedMessage> failedMessageList) { }
+
+    private record SolapiFailedMessage(String statusCode, String statusMessage) { }
 }
