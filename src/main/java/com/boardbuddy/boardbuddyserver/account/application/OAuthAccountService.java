@@ -7,7 +7,6 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -17,7 +16,6 @@ public class OAuthAccountService {
     private final AccountService accountService;
     private final FoundationJwtService jwtService;
 
-    @Transactional
     public OAuthLoginResult login(SocialLoginProvider provider, String providerAccessToken) {
         OAuthProviderUserInfo userInfo = oauthProviderClient.fetchUserInfo(provider, providerAccessToken);
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(

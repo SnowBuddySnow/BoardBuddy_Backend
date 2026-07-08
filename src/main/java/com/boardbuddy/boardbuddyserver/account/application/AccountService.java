@@ -13,7 +13,10 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepo
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -25,13 +28,21 @@ public class AccountService {
     private final SchoolRepository schoolRepository;
     private final VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
     private final FoundationAuthProperties authProperties;
+    private final PlatformTransactionManager transactionManager;
 
-    @Transactional
     public Account registerOrFindSocialAccount(SocialAccountCommand command) {
-        return socialIdentityRepository
-                .findByProviderAndProviderUserId(command.provider(), command.providerUserId())
-                .map(SocialIdentity::getAccount)
-                .orElseGet(() -> createSocialAccount(command));
+        Account existing = findSocialAccount(command);
+        if (existing != null) return existing;
+
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        try {
+            return transaction.execute(status -> createSocialAccount(command));
+        } catch (DataIntegrityViolationException ex) {
+            // Another request may have created the same provider identity after our initial lookup.
+            Account concurrentlyCreated = findSocialAccount(command);
+            if (concurrentlyCreated != null) return concurrentlyCreated;
+            throw ex;
+        }
     }
 
     @Transactional
@@ -93,7 +104,13 @@ public class AccountService {
                 .email(command.email())
                 .profileImageUrl(command.profileImageUrl())
                 .build();
-        socialIdentityRepository.save(identity);
+        // Flush inside this transaction so a unique-key race is caught by the caller.
+        socialIdentityRepository.saveAndFlush(identity);
         return account;
+    }
+
+    private Account findSocialAccount(SocialAccountCommand command) {
+        return socialIdentityRepository.findAccountByProviderAndProviderUserId(
+                command.provider(), command.providerUserId()).orElse(null);
     }
 }
