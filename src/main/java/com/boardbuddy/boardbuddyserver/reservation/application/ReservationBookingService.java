@@ -4,7 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest;
@@ -38,6 +38,7 @@ public class ReservationBookingService {
     private final AccountRepository accountRepository;
     private final CoreCrewRepository crewRepository;
     private final CrewMembershipRepository crewMembershipRepository;
+    private final CrewPermissionService crewPermissionService;
     private final ReservationBookingRepository reservationBookingRepository;
     private final ReservationDayRepository reservationDayRepository;
     private final ReservationGuestRepository reservationGuestRepository;
@@ -244,9 +245,7 @@ public class ReservationBookingService {
         if (account.isPlatformAdmin()) {
             return true;
         }
-        return crewMembershipRepository.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-                .map(membership -> List.of(CrewRole.MANAGER, CrewRole.PRESIDENT, CrewRole.DEV).contains(membership.getRole()))
-                .orElse(false);
+        return crewPermissionService.canManageReservations(account, crew);
     }
 
     private void validateReservationWindow(CoreCrew crew, LocalDate reservationDate) {

@@ -13,10 +13,12 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewPartyManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewPartyManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.party.domain.JoinPolicy;
 import com.boardbuddy.boardbuddyserver.party.domain.ParticipantStatus;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyEvent;
@@ -103,6 +105,9 @@ class PartyPermissionIntegrationTest {
     private CrewMembershipRepository crewMembershipRepository;
 
     @Autowired
+    private CrewPartyManagerAssignmentRepository partyManagerAssignmentRepository;
+
+    @Autowired
     private PartyOrganizerGroupRepository organizerGroupRepository;
 
     @Autowired
@@ -184,9 +189,14 @@ class PartyPermissionIntegrationTest {
             crewMembershipRepository.saveAndFlush(CrewMembership.builder()
                     .account(account)
                     .crew(crew)
-                    .role(CrewRole.MANAGER)
+                    .role(CrewRole.CREW_MANAGER)
                     .status(CrewMembershipStatus.ACTIVE)
                     .joinedAt(LocalDateTime.now())
+                    .build());
+            partyManagerAssignmentRepository.saveAndFlush(CrewPartyManagerAssignment.builder()
+                    .crew(crew)
+                    .account(account)
+                    .grantedByAccount(account)
                     .build());
         });
     }
@@ -196,7 +206,7 @@ class PartyPermissionIntegrationTest {
             crewMembershipRepository.saveAndFlush(CrewMembership.builder()
                     .account(account)
                     .crew(crew)
-                    .role(CrewRole.MEMBER)
+                    .role(CrewRole.CREW_MEMBER)
                     .status(CrewMembershipStatus.ACTIVE)
                     .joinedAt(LocalDateTime.now())
                     .build());
@@ -320,7 +330,7 @@ class PartyPermissionIntegrationTest {
         CoreCrew editorCrew = saveCrew(saveSchool());
         makeCrewAdmin(editor, editorCrew);
         PartyOrganizerGroup group = saveOrganizerGroup();
-        addGroupMembership(group, editor, PartyOrganizerGroupRole.EDITOR);
+        addGroupMembership(group, editor, PartyOrganizerGroupRole.PARTY_GROUP_MANAGER);
 
         // 2a. Create party
         String createPayload = objectMapper.writeValueAsString(Map.of(
@@ -490,7 +500,7 @@ class PartyPermissionIntegrationTest {
         PartyOrganizerGroup group = saveOrganizerGroup();
         Account manager = saveAccount();
         makeCrewAdmin(manager, crew);
-        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.PARTY_GROUP_MANAGER);
         PartyEvent party = savePartyEvent(
                 saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.APPROVAL_REQUIRED, PartyStatus.OPEN, false, 1
         );
@@ -525,7 +535,7 @@ class PartyPermissionIntegrationTest {
         Account manager = saveAccount();
         CoreCrew managerCrew = saveCrew(school);
         makeCrewAdmin(manager, managerCrew);
-        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.PARTY_GROUP_MANAGER);
         PartyEvent party = savePartyEvent(
                 saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, PartyStatus.OPEN, false
         );
@@ -561,7 +571,7 @@ class PartyPermissionIntegrationTest {
         CoreCrew managerCrew = saveCrew(school);
         makeCrewAdmin(manager, managerCrew);
         PartyOrganizerGroup group = saveOrganizerGroup();
-        addGroupMembership(group, manager, PartyOrganizerGroupRole.EDITOR);
+        addGroupMembership(group, manager, PartyOrganizerGroupRole.PARTY_GROUP_MANAGER);
 
         Account joinedMember = saveProfiledAccount(school);
         Account outsider = saveProfiledAccount(school);
@@ -662,7 +672,7 @@ class PartyPermissionIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "userId", ordinaryMember.getId(),
-                                "role", "EDITOR"
+                                "role", "PARTY_GROUP_MANAGER"
                         ))))
                 .andExpect(status().isForbidden());
 
@@ -671,7 +681,7 @@ class PartyPermissionIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "userId", invitedManager.getId(),
-                                "role", "EDITOR"
+                                "role", "PARTY_GROUP_MANAGER"
                         ))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.invitedCrewId").value(secondCrew.getId()))
@@ -682,7 +692,7 @@ class PartyPermissionIntegrationTest {
                         .header("Authorization", bearer(invitedManager)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.crewId").value(secondCrew.getId()))
-                .andExpect(jsonPath("$.data.role").value("EDITOR"));
+                .andExpect(jsonPath("$.data.role").value("PARTY_GROUP_MANAGER"));
 
         mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/crews", groupId)
                         .header("Authorization", bearer(owner)))

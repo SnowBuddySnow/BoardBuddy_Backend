@@ -57,7 +57,7 @@ public class NotificationService {
     public List<Item> createManager(Long senderId, Long crewId, ManagerCreateCommand command) {
         Account sender = requireAccount(senderId);
         CrewMembership manager = memberships.findAllByAccount_IdAndStatus(senderId, CrewMembershipStatus.ACTIVE).stream()
-                .filter(m -> m.getCrew().getId().equals(crewId) && Set.of(CrewRole.MANAGER, CrewRole.PRESIDENT, CrewRole.DEV).contains(m.getRole()))
+                .filter(m -> m.getCrew().getId().equals(crewId) && Set.of(CrewRole.CREW_MANAGER, CrewRole.CREW_CAPTAIN).contains(m.getRole()))
                 .findFirst().orElseThrow(() -> new ForbiddenException("Active crew manager access is required"));
         if (command.audienceType() == NotificationAudienceType.CREW) {
             return List.of(Item.from(save(command.message(), NotificationAudienceType.CREW, crewId, NotificationSenderType.MANAGER, sender), null));

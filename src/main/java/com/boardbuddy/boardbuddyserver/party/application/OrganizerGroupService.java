@@ -7,6 +7,8 @@ import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundExceptio
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewPartyManagerAssignment;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewPartyManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.party.domain.OrganizerGroupInvitationStatus;
 import com.boardbuddy.boardbuddyserver.party.domain.PartyOrganizerGroup;
@@ -31,12 +33,13 @@ import java.util.List;
 public class OrganizerGroupService {
 
     private static final List<PartyOrganizerGroupRole> PARTY_MANAGER_ROLES = List.of(
-            PartyOrganizerGroupRole.OWNER,
-            PartyOrganizerGroupRole.EDITOR
+            PartyOrganizerGroupRole.PARTY_GROUP_OWNER,
+            PartyOrganizerGroupRole.PARTY_GROUP_MANAGER
     );
 
     private final AccountRepository accountRepository;
     private final CrewMembershipRepository crewMembershipRepository;
+    private final CrewPartyManagerAssignmentRepository partyManagerAssignmentRepository;
     private final PartyOrganizerGroupRepository groupRepository;
     private final PartyOrganizerGroupMembershipRepository membershipRepository;
     private final PartyOrganizerGroupCrewRepository groupCrewRepository;
@@ -45,7 +48,7 @@ public class OrganizerGroupService {
     @Transactional
     public PartyOrganizerGroup create(Long accountId, String name) {
         Account creator = requireAccount(accountId);
-        CrewMembership crewMembership = requireCertifiedCrewManager(creator);
+        CrewMembership crewMembership = requireActivePartyManagerCrew(creator);
         PartyOrganizerGroup group = groupRepository.save(PartyOrganizerGroup.builder()
                 .name(name.trim())
                 .build());
@@ -53,7 +56,7 @@ public class OrganizerGroupService {
                 .partyOrganizerGroup(group)
                 .account(creator)
                 .crew(crewMembership.getCrew())
-                .role(PartyOrganizerGroupRole.OWNER)
+                .role(PartyOrganizerGroupRole.PARTY_GROUP_OWNER)
                 .build());
         groupCrewRepository.save(PartyOrganizerGroupCrew.builder()
                 .partyOrganizerGroup(group)
@@ -108,15 +111,15 @@ public class OrganizerGroupService {
             PartyOrganizerGroupRole proposedRole
     ) {
         Account inviter = requireAccount(accountId);
-        requireCertifiedRole(inviter, groupId, List.of(PartyOrganizerGroupRole.OWNER),
-                "Only a certified group OWNER can invite managers");
-        if (proposedRole == PartyOrganizerGroupRole.OWNER) {
-            throw new IllegalArgumentException("Invitations may grant EDITOR or VIEWER role only");
+        requireCertifiedRole(inviter, groupId, List.of(PartyOrganizerGroupRole.PARTY_GROUP_OWNER),
+                "Only a certified party group owner can invite managers");
+        if (proposedRole == PartyOrganizerGroupRole.PARTY_GROUP_OWNER) {
+            throw new IllegalArgumentException("Invitations may grant PARTY_GROUP_MANAGER or PARTY_GROUP_VIEWER only");
         }
 
         PartyOrganizerGroup group = requireGroup(groupId);
         Account target = requireAccount(targetAccountId);
-        CrewMembership targetCrewMembership = requireCertifiedCrewManager(target);
+        CrewMembership targetCrewMembership = requireActivePartyManagerCrew(target);
         if (membershipRepository.existsByPartyOrganizerGroupIdAndAccountId(groupId, targetAccountId)) {
             throw new IllegalStateException("Manager already belongs to this organizer group");
         }
@@ -155,7 +158,7 @@ public class OrganizerGroupService {
         Account account = requireAccount(accountId);
         PartyOrganizerGroupInvitation invitation = invitationRepository.findByIdAndInvitedAccountId(invitationId, accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
-        CrewMembership currentCrewMembership = requireCertifiedCrewManager(account);
+        CrewMembership currentCrewMembership = requireActivePartyManagerCrew(account);
         if (!currentCrewMembership.getCrew().getId().equals(invitation.getInvitedCrew().getId())) {
             throw new IllegalStateException("Invitation crew no longer matches the manager's active crew");
         }
@@ -186,8 +189,8 @@ public class OrganizerGroupService {
     @Transactional
     public void revokeInvitation(Long accountId, Long groupId, Long invitationId) {
         Account account = requireAccount(accountId);
-        requireCertifiedRole(account, groupId, List.of(PartyOrganizerGroupRole.OWNER),
-                "Only a certified group OWNER can revoke invitations");
+        requireCertifiedRole(account, groupId, List.of(PartyOrganizerGroupRole.PARTY_GROUP_OWNER),
+                "Only a certified party group owner can revoke invitations");
         PartyOrganizerGroupInvitation invitation = invitationRepository.findById(invitationId)
                 .filter(item -> item.getPartyOrganizerGroup().getId().equals(groupId))
                 .orElseThrow(() -> new ResourceNotFoundException("Invitation not found"));
@@ -199,18 +202,18 @@ public class OrganizerGroupService {
     public void removeMember(Long accountId, Long groupId, Long targetAccountId) {
         Account actor = requireAccount(accountId);
         if (!actor.isPlatformAdmin()) {
-            requireCertifiedRole(actor, groupId, List.of(PartyOrganizerGroupRole.OWNER),
-                    "Only a certified group OWNER or platform admin can remove members");
+            requireCertifiedRole(actor, groupId, List.of(PartyOrganizerGroupRole.PARTY_GROUP_OWNER),
+                    "Only a certified party group owner or platform admin can remove members");
         }
         PartyOrganizerGroupMembership membership = membershipRepository
                 .findByPartyOrganizerGroupIdAndAccountId(groupId, targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Membership not found"));
-        if (membership.getRole() == PartyOrganizerGroupRole.OWNER && !actor.isPlatformAdmin()) {
+        if (membership.getRole() == PartyOrganizerGroupRole.PARTY_GROUP_OWNER && !actor.isPlatformAdmin()) {
             long ownerCount = membershipRepository.findByPartyOrganizerGroupId(groupId).stream()
-                    .filter(item -> item.getRole() == PartyOrganizerGroupRole.OWNER)
+                    .filter(item -> item.getRole() == PartyOrganizerGroupRole.PARTY_GROUP_OWNER)
                     .count();
             if (ownerCount <= 1) {
-                throw new IllegalStateException("Cannot remove the last OWNER of the group");
+                throw new IllegalStateException("Cannot remove the last party group owner");
             }
         }
 
@@ -270,22 +273,19 @@ public class OrganizerGroupService {
                 .orElse(null);
         return activeCrewMembership != null
                 && activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
-                && isCertifiedManagerRole(activeCrewMembership.getRole())
+                && partyManagerAssignmentRepository.existsByCrewAndAccount(activeCrewMembership.getCrew(), account)
                 && activeCrewMembership.getCrew().isActive();
     }
 
-    private CrewMembership requireCertifiedCrewManager(Account account) {
+    private CrewMembership requireActivePartyManagerCrew(Account account) {
         CrewMembership membership = crewMembershipRepository
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
-                .orElseThrow(() -> new ForbiddenException("An active crew manager membership is required"));
-        if (!membership.getCrew().isActive() || !isCertifiedManagerRole(membership.getRole())) {
-            throw new ForbiddenException("An active MANAGER, PRESIDENT, or DEV crew role is required");
+                .orElseThrow(() -> new ForbiddenException("An active party manager crew membership is required"));
+        if (!membership.getCrew().isActive()
+                || !partyManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
+            throw new ForbiddenException("An active PARTY_MANAGER assignment is required");
         }
         return membership;
-    }
-
-    private boolean isCertifiedManagerRole(CrewRole role) {
-        return role == CrewRole.MANAGER || role == CrewRole.PRESIDENT || role == CrewRole.DEV;
     }
 
     private Account requireAccount(Long accountId) {

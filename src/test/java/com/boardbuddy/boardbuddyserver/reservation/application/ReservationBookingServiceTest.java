@@ -9,6 +9,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
+import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
@@ -56,6 +57,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 })
 @Import({
         ReservationBookingService.class,
+        CrewPermissionService.class,
         ReservationBookingServiceTest.TransactionTemplateConfig.class,
         ReservationBookingServiceTest.FixedClockConfig.class
 })
@@ -254,7 +256,7 @@ class ReservationBookingServiceTest {
     void reservationManagementDetailsAreNullableAndVisibleOnlyToManagers() {
         CoreCrew crew = saveCrew(20);
         Account member = saveMember(crew);
-        Account manager = saveMember(crew, CrewRole.MANAGER);
+        Account manager = saveMember(crew, CrewRole.CREW_MANAGER);
         LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);
         ReservationBookingResult result = reservationBookingService.reserveMember(member.getId(), crew.getId(), reservationDate);
 
@@ -366,7 +368,7 @@ class ReservationBookingServiceTest {
     }
 
     private Account saveMember(CoreCrew crew) {
-        return saveMember(crew, CrewRole.MEMBER);
+        return saveMember(crew, CrewRole.CREW_MEMBER);
     }
 
     private Account saveMember(CoreCrew crew, CrewRole role) {

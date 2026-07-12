@@ -171,14 +171,14 @@ class FoundationApiIntegrationTest {
         crewMembershipRepository.saveAndFlush(CrewMembership.builder()
                 .account(account)
                 .crew(crew)
-                .role(CrewRole.MEMBER)
+                .role(CrewRole.CREW_MEMBER)
                 .status(CrewMembershipStatus.ACTIVE)
                 .joinedAt(LocalDateTime.now())
                 .build());
         crewMembershipRepository.saveAndFlush(CrewMembership.builder()
                 .account(waitingAccount)
                 .crew(crew)
-                .role(CrewRole.MEMBER)
+                .role(CrewRole.CREW_MEMBER)
                 .status(CrewMembershipStatus.ACTIVE)
                 .joinedAt(LocalDateTime.now())
                 .build());
