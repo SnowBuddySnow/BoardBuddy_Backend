@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.crew.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
@@ -26,6 +27,7 @@ import java.util.Set;
 public class CrewPermissionService {
 
     private final AccountRepository accountRepository;
+    private final AccountProfileRepository accountProfileRepository;
     private final CoreCrewRepository crewRepository;
     private final CrewMembershipRepository membershipRepository;
     private final CrewPartyManagerAssignmentRepository partyManagerAssignmentRepository;
@@ -85,6 +87,26 @@ public class CrewPermissionService {
     }
 
     @Transactional(readOnly = true)
+    public List<CrewMemberAccess> listCrewMemberAccess(Long accountId, Long crewId) {
+        Account requester = requireAccount(accountId);
+        CoreCrew crew = crewRepository.findById(crewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
+        if (!requester.isPlatformAdmin() && activeMembership(requester, crew).isEmpty()) {
+            throw new ForbiddenException("An active crew membership is required");
+        }
+        return membershipRepository.findAllByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE).stream()
+                .map(membership -> new CrewMemberAccess(
+                        membership.getAccount().getId(),
+                        accountProfileRepository.findByAccount(membership.getAccount())
+                                .map(profile -> profile.getDisplayName())
+                                .orElse(null),
+                        membership.getRole(),
+                        partyManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.getAccount())
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public Set<OperationPermission> permissionsFor(Account account) {
         if (account.isPlatformAdmin()) {
             return EnumSet.allOf(OperationPermission.class);
@@ -118,4 +140,6 @@ public class CrewPermissionService {
         return accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
     }
+
+    public record CrewMemberAccess(Long accountId, String displayName, CrewRole crewRole, boolean partyManager) { }
 }
