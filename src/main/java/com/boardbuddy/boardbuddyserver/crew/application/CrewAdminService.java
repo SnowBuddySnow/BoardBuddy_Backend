@@ -44,11 +44,14 @@ public class CrewAdminService {
     @Transactional
     public CoreCrew create(Long accountId, CreateCrewCommand command) {
         requirePlatformAdmin(accountId);
-        School school = schoolRepository.findById(command.schoolId())
+        School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
                 .orElseThrow(() -> new ResourceNotFoundException("School not found"));
 
         String name = command.name().trim();
-        if (crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, name)) {
+        boolean duplicate = school == null
+                ? crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCase(name)
+                : crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, name);
+        if (duplicate) {
             throw new IllegalStateException("A crew with this name already exists for the selected school");
         }
 
@@ -65,7 +68,6 @@ public class CrewAdminService {
         return crewRepository.save(CoreCrew.builder()
                 .name(name)
                 .affiliatedSchool(school)
-                .kusbfAssociated(command.kusbfAssociated())
                 .status(CrewStatus.ACTIVE)
                 .reservationOpenDay(command.reservationOpenDay())
                 .reservationOpenTime(command.reservationOpenTime())
@@ -100,7 +102,6 @@ public class CrewAdminService {
             int dailyCapacity,
             boolean capacityLimited,
             int reservationPeriodLimitDays,
-            boolean kusbfAssociated,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             Integer reservationOpenOffsetDays,

@@ -78,9 +78,24 @@ class CrewAdminServiceTest {
         verify(crewRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void crewWithoutSchoolIsNotKusbfAssociated() {
+        Account admin = Account.builder().id(1L).isPlatformAdmin(true).build();
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCase("Independent Crew")).thenReturn(false);
+        when(crewRepository.save(org.mockito.ArgumentMatchers.any(CoreCrew.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        CoreCrew crew = service.create(1L, command("Independent Crew", null, "1234"));
+
+        assertThat(crew.getAffiliatedSchool()).isNull();
+        assertThat(crew.isKusbfAssociated()).isFalse();
+        verify(schoolRepository, never()).findById(org.mockito.ArgumentMatchers.anyLong());
+    }
+
     private CrewAdminService.CreateCrewCommand command(String name, Long schoolId, String pin) {
         return new CrewAdminService.CreateCrewCommand(
-                name, schoolId, pin, 8, true, 7, true,
+                name, schoolId, pin, 8, true, 7,
                 DayOfWeek.FRIDAY, LocalTime.of(18, 0), 3, null
         );
     }

@@ -23,12 +23,6 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
             Collection<CrewRole> roles
     );
 
-    boolean existsByAccountAndStatusAndCrew_KusbfAssociated(
-            Account account,
-            CrewMembershipStatus status,
-            Boolean kusbfAssociated
-    );
-
     Optional<CrewMembership> findByAccountAndStatus(Account account, CrewMembershipStatus status);
 
     List<CrewMembership> findAllByAccount_IdAndStatus(Long accountId, CrewMembershipStatus status);

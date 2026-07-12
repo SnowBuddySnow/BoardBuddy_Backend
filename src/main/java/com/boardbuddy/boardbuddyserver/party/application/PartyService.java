@@ -545,11 +545,9 @@ public class PartyService {
             return true;
         }
         return user.getUserType() == AccountType.KUSBF
-                && crewMembershipRepository.existsByAccountAndStatusAndCrew_KusbfAssociated(
-                user,
-                CrewMembershipStatus.ACTIVE,
-                true
-        );
+                && crewMembershipRepository.findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
+                .map(membership -> membership.getCrew().isKusbfAssociated())
+                .orElse(false);
     }
 
     private boolean normalizeKusbfAssociated(Boolean kusbfAssociated) {

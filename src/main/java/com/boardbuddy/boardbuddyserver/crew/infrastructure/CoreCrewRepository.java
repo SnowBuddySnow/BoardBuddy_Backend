@@ -6,4 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface CoreCrewRepository extends JpaRepository<CoreCrew, Long> {
     boolean existsByAffiliatedSchoolAndNameIgnoreCase(School affiliatedSchool, String name);
+    boolean existsByAffiliatedSchoolIsNullAndNameIgnoreCase(String name);
 }

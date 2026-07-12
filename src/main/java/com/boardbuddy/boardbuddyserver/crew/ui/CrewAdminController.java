@@ -56,12 +56,11 @@ public class CrewAdminController {
 
     public record CreateCrewRequest(
             @NotBlank @Size(max = 50) String name,
-            @NotNull Long schoolId,
+            Long schoolId,
             @NotBlank @Pattern(regexp = "\\d{4}", message = "PIN must contain exactly four digits") String pin,
             @Min(1) @Max(10000) int dailyCapacity,
             boolean capacityLimited,
             @Min(0) @Max(365) int reservationPeriodLimitDays,
-            boolean kusbfAssociated,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             @Min(0) @Max(365) Integer reservationOpenOffsetDays,
@@ -70,7 +69,7 @@ public class CrewAdminController {
         CrewAdminService.CreateCrewCommand toCommand() {
             return new CrewAdminService.CreateCrewCommand(
                     name, schoolId, pin, dailyCapacity, capacityLimited, reservationPeriodLimitDays,
-                    kusbfAssociated, reservationOpenDay, reservationOpenTime, reservationOpenOffsetDays,
+                    reservationOpenDay, reservationOpenTime, reservationOpenOffsetDays,
                     profileImageUrl
             );
         }
@@ -93,7 +92,6 @@ public class CrewAdminController {
             int dailyCapacity,
             boolean capacityLimited,
             int reservationPeriodLimitDays,
-            boolean kusbfAssociated,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             Integer reservationOpenOffsetDays,
@@ -106,7 +104,7 @@ public class CrewAdminController {
                     crew.getId(), crew.getName(), school == null ? null : school.getId(),
                     school == null ? null : school.getName(), crew.getStatus(), crew.getDailyCapacity(),
                     Boolean.TRUE.equals(crew.getCapacityLimited()), crew.getReservationPeriodLimitDays(),
-                    crew.isKusbfAssociated(), crew.getReservationOpenDay(), crew.getReservationOpenTime(),
+                    crew.getReservationOpenDay(), crew.getReservationOpenTime(),
                     crew.getReservationOpenOffsetDays(), crew.getProfileImageUrl(), crew.getCreatedAt()
             );
         }
