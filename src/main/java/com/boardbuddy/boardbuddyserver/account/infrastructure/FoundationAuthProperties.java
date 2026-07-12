@@ -50,7 +50,8 @@ public class FoundationAuthProperties {
         private String codePepper = "boardbuddy-development-only-phone-verification-pepper";
         private long codeTtlSeconds = 300;
         private int maxAttempts = 5;
-        private int maxRequestsPerHour = 5;
+        private int minRequestIntervalSeconds = 60;
+        private int maxRequestsPerDay = 5;
         private Solapi solapi = new Solapi();
     }
 

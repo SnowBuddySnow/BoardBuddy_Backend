@@ -39,7 +39,8 @@ boardbuddy:
       code-pepper: ${PHONE_VERIFICATION_CODE_PEPPER:boardbuddy-development-only-phone-verification-pepper}
       code-ttl-seconds: ${PHONE_VERIFICATION_CODE_TTL_SECONDS:300}
       max-attempts: ${PHONE_VERIFICATION_MAX_ATTEMPTS:5}
-      max-requests-per-hour: ${PHONE_VERIFICATION_MAX_REQUESTS_PER_HOUR:5}
+      min-request-interval-seconds: ${PHONE_VERIFICATION_MIN_REQUEST_INTERVAL_SECONDS:60}
+      max-requests-per-day: ${PHONE_VERIFICATION_MAX_REQUESTS_PER_DAY:5}
       solapi:
         enabled: ${SOLAPI_ENABLED:false}
         api-key: ${SOLAPI_API_KEY:}

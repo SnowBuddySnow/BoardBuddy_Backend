@@ -40,12 +40,7 @@ public class PhoneVerificationService {
                 throw new IllegalStateException("Phone number changes require a separate recovery flow");
             }
         });
-        LocalDateTime oneHourAgo = LocalDateTime.now().minusHours(1);
-        int limit = authProperties.getPhoneVerification().getMaxRequestsPerHour();
-        if (challengeRepository.countByRequestedAccountIdAndCreatedAtAfter(accountId, oneHourAgo) >= limit
-                || challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalized, oneHourAgo) >= limit) {
-            throw new IllegalStateException("Too many phone verification requests. Try again later");
-        }
+        enforceRequestLimits(accountId, normalized);
 
         String id = UUID.randomUUID().toString();
         String code = generateCode(secureRandom);
@@ -143,6 +138,30 @@ public class PhoneVerificationService {
             throw new IllegalArgumentException("A valid Korean mobile number is required");
         }
         return "+82" + digits.substring(1);
+    }
+
+    private void enforceRequestLimits(Long accountId, String normalizedPhoneNumber) {
+        FoundationAuthProperties.PhoneVerification properties = authProperties.getPhoneVerification();
+        LocalDateTime now = LocalDateTime.now();
+
+        int dailyLimit = properties.getMaxRequestsPerDay();
+        LocalDateTime oneDayAgo = now.minusDays(1);
+        if (challengeRepository.countByRequestedAccountIdAndCreatedAtAfter(accountId, oneDayAgo) >= dailyLimit
+                || challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, oneDayAgo)
+                >= dailyLimit) {
+            throw new IllegalStateException("Phone verification is limited to " + dailyLimit + " requests per day");
+        }
+
+        int intervalSeconds = properties.getMinRequestIntervalSeconds();
+        if (intervalSeconds > 0) {
+            LocalDateTime intervalStart = now.minusSeconds(intervalSeconds);
+            if (challengeRepository.countByRequestedAccountIdAndCreatedAtAfter(accountId, intervalStart) > 0
+                    || challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(
+                    normalizedPhoneNumber, intervalStart) > 0) {
+                throw new IllegalStateException(
+                        "Wait " + intervalSeconds + " seconds before requesting another verification code");
+            }
+        }
     }
 
     private String hash(String challengeId, String code) {

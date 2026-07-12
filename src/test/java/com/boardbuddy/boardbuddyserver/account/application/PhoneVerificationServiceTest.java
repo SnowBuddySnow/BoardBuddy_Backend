@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.application;
 import com.boardbuddy.boardbuddyserver.account.domain.*;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -31,6 +32,13 @@ class PhoneVerificationServiceTest {
     @jakarta.annotation.Resource SocialIdentityRepository socialIdentities;
     @jakarta.annotation.Resource VerifiedPhoneIdentityRepository phoneIdentities;
     @jakarta.annotation.Resource PhoneVerificationChallengeRepository challenges;
+    @jakarta.annotation.Resource FoundationAuthProperties authProperties;
+
+    @BeforeEach
+    void resetRateLimits() {
+        authProperties.getPhoneVerification().setMinRequestIntervalSeconds(60);
+        authProperties.getPhoneVerification().setMaxRequestsPerDay(5);
+    }
 
     @Test
     void generatedOtpHasSixDigitsFromExactlyFourDistinctDigits() {
@@ -39,6 +47,29 @@ class PhoneVerificationServiceTest {
             assertThat(code).matches("\\d{6}");
             assertThat(code.chars().distinct().count()).isEqualTo(4);
         }
+    }
+
+    @Test
+    void rejectsASecondCodeRequestWithinOneMinute() {
+        Account account = account(SocialLoginProvider.KAKAO, "kakao-cooldown", AccountStatus.PENDING_PROFILE);
+        service.start(account.getId(), "010-4567-8901");
+
+        assertThatThrownBy(() -> service.start(account.getId(), "010-4567-8901"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("60 seconds");
+    }
+
+    @Test
+    void rejectsMoreThanFiveCodeRequestsInRollingDay() {
+        Account account = account(SocialLoginProvider.KAKAO, "kakao-daily-limit", AccountStatus.PENDING_PROFILE);
+        authProperties.getPhoneVerification().setMinRequestIntervalSeconds(0);
+        for (int request = 0; request < 5; request++) {
+            service.start(account.getId(), "010-5678-9012");
+        }
+
+        assertThatThrownBy(() -> service.start(account.getId(), "010-5678-9012"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("5 requests per day");
     }
 
     @Test
