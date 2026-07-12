@@ -5,7 +5,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService;
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewPartyManagerAssignment;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.domain.OperationPermission;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -40,14 +40,14 @@ public class OperationsController {
         return ResponseEntity.ok(ApiResponse.success(200, "Operations context retrieved", new OperationsContextResponse(permissions)));
     }
 
-    @PostMapping("/crews/{crewId}/party-managers")
-    public ResponseEntity<ApiResponse<PartyManagerAssignmentResponse>> grantPartyManager(
+    @PostMapping("/crews/{crewId}/event-managers")
+    public ResponseEntity<ApiResponse<EventManagerAssignmentResponse>> grantEventManager(
             @CurrentAccount Long accountId,
             @PathVariable Long crewId,
-            @Valid @RequestBody PartyManagerRequest request
+            @Valid @RequestBody EventManagerRequest request
     ) {
-        CrewPartyManagerAssignment assignment = crewPermissionService.grantPartyManager(accountId, crewId, request.accountId());
-        return ResponseEntity.ok(ApiResponse.success(200, "Party manager assigned", PartyManagerAssignmentResponse.from(assignment)));
+        CrewEventManagerAssignment assignment = crewPermissionService.grantEventManager(accountId, crewId, request.accountId());
+        return ResponseEntity.ok(ApiResponse.success(200, "Event manager assigned", EventManagerAssignmentResponse.from(assignment)));
     }
 
     @GetMapping("/crews/{crewId}/members")
@@ -57,29 +57,29 @@ public class OperationsController {
     ) {
         List<CrewMemberAccessResponse> members = crewPermissionService.listCrewMemberAccess(accountId, crewId).stream()
                 .map(member -> new CrewMemberAccessResponse(
-                        member.accountId(), member.displayName(), member.crewRole().name(), member.partyManager()
+                        member.accountId(), member.displayName(), member.crewRole().name(), member.eventManager()
                 ))
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Crew access retrieved", members));
     }
 
-    @DeleteMapping("/crews/{crewId}/party-managers/{targetAccountId}")
-    public ResponseEntity<ApiResponse<Void>> revokePartyManager(
+    @DeleteMapping("/crews/{crewId}/event-managers/{targetAccountId}")
+    public ResponseEntity<ApiResponse<Void>> revokeEventManager(
             @CurrentAccount Long accountId,
             @PathVariable Long crewId,
             @PathVariable Long targetAccountId
     ) {
-        crewPermissionService.revokePartyManager(accountId, crewId, targetAccountId);
-        return ResponseEntity.ok(ApiResponse.success(200, "Party manager removed"));
+        crewPermissionService.revokeEventManager(accountId, crewId, targetAccountId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Event manager removed"));
     }
 
-    public record PartyManagerRequest(@NotNull Long accountId) { }
+    public record EventManagerRequest(@NotNull Long accountId) { }
 
-    public record CrewMemberAccessResponse(Long accountId, String displayName, String crewRole, boolean partyManager) { }
+    public record CrewMemberAccessResponse(Long accountId, String displayName, String crewRole, boolean eventManager) { }
 
-    public record PartyManagerAssignmentResponse(Long crewId, Long accountId, Long grantedByAccountId) {
-        static PartyManagerAssignmentResponse from(CrewPartyManagerAssignment assignment) {
-            return new PartyManagerAssignmentResponse(
+    public record EventManagerAssignmentResponse(Long crewId, Long accountId, Long grantedByAccountId) {
+        static EventManagerAssignmentResponse from(CrewEventManagerAssignment assignment) {
+            return new EventManagerAssignmentResponse(
                     assignment.getCrew().getId(), assignment.getAccount().getId(), assignment.getGrantedByAccount().getId()
             );
         }

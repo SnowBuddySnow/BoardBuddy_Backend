@@ -8,12 +8,12 @@ import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundExceptio
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewPartyManagerAssignment;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.OperationPermission;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewPartyManagerAssignmentRepository;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +30,7 @@ public class CrewPermissionService {
     private final AccountProfileRepository accountProfileRepository;
     private final CoreCrewRepository crewRepository;
     private final CrewMembershipRepository membershipRepository;
-    private final CrewPartyManagerAssignmentRepository partyManagerAssignmentRepository;
+    private final CrewEventManagerAssignmentRepository eventManagerAssignmentRepository;
 
     @Transactional(readOnly = true)
     public boolean canManageReservations(Account account, CoreCrew crew) {
@@ -40,34 +40,34 @@ public class CrewPermissionService {
     }
 
     @Transactional(readOnly = true)
-    public boolean isPartyManager(Account account, CoreCrew crew) {
+    public boolean isEventManager(Account account, CoreCrew crew) {
         return account.isPlatformAdmin()
                 || (crew.isActive()
                 && activeMembership(account, crew).isPresent()
-                && partyManagerAssignmentRepository.existsByCrewAndAccount(crew, account));
+                && eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account));
     }
 
     @Transactional(readOnly = true)
-    public boolean canAssignPartyManagers(Account account, CoreCrew crew) {
+    public boolean canAssignEventManagers(Account account, CoreCrew crew) {
         return account.isPlatformAdmin() || activeMembership(account, crew)
                 .map(membership -> membership.getRole() == CrewRole.CREW_CAPTAIN)
                 .orElse(false);
     }
 
     @Transactional
-    public CrewPartyManagerAssignment grantPartyManager(Long actorId, Long crewId, Long targetAccountId) {
+    public CrewEventManagerAssignment grantEventManager(Long actorId, Long crewId, Long targetAccountId) {
         Account actor = requireAccount(actorId);
         CoreCrew crew = crewRepository.findById(crewId)
                 .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
-        if (!canAssignPartyManagers(actor, crew)) {
-            throw new ForbiddenException("Only the crew captain can assign party managers");
+        if (!canAssignEventManagers(actor, crew)) {
+            throw new ForbiddenException("Only the crew captain can assign event managers");
         }
         Account target = requireAccount(targetAccountId);
         if (activeMembership(target, crew).isEmpty()) {
-            throw new IllegalArgumentException("Party manager must be an active crew member");
+            throw new IllegalArgumentException("Event manager must be an active crew member");
         }
-        return partyManagerAssignmentRepository.findByCrewAndAccount(crew, target)
-                .orElseGet(() -> partyManagerAssignmentRepository.save(CrewPartyManagerAssignment.builder()
+        return eventManagerAssignmentRepository.findByCrewAndAccount(crew, target)
+                .orElseGet(() -> eventManagerAssignmentRepository.save(CrewEventManagerAssignment.builder()
                         .crew(crew)
                         .account(target)
                         .grantedByAccount(actor)
@@ -75,15 +75,15 @@ public class CrewPermissionService {
     }
 
     @Transactional
-    public void revokePartyManager(Long actorId, Long crewId, Long targetAccountId) {
+    public void revokeEventManager(Long actorId, Long crewId, Long targetAccountId) {
         Account actor = requireAccount(actorId);
         CoreCrew crew = crewRepository.findById(crewId)
                 .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
-        if (!canAssignPartyManagers(actor, crew)) {
-            throw new ForbiddenException("Only the crew captain can remove party managers");
+        if (!canAssignEventManagers(actor, crew)) {
+            throw new ForbiddenException("Only the crew captain can remove event managers");
         }
-        partyManagerAssignmentRepository.findByCrewAndAccount(crew, requireAccount(targetAccountId))
-                .ifPresent(partyManagerAssignmentRepository::delete);
+        eventManagerAssignmentRepository.findByCrewAndAccount(crew, requireAccount(targetAccountId))
+                .ifPresent(eventManagerAssignmentRepository::delete);
     }
 
     @Transactional(readOnly = true)
@@ -101,7 +101,7 @@ public class CrewPermissionService {
                                 .map(profile -> profile.getDisplayName())
                                 .orElse(null),
                         membership.getRole(),
-                        partyManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.getAccount())
+                        eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.getAccount())
                 ))
                 .toList();
     }
@@ -120,13 +120,13 @@ public class CrewPermissionService {
             }
             if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.CREW_MEMBERS_MANAGE);
-                permissions.add(OperationPermission.CREW_PARTY_MANAGERS_ASSIGN);
+                permissions.add(OperationPermission.CREW_EVENT_MANAGERS_ASSIGN);
             }
         }
-        for (CrewPartyManagerAssignment assignment : partyManagerAssignmentRepository.findByAccountId(account.getId())) {
+        for (CrewEventManagerAssignment assignment : eventManagerAssignmentRepository.findByAccountId(account.getId())) {
             if (assignment.getCrew().isActive() && activeMembership(account, assignment.getCrew()).isPresent()) {
                 permissions.add(OperationPermission.PARTIES_CREATE);
-                permissions.add(OperationPermission.PARTY_GROUPS_CREATE);
+                permissions.add(OperationPermission.EVENT_GROUPS_CREATE);
             }
         }
         return permissions;
@@ -141,5 +141,5 @@ public class CrewPermissionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
     }
 
-    public record CrewMemberAccess(Long accountId, String displayName, CrewRole crewRole, boolean partyManager) { }
+    public record CrewMemberAccess(Long accountId, String displayName, CrewRole crewRole, boolean eventManager) { }
 }

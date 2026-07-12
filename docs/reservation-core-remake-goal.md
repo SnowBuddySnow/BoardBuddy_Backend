@@ -4,7 +4,7 @@ Audit and remake `BoardBuddy_Backend` reservation core logic end to end while pr
 
 ## Context
 
-- Reservation is for school/crew seasonal accommodation, higher stakes than party.
+- Reservation is for school/crew seasonal accommodation, higher stakes than event.
 - Each crew/school can have different reservation opening policy:
   - `reservation_open_day`
   - `reservation_open_time`
@@ -77,7 +77,7 @@ Audit and remake `BoardBuddy_Backend` reservation core logic end to end while pr
 
 ## Constraints
 
-- Do not couple reservation waitlist to party waitlist.
+- Do not couple reservation waitlist to event waitlist.
 - Do not weaken concurrency guarantees.
 - Do not rely on manually staggered opening times as correctness.
 - Keep changes scoped to reservation/account/crew boundaries unless shared infrastructure is clearly needed.
