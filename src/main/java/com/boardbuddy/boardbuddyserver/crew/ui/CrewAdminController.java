@@ -54,6 +54,16 @@ public class CrewAdminController {
                 .body(ApiResponse.success(201, "Crew created", CrewResponse.from(crew)));
     }
 
+    @PostMapping("/schools")
+    public ResponseEntity<ApiResponse<SchoolResponse>> createSchool(
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody CreateSchoolRequest request
+    ) {
+        School school = crewAdminService.createSchool(accountId, new CrewAdminService.CreateSchoolCommand(request.name()));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.success(201, "School created", SchoolResponse.from(school)));
+    }
+
     public record CreateCrewRequest(
             @NotBlank @Size(max = 50) String name,
             Long schoolId,
@@ -74,6 +84,8 @@ public class CrewAdminController {
             );
         }
     }
+
+    public record CreateSchoolRequest(@NotBlank @Size(max = 100) String name) { }
 
     public record AdminCrewDataResponse(List<CrewResponse> crews, List<SchoolResponse> schools) { }
 

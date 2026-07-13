@@ -27,6 +27,7 @@ public class CrewAdminService {
     private final AccountRepository accountRepository;
     private final SchoolRepository schoolRepository;
     private final CoreCrewRepository crewRepository;
+    private final SchoolManagementDeveloperAccess schoolManagementDeveloperAccess;
 
     @Transactional(readOnly = true)
     public AdminCrewData getAdminData(Long accountId) {
@@ -80,6 +81,20 @@ public class CrewAdminService {
                 .build());
     }
 
+    @Transactional
+    public School createSchool(Long accountId, CreateSchoolCommand command) {
+        if (!schoolManagementDeveloperAccess.isDeveloper(accountId)) {
+            throw new ForbiddenException("Developer account access is required to manage schools");
+        }
+
+        String name = command.name().trim();
+        if (schoolRepository.existsByNameIgnoreCase(name)) {
+            throw new IllegalStateException("A school with this name already exists");
+        }
+
+        return schoolRepository.save(School.builder().name(name).build());
+    }
+
     private Account requirePlatformAdmin(Long accountId) {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
@@ -107,4 +122,6 @@ public class CrewAdminService {
             Integer reservationOpenOffsetDays,
             String profileImageUrl
     ) { }
+
+    public record CreateSchoolCommand(String name) { }
 }

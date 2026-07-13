@@ -31,6 +31,7 @@ class CrewAdminServiceTest {
     @Mock AccountRepository accountRepository;
     @Mock SchoolRepository schoolRepository;
     @Mock CoreCrewRepository crewRepository;
+    @Mock SchoolManagementDeveloperAccess schoolManagementDeveloperAccess;
     @InjectMocks CrewAdminService service;
 
     @Test
@@ -91,6 +92,39 @@ class CrewAdminServiceTest {
         assertThat(crew.getAffiliatedSchool()).isNull();
         assertThat(crew.isKusbfAssociated()).isFalse();
         verify(schoolRepository, never()).findById(org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
+    void platformAdminCanCreateSchool() {
+        when(schoolManagementDeveloperAccess.isDeveloper(1L)).thenReturn(true);
+        when(schoolRepository.existsByNameIgnoreCase("New University")).thenReturn(false);
+        when(schoolRepository.save(org.mockito.ArgumentMatchers.any(School.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        School school = service.createSchool(1L, new CrewAdminService.CreateSchoolCommand("  New University  "));
+
+        assertThat(school.getName()).isEqualTo("New University");
+    }
+
+    @Test
+    void duplicateSchoolNameIsRejected() {
+        when(schoolManagementDeveloperAccess.isDeveloper(1L)).thenReturn(true);
+        when(schoolRepository.existsByNameIgnoreCase("New University")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.createSchool(1L, new CrewAdminService.CreateSchoolCommand("New University")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already exists");
+        verify(schoolRepository, never()).save(org.mockito.ArgumentMatchers.any(School.class));
+    }
+
+    @Test
+    void platformAdminWhoIsNotDeveloperCannotCreateSchool() {
+        when(schoolManagementDeveloperAccess.isDeveloper(1L)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.createSchool(1L, new CrewAdminService.CreateSchoolCommand("New University")))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("Developer account");
+        verify(schoolRepository, never()).existsByNameIgnoreCase(org.mockito.ArgumentMatchers.anyString());
     }
 
     private CrewAdminService.CreateCrewCommand command(String name, Long schoolId, String pin) {

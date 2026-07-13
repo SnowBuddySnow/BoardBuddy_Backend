@@ -21,6 +21,9 @@ spring:
     database-platform: org.hibernate.dialect.MySQLDialect
 
 boardbuddy:
+  school-management:
+    # Required to enable school creation in production. Do not use a general admin account here.
+    developer-account-ids: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:}
   auth:
     phone-verification:
       # Never allow the development bypass under the production profile.
