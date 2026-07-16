@@ -26,10 +26,7 @@ import java.time.LocalDateTime;
 @Entity
 @Table(
         name = "attendance_records",
-        uniqueConstraints = @UniqueConstraint(
-                name = "uq_attendance_event_account",
-                columnNames = {"event_id", "account_id"}
-        )
+        uniqueConstraints = @UniqueConstraint(name = "uq_attendance_participant", columnNames = "event_participant_id")
 )
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -42,12 +39,8 @@ public class AttendanceRecord {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "event_id", nullable = false)
-    private Event event;
-
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "account_id", nullable = false)
-    private Account account;
+    @JoinColumn(name = "event_participant_id", nullable = false)
+    private EventParticipant participant;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)

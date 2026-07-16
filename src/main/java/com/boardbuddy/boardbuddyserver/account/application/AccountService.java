@@ -78,7 +78,6 @@ public class AccountService {
                 .school(school)
                 .studentNumber(normalizeOptional(command.studentNumber()))
                 .gender(command.gender())
-                .phoneNumber(normalizedPhone)
                 .build();
 
         AccountProfile savedProfile = accountProfileRepository.save(profile);

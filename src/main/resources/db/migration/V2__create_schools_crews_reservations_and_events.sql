@@ -10,7 +10,6 @@ CREATE TABLE `schools` (
 CREATE TABLE `crews` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `university_name` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'Deprecated legacy crew school string; use affiliated_school_id',
   `affiliated_school_id` bigint DEFAULT NULL,
   `is_kusbf_associated` tinyint(1) NOT NULL DEFAULT '1',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -35,6 +34,16 @@ CREATE TABLE `crews` (
   CONSTRAINT `chk_crews_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'INACTIVE',_utf8mb4'ARCHIVED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE notification_crew_targets (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    notification_id BIGINT NOT NULL,
+    crew_id BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_notification_crew_target (notification_id, crew_id),
+    CONSTRAINT fk_notification_crew_target_message FOREIGN KEY (notification_id) REFERENCES notification_messages (id) ON DELETE CASCADE,
+    CONSTRAINT fk_notification_crew_target_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `account_profiles` (
   `account_id` bigint NOT NULL,
   `display_name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -42,7 +51,6 @@ CREATE TABLE `account_profiles` (
   `school_id` bigint DEFAULT NULL,
   `student_number` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `gender` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `phone_number` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`account_id`),
@@ -50,7 +58,7 @@ CREATE TABLE `account_profiles` (
   KEY `idx_account_profiles_school_id` (`school_id`),
   CONSTRAINT `fk_account_profiles_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_account_profiles_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`),
-  CONSTRAINT `chk_account_profiles_gender` CHECK (((`gender` is null) or (`gender` in (_utf8mb4'MALE',_utf8mb4'FEMALE'))))
+  CONSTRAINT `chk_account_profiles_gender` CHECK (`gender` in (_utf8mb4'MAL\u0045',_utf8mb4'FEMALE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `guests` (
@@ -209,55 +217,19 @@ CREATE TABLE events (
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE event_groups (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    event_id BIGINT NOT NULL,
-    group_number INT NOT NULL,
-    capacity INT NOT NULL,
-    status VARCHAR(20) NOT NULL,
-    version BIGINT NOT NULL DEFAULT 0,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (id),
-    CONSTRAINT fk_event_groups_event FOREIGN KEY (event_id) REFERENCES events (id),
-    CONSTRAINT uq_event_groups_event_number UNIQUE (event_id, group_number),
-    CONSTRAINT chk_event_groups_capacity CHECK (capacity > 0),
-    CONSTRAINT chk_event_groups_status CHECK (status IN ('OPEN', 'FULL', 'CLOSED', 'CANCELED'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 CREATE TABLE `reservation_days` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `crew_id` bigint NOT NULL,
   `reservation_date` date NOT NULL,
-  `capacity_limited` tinyint(1) NOT NULL,
-  `capacity` int NOT NULL,
   `version` bigint NOT NULL DEFAULT '0',
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_reservation_days_crew_date` (`crew_id`,`reservation_date`),
   KEY `idx_reservation_days_date` (`reservation_date`),
-  CONSTRAINT `fk_reservation_days_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),
-  CONSTRAINT `chk_reservation_days_capacity` CHECK ((`capacity` > 0))
+  CONSTRAINT `fk_reservation_days_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE attendance_records (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    event_id BIGINT NOT NULL,
-    account_id BIGINT NOT NULL,
-    status VARCHAR(30) NOT NULL,
-    marked_at DATETIME(6) NULL,
-    marked_by_account_id BIGINT NULL,
-    note VARCHAR(500) NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (id),
-    CONSTRAINT fk_attendance_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
-    CONSTRAINT fk_attendance_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE,
-    CONSTRAINT fk_attendance_marker FOREIGN KEY (marked_by_account_id) REFERENCES accounts (id),
-    CONSTRAINT uq_attendance_event_account UNIQUE (event_id, account_id),
-    CONSTRAINT chk_attendance_status CHECK (status IN ('EXPECTED', 'ATTENDED', 'NO_SHOW', 'EXCUSED', 'CANCELED_IN_TIME', 'CANCELED_LATE'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE event_allowed_crews (
     id BIGINT NOT NULL AUTO_INCREMENT,
@@ -299,6 +271,22 @@ CREATE TABLE event_participants (
     CONSTRAINT fk_pp_user FOREIGN KEY (user_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT chk_event_participants_payment_status CHECK (payment_status IS NULL OR payment_status IN ('UNPAID', 'PAID')),
     CONSTRAINT uq_pp_event_user UNIQUE (event_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE attendance_records (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_participant_id BIGINT NOT NULL,
+    status VARCHAR(30) NOT NULL,
+    marked_at DATETIME(6) NULL,
+    marked_by_account_id BIGINT NULL,
+    note VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT fk_attendance_participant FOREIGN KEY (event_participant_id) REFERENCES event_participants (id) ON DELETE CASCADE,
+    CONSTRAINT fk_attendance_marker FOREIGN KEY (marked_by_account_id) REFERENCES accounts (id),
+    CONSTRAINT uq_attendance_participant UNIQUE (event_participant_id),
+    CONSTRAINT chk_attendance_status CHECK (status IN ('EXPECTED', 'ATTENDED', 'NO_SHOW', 'EXCUSED', 'CANCELED_IN_TIME', 'CANCELED_LATE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE manager_action_logs (
@@ -405,23 +393,29 @@ CREATE TABLE strikes (
     CONSTRAINT chk_strikes_severity CHECK (severity > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE event_members (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    event_id BIGINT NOT NULL,
-    event_group_id BIGINT NOT NULL,
-    account_id BIGINT NOT NULL,
-    school_id BIGINT NOT NULL,
-    status VARCHAR(20) NOT NULL,
-    joined_at DATETIME(6) NOT NULL,
-    left_at DATETIME(6) NULL,
-    active_key TINYINT GENERATED ALWAYS AS (CASE WHEN status = 'JOINED' THEN 1 ELSE NULL END) STORED,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (id),
-    CONSTRAINT fk_event_members_event FOREIGN KEY (event_id) REFERENCES events (id),
-    CONSTRAINT fk_event_members_group FOREIGN KEY (event_group_id) REFERENCES event_groups (id),
-    CONSTRAINT fk_event_members_account FOREIGN KEY (account_id) REFERENCES accounts (id),
-    CONSTRAINT fk_event_members_school FOREIGN KEY (school_id) REFERENCES schools (id),
-    CONSTRAINT uq_event_members_active_event_account UNIQUE (event_id, account_id, active_key),
-    CONSTRAINT chk_event_members_status CHECK (status IN ('JOINED', 'LEFT', 'REMOVED'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE VIEW crew_overview_view AS
+SELECT c.id AS crew_id, c.name AS crew_name, s.id AS school_id, s.name AS school_name,
+       c.status, c.daily_capacity, c.capacity_limited, c.reservation_period_limit_days,
+       c.reservation_open_day, c.reservation_open_time, c.reservation_open_offset_days
+FROM crews c
+LEFT JOIN schools s ON s.id = c.affiliated_school_id;
+
+CREATE VIEW reservation_day_capacity_view AS
+SELECT d.id AS reservation_day_id, d.crew_id, d.reservation_date,
+       c.capacity_limited, c.daily_capacity AS capacity,
+       d.created_at, d.updated_at
+FROM reservation_days d
+JOIN crews c ON c.id = d.crew_id;
+
+CREATE VIEW account_contact_view AS
+SELECT p.account_id, p.display_name, p.email AS contact_email,
+       v.normalized_phone_number AS verified_phone_number,
+       p.school_id, p.student_number, p.gender
+FROM account_profiles p
+LEFT JOIN verified_phone_identities v ON v.account_id = p.account_id;
+
+CREATE VIEW attendance_overview_view AS
+SELECT a.id AS attendance_id, p.event_id, p.user_id AS account_id,
+       a.status, a.marked_at, a.marked_by_account_id, a.note
+FROM attendance_records a
+JOIN event_participants p ON p.id = a.event_participant_id;

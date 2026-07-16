@@ -209,8 +209,6 @@ public class ReservationBookingService {
                 .orElseGet(() -> reservationDayRepository.saveAndFlush(ReservationDay.builder()
                         .crew(crew)
                         .reservationDate(reservationDate)
-                        .capacityLimited(crew.getCapacityLimited())
-                        .capacity(crew.getDailyCapacity())
                         .build()));
     }
 

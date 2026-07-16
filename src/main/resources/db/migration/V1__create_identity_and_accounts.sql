@@ -59,8 +59,6 @@ CREATE TABLE phone_verification_challenges (
 CREATE TABLE notification_messages (
     id BIGINT NOT NULL AUTO_INCREMENT,
     type VARCHAR(60) NOT NULL,
-    audience_type VARCHAR(20) NOT NULL,
-    audience_id BIGINT NULL,
     sender_type VARCHAR(20) NOT NULL,
     sender_account_id BIGINT NULL,
     title VARCHAR(120) NOT NULL,
@@ -71,12 +69,21 @@ CREATE TABLE notification_messages (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     CONSTRAINT fk_notification_sender FOREIGN KEY (sender_account_id) REFERENCES accounts (id),
-    CONSTRAINT chk_notification_audience CHECK (audience_type IN ('GLOBAL', 'CREW', 'ACCOUNT')),
-    CONSTRAINT chk_notification_sender CHECK (sender_type IN ('DEVELOPER', 'SYSTEM', 'MANAGER')),
-    CONSTRAINT chk_notification_audience_id CHECK (
-        (audience_type = 'GLOBAL' AND audience_id IS NULL)
-        OR (audience_type <> 'GLOBAL' AND audience_id IS NOT NULL)
-    )
+    CONSTRAINT chk_notification_sender CHECK (sender_type IN ('DEVELOPER', 'SYSTEM', 'MANAGER'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE notification_global_targets (
+    notification_id BIGINT NOT NULL,
+    PRIMARY KEY (notification_id),
+    CONSTRAINT fk_notification_global_target_message FOREIGN KEY (notification_id) REFERENCES notification_messages (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE notification_account_targets (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    notification_id BIGINT NOT NULL,
+    account_id BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_notification_account_target (notification_id, account_id),
+    CONSTRAINT fk_notification_account_target_message FOREIGN KEY (notification_id) REFERENCES notification_messages (id) ON DELETE CASCADE,
+    CONSTRAINT fk_notification_account_target_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE notification_message_channels (
     notification_id BIGINT NOT NULL,
@@ -140,5 +147,5 @@ CREATE TABLE notification_deliveries (
     CONSTRAINT chk_notification_delivery_status CHECK (status IN ('PENDING', 'SENT', 'DELIVERED', 'FAILED', 'SKIPPED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE INDEX idx_notifications_feed ON notification_messages (published_at DESC, id DESC);
-CREATE INDEX idx_notifications_audience ON notification_messages (audience_type, audience_id, published_at DESC);
+CREATE INDEX idx_notification_account_targets_account ON notification_account_targets (account_id, notification_id);
 CREATE INDEX idx_notification_deliveries_pending ON notification_deliveries (status, created_at);

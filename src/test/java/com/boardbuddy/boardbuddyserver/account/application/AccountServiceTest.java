@@ -236,7 +236,6 @@ class AccountServiceTest {
                     )
             );
 
-            assertThat(profile.getPhoneNumber()).isEqualTo("+821044445555");
             assertThat(verifiedPhoneIdentityRepository.findByAccountId(account.getId())).isEmpty();
         } finally {
             authProperties.getPhoneVerification().setRequired(true);

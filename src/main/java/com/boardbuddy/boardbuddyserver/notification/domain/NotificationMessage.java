@@ -17,8 +17,6 @@ import java.util.Set;
 public class NotificationMessage {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false, length = 60) private String type;
-    @Enumerated(EnumType.STRING) @Column(name = "audience_type", nullable = false, length = 20) private NotificationAudienceType audienceType;
-    @Column(name = "audience_id") private Long audienceId;
     @Enumerated(EnumType.STRING) @Column(name = "sender_type", nullable = false, length = 20) private NotificationSenderType senderType;
     @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "sender_account_id") private Account senderAccount;
     @Column(nullable = false, length = 120) private String title;

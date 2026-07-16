@@ -8,14 +8,14 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface NotificationMessageRepository extends JpaRepository<NotificationMessage, Long> {
-    @Query("""
-        select distinct n from NotificationMessage n
-        where n.publishedAt <= :now and (n.expiresAt is null or n.expiresAt > :now)
-          and (n.audienceType = com.boardbuddy.boardbuddyserver.notification.domain.NotificationAudienceType.GLOBAL
-            or (n.audienceType = com.boardbuddy.boardbuddyserver.notification.domain.NotificationAudienceType.ACCOUNT and n.audienceId = :accountId)
-            or (n.audienceType = com.boardbuddy.boardbuddyserver.notification.domain.NotificationAudienceType.CREW and n.audienceId in :crewIds))
-        order by n.publishedAt desc, n.id desc
-        """)
+    @Query(value = """
+        select distinct n.* from notification_messages n
+        where n.published_at <= :now and (n.expires_at is null or n.expires_at > :now)
+          and (exists (select 1 from notification_global_targets g where g.notification_id = n.id)
+            or exists (select 1 from notification_account_targets a where a.notification_id = n.id and a.account_id = :accountId)
+            or exists (select 1 from notification_crew_targets c where c.notification_id = n.id and c.crew_id in :crewIds))
+        order by n.published_at desc, n.id desc
+        """, nativeQuery = true)
     List<NotificationMessage> findVisible(@Param("accountId") Long accountId, @Param("crewIds") List<Long> crewIds,
                                           @Param("now") LocalDateTime now, Pageable pageable);
 }

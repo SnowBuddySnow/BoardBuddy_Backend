@@ -300,8 +300,6 @@ class ReservationBookingServiceTest {
         reservationDayRepository.saveAndFlush(ReservationDay.builder()
                 .crew(crew)
                 .reservationDate(reservationDate)
-                .capacityLimited(true)
-                .capacity(capacity)
                 .build());
 
         List<Account> accounts = new ArrayList<>();

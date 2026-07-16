@@ -55,12 +55,6 @@ public class ReservationDay {
     @Column(name = "reservation_date", nullable = false)
     private LocalDate reservationDate;
 
-    @Column(name = "capacity_limited", nullable = false)
-    private Boolean capacityLimited;
-
-    @Column(nullable = false)
-    private Integer capacity;
-
     @OneToMany(mappedBy = "reservationDay", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<ReservationBooking> bookings = new ArrayList<>();
@@ -174,7 +168,7 @@ public class ReservationDay {
     }
 
     private boolean hasConfirmableCapacity() {
-        return !this.capacityLimited || confirmedCount() < this.capacity;
+        return !this.crew.getCapacityLimited() || confirmedCount() < this.crew.getDailyCapacity();
     }
 
     private int nextWaitlistPosition() {

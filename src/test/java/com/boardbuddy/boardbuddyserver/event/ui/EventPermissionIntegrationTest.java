@@ -164,7 +164,6 @@ class EventPermissionIntegrationTest {
                     .account(account)
                     .displayName("Member " + value)
                     .gender(ProfileGender.FEMALE)
-                    .phoneNumber("+8210" + value)
                     .school(schoolRepository.getReferenceById(school.getId()))
                     .studentNumber("ST-" + value)
                     .build());
@@ -734,7 +733,6 @@ class EventPermissionIntegrationTest {
                     .account(account)
                     .displayName("KUSBF User " + nextValue())
                     .gender(ProfileGender.FEMALE)
-                    .phoneNumber("+8210" + nextValue())
                     .school(school)
                     .studentNumber("K" + nextValue())
                     .build());

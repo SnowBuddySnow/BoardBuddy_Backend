@@ -62,9 +62,6 @@ public class AccountProfile {
     @Column(nullable = false, length = 10)
     private ProfileGender gender;
 
-    @Column(name = "phone_number", nullable = false, length = 20)
-    private String phoneNumber;
-
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
