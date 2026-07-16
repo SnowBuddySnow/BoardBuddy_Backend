@@ -314,7 +314,7 @@ class EventPermissionIntegrationTest {
                 "joinPolicy", "INSTANT"
         ));
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}", event.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}", event.getId())
                         .header("Authorization", bearer(crewAdmin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
@@ -342,7 +342,7 @@ class EventPermissionIntegrationTest {
                 "organizerGroupId", group.getId()
         ));
 
-        String response = mockMvc.perform(post("/api/dashboard/parties")
+        String response = mockMvc.perform(post("/api/dashboard/events")
                         .header("Authorization", bearer(editor))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createPayload))
@@ -364,7 +364,7 @@ class EventPermissionIntegrationTest {
                 "joinPolicy", "INSTANT"
         ));
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}", eventId)
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}", eventId)
                         .header("Authorization", bearer(editor))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload))
@@ -394,12 +394,12 @@ class EventPermissionIntegrationTest {
         allowCrewForEvent(eventLimitedToA, crewA);
 
         // Member attempts to view B-limited event -> Should return 404 (visibility safe response)
-        mockMvc.perform(get("/api/parties/{eventId}", eventLimitedToB.getId())
+        mockMvc.perform(get("/api/events/{eventId}", eventLimitedToB.getId())
                         .header("Authorization", bearer(member)))
                 .andExpect(status().isNotFound());
 
         // Member attempts to view A-limited event -> Should succeed
-        mockMvc.perform(get("/api/parties/{eventId}", eventLimitedToA.getId())
+        mockMvc.perform(get("/api/events/{eventId}", eventLimitedToA.getId())
                         .header("Authorization", bearer(member)))
                 .andExpect(status().isOk());
     }
@@ -416,7 +416,7 @@ class EventPermissionIntegrationTest {
         Account creator = saveAccount();
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN);
 
-        mockMvc.perform(get("/api/parties/{eventId}", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}", event.getId())
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.title").value(event.getTitle()));
@@ -434,7 +434,7 @@ class EventPermissionIntegrationTest {
         Account creator = saveAccount();
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.CLOSED);
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Closed event cannot be joined"));
@@ -452,7 +452,7 @@ class EventPermissionIntegrationTest {
         Account creator = saveAccount();
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.APPROVAL_REQUIRED, EventStatus.OPEN);
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING"));
@@ -472,17 +472,17 @@ class EventPermissionIntegrationTest {
                 saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN, false, 1
         );
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(firstMember)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("JOINED"));
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(secondMember)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Crew member limit exceeded"));
 
-        mockMvc.perform(get("/api/parties/{eventId}", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}", event.getId())
                         .header("Authorization", bearer(secondMember)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.crewMemberLimit").value(1));
@@ -506,20 +506,20 @@ class EventPermissionIntegrationTest {
         );
 
         for (Account member : List.of(firstMember, secondMember)) {
-            mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+            mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                             .header("Authorization", bearer(member)))
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.status").value("PENDING"));
         }
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/participants/{userId}", event.getId(), firstMember.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/participants/{userId}", event.getId(), firstMember.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("status", "JOINED"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("JOINED"));
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/participants/{userId}", event.getId(), secondMember.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/participants/{userId}", event.getId(), secondMember.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("status", "JOINED"))))
@@ -540,11 +540,11 @@ class EventPermissionIntegrationTest {
                 saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN, false
         );
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(member)))
                 .andExpect(status().isCreated());
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/participants/{userId}/management", event.getId(), member.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/participants/{userId}/management", event.getId(), member.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -555,7 +555,7 @@ class EventPermissionIntegrationTest {
                 .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
                 .andExpect(jsonPath("$.data.managerMemo").value("입금자명 확인 완료"));
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/participants/{userId}/management", event.getId(), member.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/participants/{userId}/management", event.getId(), member.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"paymentStatus\":null,\"managerMemo\":null}"))
@@ -579,7 +579,7 @@ class EventPermissionIntegrationTest {
                 saveAccount(), group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN, false
         );
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -592,50 +592,50 @@ class EventPermissionIntegrationTest {
                 .andExpect(jsonPath("$.data.chatPasscode").value("2468"))
                 .andExpect(jsonPath("$.data.chatInstructions").value("닉네임을 이름으로 설정해 주세요."));
 
-        mockMvc.perform(get("/api/parties/{eventId}", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}", event.getId())
                         .header("Authorization", bearer(outsider)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.chatUrl").doesNotExist())
                 .andExpect(jsonPath("$.data.chatPasscode").doesNotExist())
                 .andExpect(jsonPath("$.data.chatInstructions").doesNotExist());
 
-        mockMvc.perform(get("/api/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(outsider)))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(outsider))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"chatUrl\":\"https://example.com/unauthorized\"}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(joinedMember)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("JOINED"));
 
-        mockMvc.perform(get("/api/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(joinedMember)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.chatUrl").value("https://open.kakao.com/o/example"))
                 .andExpect(jsonPath("$.data.chatPasscode").value("2468"));
 
-        mockMvc.perform(post("/api/parties/{eventId}/cancel", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/cancel", event.getId())
                         .header("Authorization", bearer(joinedMember)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(get("/api/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(joinedMember)))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"chatUrl\":\"http://insecure.example.com\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Chat URL must be a valid HTTPS URL"));
 
-        mockMvc.perform(patch("/api/dashboard/parties/{eventId}/chat-access", event.getId())
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}/chat-access", event.getId())
                         .header("Authorization", bearer(manager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"chatUrl\":\"\",\"chatPasscode\":\"ignored\"}"))
@@ -699,7 +699,7 @@ class EventPermissionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(2));
 
-        String eventResponse = mockMvc.perform(post("/api/dashboard/parties")
+        String eventResponse = mockMvc.perform(post("/api/dashboard/events")
                         .header("Authorization", bearer(invitedManager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -748,12 +748,12 @@ class EventPermissionIntegrationTest {
         Account creator = saveAccount();
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN, true);
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(generalUser)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("KUSBF event requires a KUSBF account with an active KUSBF crew"));
 
-        mockMvc.perform(post("/api/parties/{eventId}/join", event.getId())
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
                         .header("Authorization", bearer(kusbfUser)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("JOINED"));
@@ -769,13 +769,13 @@ class EventPermissionIntegrationTest {
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN);
 
         // Creator attempts to delete event
-        mockMvc.perform(delete("/api/dashboard/parties/{eventId}", event.getId())
+        mockMvc.perform(delete("/api/dashboard/events/{eventId}", event.getId())
                         .header("Authorization", bearer(creator)))
                 .andExpect(status().isForbidden());
 
         // Platform admin (who is not in the group either) can edit/delete
         Account admin = savePlatformAdmin();
-        mockMvc.perform(delete("/api/dashboard/parties/{eventId}", event.getId())
+        mockMvc.perform(delete("/api/dashboard/events/{eventId}", event.getId())
                         .header("Authorization", bearer(admin)))
                 .andExpect(status().isOk());
     }
