@@ -115,6 +115,9 @@ public class EventService {
         if (event.getStatus() != EventStatus.OPEN) {
             return false;
         }
+        if (isBeforeApplicationStart(event)) {
+            return false;
+        }
         if (!meetsEventUserTypeRequirements(user, event)) {
             return false;
         }
@@ -182,6 +185,10 @@ public class EventService {
 
         if (event.getStatus() != EventStatus.OPEN) {
             throw new IllegalStateException("Closed event cannot be joined");
+        }
+
+        if (isBeforeApplicationStart(event)) {
+            throw new IllegalStateException("Event applications have not opened yet");
         }
 
         long joinedCount = participantRepository.countByEventIdAndStatus(event.getId(), ParticipantStatus.JOINED);
@@ -292,6 +299,7 @@ public class EventService {
                 .description(command.description())
                 .activityType(command.activityType())
                 .planningMode(normalizePlanningMode(command.planningMode()))
+                .applicationStartsAt(validateApplicationStartsAt(command.applicationStartsAt(), command.startsAt()))
                 .startsAt(command.startsAt())
                 .endsAt(command.endsAt())
                 .locationName(command.locationName())
@@ -373,6 +381,7 @@ public class EventService {
                 command.description(),
                 command.activityType(),
                 command.planningMode() == null ? event.getPlanningMode() : command.planningMode(),
+                validateApplicationStartsAt(command.applicationStartsAt(), command.startsAt()),
                 command.startsAt(),
                 command.endsAt(),
                 command.locationName(),
@@ -558,6 +567,18 @@ public class EventService {
         return planningMode == null ? EventPlanningMode.MANAGER_PLANNED : planningMode;
     }
 
+    private boolean isBeforeApplicationStart(Event event) {
+        return event.getApplicationStartsAt() != null
+                && LocalDateTime.now().isBefore(event.getApplicationStartsAt());
+    }
+
+    private LocalDateTime validateApplicationStartsAt(LocalDateTime applicationStartsAt, LocalDateTime startsAt) {
+        if (applicationStartsAt != null && !applicationStartsAt.isBefore(startsAt)) {
+            throw new IllegalArgumentException("Application start time must be before event start time");
+        }
+        return applicationStartsAt;
+    }
+
     private String normalizeOptionalText(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -620,6 +641,7 @@ public class EventService {
             String description,
             String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             String locationName,
@@ -637,6 +659,7 @@ public class EventService {
             String description,
             String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             String locationName,

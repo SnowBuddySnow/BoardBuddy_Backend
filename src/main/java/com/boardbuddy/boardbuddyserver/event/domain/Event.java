@@ -49,6 +49,9 @@ public class Event {
     @Builder.Default
     private EventPlanningMode planningMode = EventPlanningMode.MANAGER_PLANNED;
 
+    @Column(name = "application_starts_at")
+    private LocalDateTime applicationStartsAt;
+
     @Column(name = "starts_at", nullable = false)
     private LocalDateTime startsAt;
 
@@ -118,6 +121,7 @@ public class Event {
             String description,
             String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             String locationName,
@@ -133,6 +137,7 @@ public class Event {
         this.description = description;
         this.activityType = activityType;
         this.planningMode = planningMode;
+        this.applicationStartsAt = applicationStartsAt;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
         this.locationName = locationName;

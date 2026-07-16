@@ -257,8 +257,22 @@ class EventPermissionIntegrationTest {
             boolean kusbfAssociated,
             Integer crewMemberLimit
     ) {
+        return saveEvent(creator, group, visibility, joinPolicy, status, kusbfAssociated, crewMemberLimit, null);
+    }
+
+    private Event saveEvent(
+            Account creator,
+            EventOrganizerGroup group,
+            VisibilityType visibility,
+            JoinPolicy joinPolicy,
+            EventStatus status,
+            boolean kusbfAssociated,
+            Integer crewMemberLimit,
+            LocalDateTime applicationStartsAt
+    ) {
         return transactionTemplate.execute(txStatus -> eventRepository.saveAndFlush(Event.builder()
                 .title("Event " + nextValue())
+                .applicationStartsAt(applicationStartsAt)
                 .startsAt(LocalDateTime.now().plusDays(1))
                 .capacity(10)
                 .crewMemberLimit(crewMemberLimit)
@@ -332,8 +346,10 @@ class EventPermissionIntegrationTest {
         addGroupMembership(group, editor, EventOrganizerGroupRole.EVENT_GROUP_MANAGER);
 
         // 2a. Create event
+        LocalDateTime applicationStartsAt = LocalDateTime.now().plusHours(1).withNano(0);
         String createPayload = objectMapper.writeValueAsString(Map.of(
                 "title", "Editor Event",
+                "applicationStartsAt", applicationStartsAt.toString(),
                 "startsAt", LocalDateTime.now().plusDays(1).withNano(0).toString(),
                 "capacity", 15,
                 "visibilityType", "PUBLIC",
@@ -348,6 +364,7 @@ class EventPermissionIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.title").value("Editor Event"))
                 .andExpect(jsonPath("$.data.planningMode").value("MANAGER_PLANNED"))
+                .andExpect(jsonPath("$.data.applicationStartsAt").value(applicationStartsAt.toString()))
                 .andExpect(jsonPath("$.data.status").value("DRAFT"))
                 .andReturn().getResponse().getContentAsString();
 
@@ -437,6 +454,29 @@ class EventPermissionIntegrationTest {
                         .header("Authorization", bearer(user)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Closed event cannot be joined"));
+    }
+
+    @Test
+    void eventCannotBeJoinedBeforeApplicationStartTime() throws Exception {
+        School school = saveSchool();
+        Account user = saveProfiledAccount(school);
+
+        EventOrganizerGroup group = saveOrganizerGroup();
+        Event event = saveEvent(
+                saveAccount(),
+                group,
+                VisibilityType.PUBLIC,
+                JoinPolicy.INSTANT,
+                EventStatus.OPEN,
+                false,
+                null,
+                LocalDateTime.now().plusHours(1)
+        );
+
+        mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
+                        .header("Authorization", bearer(user)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Event applications have not opened yet"));
     }
 
     /**

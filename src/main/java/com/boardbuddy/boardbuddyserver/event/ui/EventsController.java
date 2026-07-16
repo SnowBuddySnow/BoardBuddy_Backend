@@ -225,6 +225,7 @@ public class EventsController {
             String description,
             @Size(max = 50) String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             @NotNull LocalDateTime startsAt,
             LocalDateTime endsAt,
             @Size(max = 200) String locationName,
@@ -238,7 +239,7 @@ public class EventsController {
     ) {
         public EventService.CreateEventCommand toCommand() {
             return new EventService.CreateEventCommand(
-                    title, description, activityType, planningMode, startsAt, endsAt,
+                    title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                     locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
                     organizerGroupId
             );
@@ -250,6 +251,7 @@ public class EventsController {
             String description,
             @Size(max = 50) String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             @NotNull LocalDateTime startsAt,
             LocalDateTime endsAt,
             @Size(max = 200) String locationName,
@@ -264,7 +266,7 @@ public class EventsController {
     ) {
         public EventService.UpdateEventCommand toCommand() {
             return new EventService.UpdateEventCommand(
-                    title, description, activityType, planningMode, startsAt, endsAt,
+                    title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                     locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
                     organizerGroupId, status
             );
@@ -294,6 +296,7 @@ public class EventsController {
             String description,
             String activityType,
             EventPlanningMode planningMode,
+            LocalDateTime applicationStartsAt,
             LocalDateTime startsAt,
             LocalDateTime endsAt,
             String locationName,
@@ -317,6 +320,7 @@ public class EventsController {
                     event.getDescription(),
                     event.getActivityType(),
                     event.getPlanningMode(),
+                    event.getApplicationStartsAt(),
                     event.getStartsAt(),
                     event.getEndsAt(),
                     event.getLocationName(),
