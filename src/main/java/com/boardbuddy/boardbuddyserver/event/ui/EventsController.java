@@ -4,6 +4,11 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.event.application.EventService;
+import com.boardbuddy.boardbuddyserver.event.application.EventConsentService;
+import com.boardbuddy.boardbuddyserver.event.application.EventPaymentService;
+import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
+import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsent;
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy;
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus;
 import com.boardbuddy.boardbuddyserver.event.domain.EventPlanningMode;
@@ -16,6 +21,10 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,11 +33,13 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -37,6 +48,8 @@ import java.util.List;
 public class EventsController {
 
     private final EventService eventService;
+    private final EventConsentService eventConsentService;
+    private final EventPaymentService eventPaymentService;
 
     // --- User-facing APIs ---
 
@@ -87,6 +100,49 @@ public class EventsController {
     ) {
         EventParticipant participant = eventService.cancelParticipation(accountId, eventId);
         return ResponseEntity.ok(ApiResponse.success(200, "Participation cancelled successfully", ParticipantResponse.from(participant)));
+    }
+
+    @GetMapping("/api/events/{eventId}/consents")
+    public ResponseEntity<ApiResponse<ParticipantConsentResponse>> getParticipantConsents(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        ParticipantConsentResponse response = ParticipantConsentResponse.from(
+                eventConsentService.getParticipantState(accountId, eventId)
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event consents retrieved successfully", response));
+    }
+
+    @PostMapping("/api/events/{eventId}/consents/responses")
+    public ResponseEntity<ApiResponse<ParticipantConsentResponse>> submitParticipantConsents(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody SubmitConsentResponsesRequest request,
+            HttpServletRequest servletRequest
+    ) {
+        ParticipantConsentResponse response = ParticipantConsentResponse.from(
+                eventConsentService.submitResponses(
+                        accountId,
+                        eventId,
+                        request.responses().stream().map(ConsentResponseRequest::toCommand).toList(),
+                        servletRequest.getRemoteAddr(),
+                        servletRequest.getHeader("User-Agent")
+                )
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event consents submitted successfully", response));
+    }
+
+    @GetMapping("/api/events/{eventId}/payment-info")
+    public ResponseEntity<ApiResponse<PaymentPolicyResponse>> getParticipantPaymentInfo(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        Event event = eventPaymentService.getParticipantPaymentInfo(accountId, eventId);
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event payment information retrieved successfully",
+                PaymentPolicyResponse.from(event)
+        ));
     }
 
     @GetMapping("/api/events/{eventId}/chat-access")
@@ -144,6 +200,61 @@ public class EventsController {
                 eventService.getCurrentUserStatus(event.getId(), accountId)
         );
         return ResponseEntity.ok(ApiResponse.success(200, "Dashboard event retrieved successfully", response));
+    }
+
+    @GetMapping("/api/dashboard/events/{eventId}/consents")
+    public ResponseEntity<ApiResponse<ConsentConfigurationResponse>> getEventConsentConfiguration(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        ConsentConfigurationResponse response = ConsentConfigurationResponse.from(
+                eventConsentService.getConfiguration(accountId, eventId, true)
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event consent configuration retrieved successfully", response));
+    }
+
+    @GetMapping("/api/dashboard/events/{eventId}/payment-policy")
+    public ResponseEntity<ApiResponse<PaymentPolicyResponse>> getEventPaymentPolicy(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        Event event = eventPaymentService.getDashboardPaymentInfo(accountId, eventId);
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event payment policy retrieved successfully",
+                PaymentPolicyResponse.from(event)
+        ));
+    }
+
+    @PutMapping("/api/dashboard/events/{eventId}/payment-policy")
+    public ResponseEntity<ApiResponse<PaymentPolicyResponse>> configureEventPaymentPolicy(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody PaymentPolicyRequest request
+    ) {
+        Event event = eventPaymentService.configure(accountId, eventId, request.toCommand());
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event payment policy configured successfully",
+                PaymentPolicyResponse.from(event)
+        ));
+    }
+
+    @PutMapping("/api/dashboard/events/{eventId}/consents")
+    public ResponseEntity<ApiResponse<ConsentConfigurationResponse>> configureEventConsents(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody ConfigureConsentsRequest request
+    ) {
+        ConsentConfigurationResponse response = ConsentConfigurationResponse.from(
+                eventConsentService.configure(
+                        accountId,
+                        eventId,
+                        request.consentWindowMinutes(),
+                        request.items().stream().map(ConsentItemRequest::toCommand).toList()
+                )
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event consents configured successfully", response));
     }
 
     @PatchMapping("/api/dashboard/events/{eventId}")
@@ -288,6 +399,75 @@ public class EventsController {
             @Size(max = 1000) String chatInstructions
     ) {}
 
+    public record ConfigureConsentsRequest(
+            @Min(1) @Max(1440) Integer consentWindowMinutes,
+            @NotNull @Size(max = 30) List<@Valid ConsentItemRequest> items
+    ) {}
+
+    public record ConsentItemRequest(
+            @NotNull ConsentCategory category,
+            @NotBlank @Size(max = 200) String title,
+            @NotBlank @Size(max = 20000) String content,
+            boolean required,
+            @Min(0) int displayOrder
+    ) {
+        EventConsentService.ConsentItemCommand toCommand() {
+            return new EventConsentService.ConsentItemCommand(
+                    category,
+                    title,
+                    content,
+                    required,
+                    displayOrder
+            );
+        }
+    }
+
+    public record SubmitConsentResponsesRequest(
+            @NotNull @Size(max = 30) List<@Valid ConsentResponseRequest> responses
+    ) {}
+
+    public record PaymentPolicyRequest(
+            boolean paymentRequired,
+            @DecimalMin(value = "0.01") @Digits(integer = 10, fraction = 2) BigDecimal participationFee,
+            @Size(min = 3, max = 3) String paymentCurrency,
+            @Size(max = 100) String bankName,
+            @Size(max = 100) String bankAccountNumber,
+            @Size(max = 100) String bankAccountHolder,
+            LocalDateTime paymentDeadlineAt,
+            @Size(max = 20000) String paymentInstructions,
+            @Size(max = 20000) String refundPolicy
+    ) {
+        EventPaymentService.PaymentPolicyCommand toCommand() {
+            return new EventPaymentService.PaymentPolicyCommand(
+                    paymentRequired,
+                    participationFee,
+                    paymentCurrency,
+                    bankName,
+                    bankAccountNumber,
+                    bankAccountHolder,
+                    paymentDeadlineAt,
+                    paymentInstructions,
+                    refundPolicy
+            );
+        }
+    }
+
+    public record ConsentResponseRequest(
+            @NotNull Long consentItemId,
+            @Min(1) int documentVersion,
+            @NotBlank @Size(min = 64, max = 64) String contentHash,
+            boolean agreed
+    ) {
+        EventConsentService.ConsentResponseCommand toCommand() {
+            return new EventConsentService.ConsentResponseCommand(
+                    consentItemId,
+                    documentVersion,
+                    contentHash,
+                    agreed
+            );
+        }
+    }
+
     // --- Response DTOs ---
 
     public record EventResponse(
@@ -303,6 +483,11 @@ public class EventsController {
             String locationAddress,
             Integer capacity,
             Integer crewMemberLimit,
+            Integer consentWindowMinutes,
+            Boolean paymentRequired,
+            BigDecimal participationFee,
+            String paymentCurrency,
+            LocalDateTime paymentDeadlineAt,
             Boolean kusbfAssociated,
             EventStatus status,
             VisibilityType visibilityType,
@@ -327,6 +512,11 @@ public class EventsController {
                     event.getLocationAddress(),
                     event.getCapacity(),
                     event.getCrewMemberLimit(),
+                    event.getConsentWindowMinutes(),
+                    event.isPaymentRequired(),
+                    event.getParticipationFee(),
+                    event.getPaymentCurrency(),
+                    event.getPaymentDeadlineAt(),
                     event.isKusbfAssociated(),
                     event.getStatus(),
                     event.getVisibilityType(),
@@ -348,7 +538,10 @@ public class EventsController {
             PaymentStatus paymentStatus,
             String managerMemo,
             LocalDateTime joinedAt,
-            LocalDateTime cancelledAt
+            LocalDateTime cancelledAt,
+            LocalDateTime consentDueAt,
+            LocalDateTime consentCompletedAt,
+            String cancellationReason
     ) {
         public static ParticipantResponse from(EventParticipant participant) {
             return new ParticipantResponse(
@@ -359,7 +552,108 @@ public class EventsController {
                     participant.getPaymentStatus(),
                     participant.getManagerMemo(),
                     participant.getJoinedAt(),
-                    participant.getCancelledAt()
+                    participant.getCancelledAt(),
+                    participant.getConsentDueAt(),
+                    participant.getConsentCompletedAt(),
+                    participant.getCancellationReason()
+            );
+        }
+    }
+
+    public record ConsentConfigurationResponse(
+            Integer consentWindowMinutes,
+            List<ConsentItemResponse> items
+    ) {
+        static ConsentConfigurationResponse from(EventConsentService.ConsentConfiguration configuration) {
+            return new ConsentConfigurationResponse(
+                    configuration.consentWindowMinutes(),
+                    configuration.items().stream().map(ConsentItemResponse::from).toList()
+            );
+        }
+    }
+
+    public record ConsentItemResponse(
+            Long id,
+            ConsentCategory category,
+            String title,
+            String content,
+            String contentHash,
+            boolean required,
+            int displayOrder,
+            int documentVersion
+    ) {
+        static ConsentItemResponse from(EventConsentItem item) {
+            return new ConsentItemResponse(
+                    item.getId(),
+                    item.getCategory(),
+                    item.getTitle(),
+                    item.getContent(),
+                    item.getContentHash(),
+                    item.isRequired(),
+                    item.getDisplayOrder(),
+                    item.getDocumentVersion()
+            );
+        }
+    }
+
+    public record ConsentAnswerResponse(
+            Long consentItemId,
+            boolean agreed,
+            int documentVersion,
+            String contentHash,
+            LocalDateTime respondedAt
+    ) {
+        static ConsentAnswerResponse from(EventParticipantConsent response) {
+            return new ConsentAnswerResponse(
+                    response.getConsentItem().getId(),
+                    response.isAgreed(),
+                    response.getDocumentVersion(),
+                    response.getContentHash(),
+                    response.getRespondedAt()
+            );
+        }
+    }
+
+    public record PaymentPolicyResponse(
+            boolean paymentRequired,
+            BigDecimal participationFee,
+            String paymentCurrency,
+            String bankName,
+            String bankAccountNumber,
+            String bankAccountHolder,
+            LocalDateTime paymentDeadlineAt,
+            String paymentInstructions,
+            String refundPolicy
+    ) {
+        static PaymentPolicyResponse from(Event event) {
+            return new PaymentPolicyResponse(
+                    event.isPaymentRequired(),
+                    event.getParticipationFee(),
+                    event.getPaymentCurrency(),
+                    event.getBankName(),
+                    event.getBankAccountNumber(),
+                    event.getBankAccountHolder(),
+                    event.getPaymentDeadlineAt(),
+                    event.getPaymentInstructions(),
+                    event.getRefundPolicy()
+            );
+        }
+    }
+
+    public record ParticipantConsentResponse(
+            ParticipantStatus participantStatus,
+            LocalDateTime consentDueAt,
+            LocalDateTime consentCompletedAt,
+            List<ConsentItemResponse> items,
+            List<ConsentAnswerResponse> responses
+    ) {
+        static ParticipantConsentResponse from(EventConsentService.ParticipantConsentState state) {
+            return new ParticipantConsentResponse(
+                    state.participant().getStatus(),
+                    state.participant().getConsentDueAt(),
+                    state.participant().getConsentCompletedAt(),
+                    state.items().stream().map(ConsentItemResponse::from).toList(),
+                    state.responses().stream().map(ConsentAnswerResponse::from).toList()
             );
         }
     }

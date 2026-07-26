@@ -10,7 +10,6 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -66,11 +65,7 @@ public class CrewAdminController {
 
     public record CreateCrewRequest(
             @NotBlank @Size(max = 50) String name,
-            Long schoolId,
             @NotBlank @Pattern(regexp = "\\d{4}", message = "PIN must contain exactly four digits") String pin,
-            @Min(1) @Max(10000) int dailyCapacity,
-            boolean capacityLimited,
-            @Min(0) @Max(365) int reservationPeriodLimitDays,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             @Min(0) @Max(365) Integer reservationOpenOffsetDays,
@@ -78,7 +73,7 @@ public class CrewAdminController {
     ) {
         CrewAdminService.CreateCrewCommand toCommand() {
             return new CrewAdminService.CreateCrewCommand(
-                    name, schoolId, pin, dailyCapacity, capacityLimited, reservationPeriodLimitDays,
+                    name, pin,
                     reservationOpenDay, reservationOpenTime, reservationOpenOffsetDays,
                     profileImageUrl
             );

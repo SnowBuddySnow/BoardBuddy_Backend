@@ -45,15 +45,10 @@ public class CrewAdminService {
     @Transactional
     public CoreCrew create(Long accountId, CreateCrewCommand command) {
         requirePlatformAdmin(accountId);
-        School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
-                .orElseThrow(() -> new ResourceNotFoundException("School not found"));
 
         String name = command.name().trim();
-        boolean duplicate = school == null
-                ? crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCase(name)
-                : crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, name);
-        if (duplicate) {
-            throw new IllegalStateException("A crew with this name already exists for the selected school");
+        if (crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCase(name)) {
+            throw new IllegalStateException("A crew with this name already exists");
         }
 
         boolean hasOpeningPolicy = command.reservationOpenDay() != null
@@ -68,14 +63,15 @@ public class CrewAdminService {
 
         return crewRepository.save(CoreCrew.builder()
                 .name(name)
-                .affiliatedSchool(school)
-                .status(CrewStatus.ACTIVE)
+                .affiliatedSchool(null)
+                .status(CrewStatus.INACTIVE)
                 .reservationOpenDay(command.reservationOpenDay())
                 .reservationOpenTime(command.reservationOpenTime())
                 .reservationOpenOffsetDays(command.reservationOpenOffsetDays())
-                .dailyCapacity(command.dailyCapacity())
-                .capacityLimited(command.capacityLimited())
-                .reservationPeriodLimitDays(command.reservationPeriodLimitDays())
+                // Season-house policies are configured separately after crew creation.
+                .dailyCapacity(1)
+                .capacityLimited(false)
+                .reservationPeriodLimitDays(0)
                 .crewPinHash(PIN_ENCODER.encode(command.pin()))
                 .profileImageUrl(blankToNull(command.profileImageUrl()))
                 .build());
@@ -112,11 +108,7 @@ public class CrewAdminService {
 
     public record CreateCrewCommand(
             String name,
-            Long schoolId,
             String pin,
-            int dailyCapacity,
-            boolean capacityLimited,
-            int reservationPeriodLimitDays,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             Integer reservationOpenOffsetDays,

@@ -1,0 +1,11 @@
+package com.boardbuddy.boardbuddyserver.event.domain;
+
+public enum ConsentCategory {
+    RISK_ACKNOWLEDGEMENT,
+    PERSONAL_INFORMATION_COLLECTION_USE,
+    PERSONAL_INFORMATION_THIRD_PARTY_PROVISION,
+    SENSITIVE_INFORMATION,
+    MARKETING,
+    PHOTO_VIDEO_USE,
+    OTHER
+}

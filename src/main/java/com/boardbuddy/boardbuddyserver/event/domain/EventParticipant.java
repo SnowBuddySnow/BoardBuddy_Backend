@@ -63,6 +63,19 @@ public class EventParticipant {
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "consent_target_status", length = 20)
+    private ParticipantStatus consentTargetStatus;
+
+    @Column(name = "consent_due_at")
+    private LocalDateTime consentDueAt;
+
+    @Column(name = "consent_completed_at")
+    private LocalDateTime consentCompletedAt;
+
+    @Column(name = "cancellation_reason", length = 50)
+    private String cancellationReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -74,10 +87,50 @@ public class EventParticipant {
     public void cancel() {
         this.status = ParticipantStatus.CANCELLED;
         this.cancelledAt = LocalDateTime.now();
+        this.cancellationReason = "PARTICIPANT_REQUEST";
     }
 
     public void updateManagementDetails(PaymentStatus paymentStatus, String managerMemo) {
         this.paymentStatus = paymentStatus;
         this.managerMemo = managerMemo == null || managerMemo.isBlank() ? null : managerMemo.trim();
+    }
+
+    public void initializePaymentStatus(boolean paymentRequired) {
+        if (paymentRequired && this.paymentStatus == null) {
+            this.paymentStatus = PaymentStatus.UNPAID;
+        }
+        if (!paymentRequired) {
+            this.paymentStatus = null;
+        }
+    }
+
+    public void beginConsent(ParticipantStatus targetStatus, LocalDateTime dueAt) {
+        if (targetStatus != ParticipantStatus.JOINED && targetStatus != ParticipantStatus.PENDING) {
+            throw new IllegalArgumentException("Consent target status must be JOINED or PENDING");
+        }
+        this.status = ParticipantStatus.CONSENT_PENDING;
+        this.consentTargetStatus = targetStatus;
+        this.consentDueAt = dueAt;
+        this.consentCompletedAt = null;
+        this.cancelledAt = null;
+        this.cancellationReason = null;
+    }
+
+    public void completeConsent(LocalDateTime completedAt) {
+        if (status != ParticipantStatus.CONSENT_PENDING || consentTargetStatus == null) {
+            throw new IllegalStateException("Participant is not awaiting consent");
+        }
+        this.status = consentTargetStatus;
+        this.consentCompletedAt = completedAt;
+        this.consentDueAt = null;
+        this.cancelledAt = null;
+        this.cancellationReason = null;
+    }
+
+    public void cancelForConsentDeadline(LocalDateTime cancelledAt) {
+        this.status = ParticipantStatus.CANCELLED;
+        this.cancelledAt = cancelledAt;
+        this.consentDueAt = null;
+        this.cancellationReason = "CONSENT_DEADLINE_EXPIRED";
     }
 }

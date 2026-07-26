@@ -192,6 +192,7 @@ CREATE TABLE events (
     description TEXT NULL,
     activity_type VARCHAR(50) NULL,
     planning_mode VARCHAR(30) NOT NULL DEFAULT 'MANAGER_PLANNED',
+    application_starts_at DATETIME(6) NULL,
     starts_at DATETIME(6) NOT NULL,
     ends_at DATETIME(6) NULL,
     location_name VARCHAR(200) NULL,
@@ -199,6 +200,16 @@ CREATE TABLE events (
     capacity INT NOT NULL,
     is_kusbf_associated TINYINT(1) NOT NULL DEFAULT 1,
     crew_member_limit INT NULL,
+    consent_window_minutes INT NULL,
+    payment_required TINYINT(1) NOT NULL DEFAULT 0,
+    participation_fee DECIMAL(12,2) NULL,
+    payment_currency CHAR(3) NULL,
+    bank_name VARCHAR(100) NULL,
+    bank_account_number VARCHAR(100) NULL,
+    bank_account_holder VARCHAR(100) NULL,
+    payment_deadline_at DATETIME(6) NULL,
+    payment_instructions TEXT NULL,
+    refund_policy TEXT NULL,
     status VARCHAR(20) NOT NULL,
     visibility_type VARCHAR(20) NOT NULL,
     join_policy VARCHAR(20) NOT NULL,
@@ -213,7 +224,24 @@ CREATE TABLE events (
     PRIMARY KEY (id),
     CONSTRAINT fk_pe_organizer_group FOREIGN KEY (organizer_group_id) REFERENCES event_organizer_groups (id) ON DELETE CASCADE,
     CONSTRAINT chk_events_planning_mode CHECK (planning_mode IN ('MANAGER_PLANNED', 'MEMBER_PLANNED')),
+    CONSTRAINT chk_events_application_start CHECK (application_starts_at IS NULL OR application_starts_at < starts_at),
     CONSTRAINT chk_events_crew_member_limit CHECK (crew_member_limit IS NULL OR crew_member_limit > 0),
+    CONSTRAINT chk_events_consent_window CHECK (consent_window_minutes IS NULL OR consent_window_minutes BETWEEN 1 AND 1440),
+    CONSTRAINT chk_events_payment_policy CHECK (
+        (payment_required = 0
+            AND participation_fee IS NULL
+            AND payment_currency IS NULL
+            AND bank_name IS NULL
+            AND bank_account_number IS NULL
+            AND bank_account_holder IS NULL)
+        OR
+        (payment_required = 1
+            AND participation_fee > 0
+            AND payment_currency IS NOT NULL
+            AND bank_name IS NOT NULL
+            AND bank_account_number IS NOT NULL
+            AND bank_account_holder IS NOT NULL)
+    ),
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -255,6 +283,28 @@ CREATE TABLE event_contacts (
     CONSTRAINT chk_event_contacts_type CHECK (type IN ('KAKAO_OPEN_CHAT', 'KAKAO_INVITE_LINK', 'PHONE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE event_consent_items (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    category VARCHAR(60) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    content TEXT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    is_required TINYINT(1) NOT NULL,
+    display_order INT NOT NULL,
+    document_version INT NOT NULL DEFAULT 1,
+    created_by_account_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT fk_event_consent_items_event
+        FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_event_consent_items_creator
+        FOREIGN KEY (created_by_account_id) REFERENCES accounts (id) ON DELETE RESTRICT,
+    CONSTRAINT uq_event_consent_items_order UNIQUE (event_id, display_order),
+    CONSTRAINT chk_event_consent_items_order CHECK (display_order >= 0),
+    CONSTRAINT chk_event_consent_items_version CHECK (document_version > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE event_participants (
     id BIGINT NOT NULL AUTO_INCREMENT,
     event_id BIGINT NOT NULL,
@@ -264,13 +314,41 @@ CREATE TABLE event_participants (
     manager_memo VARCHAR(1000) NULL,
     joined_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     cancelled_at DATETIME(6) NULL,
+    consent_target_status VARCHAR(20) NULL,
+    consent_due_at DATETIME(6) NULL,
+    consent_completed_at DATETIME(6) NULL,
+    cancellation_reason VARCHAR(50) NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    KEY idx_event_participants_consent_expiry (status, consent_due_at),
     CONSTRAINT fk_pp_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
     CONSTRAINT fk_pp_user FOREIGN KEY (user_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT chk_event_participants_payment_status CHECK (payment_status IS NULL OR payment_status IN ('UNPAID', 'PAID')),
+    CONSTRAINT chk_event_participants_consent_target CHECK (consent_target_status IS NULL OR consent_target_status IN ('JOINED', 'PENDING')),
     CONSTRAINT uq_pp_event_user UNIQUE (event_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_participant_consents (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_participant_id BIGINT NOT NULL,
+    consent_item_id BIGINT NOT NULL,
+    agreed TINYINT(1) NOT NULL,
+    document_version INT NOT NULL,
+    title_snapshot VARCHAR(200) NOT NULL,
+    content_snapshot TEXT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    responded_at DATETIME(6) NOT NULL,
+    ip_address VARCHAR(45) NULL,
+    user_agent VARCHAR(500) NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_event_participant_consents_participant
+        FOREIGN KEY (event_participant_id) REFERENCES event_participants (id) ON DELETE CASCADE,
+    CONSTRAINT fk_event_participant_consents_item
+        FOREIGN KEY (consent_item_id) REFERENCES event_consent_items (id) ON DELETE RESTRICT,
+    CONSTRAINT uq_event_participant_consents_response
+        UNIQUE (event_participant_id, consent_item_id),
+    CONSTRAINT chk_event_participant_consents_version CHECK (document_version > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE attendance_records (

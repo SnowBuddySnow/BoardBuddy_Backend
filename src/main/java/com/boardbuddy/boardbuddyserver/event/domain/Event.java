@@ -22,6 +22,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 @Entity
 @Table(name = "events")
@@ -78,6 +79,37 @@ public class Event {
 
     @Column(name = "crew_member_limit")
     private Integer crewMemberLimit;
+
+    @Column(name = "consent_window_minutes")
+    private Integer consentWindowMinutes;
+
+    @Column(name = "payment_required", nullable = false)
+    @Builder.Default
+    private Boolean paymentRequired = false;
+
+    @Column(name = "participation_fee", precision = 12, scale = 2)
+    private BigDecimal participationFee;
+
+    @Column(name = "payment_currency", length = 3)
+    private String paymentCurrency;
+
+    @Column(name = "bank_name", length = 100)
+    private String bankName;
+
+    @Column(name = "bank_account_number", length = 100)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_account_holder", length = 100)
+    private String bankAccountHolder;
+
+    @Column(name = "payment_deadline_at")
+    private LocalDateTime paymentDeadlineAt;
+
+    @Column(name = "payment_instructions", columnDefinition = "TEXT")
+    private String paymentInstructions;
+
+    @Column(name = "refund_policy", columnDefinition = "TEXT")
+    private String refundPolicy;
 
     @Column(name = "is_kusbf_associated", nullable = false)
     @Builder.Default
@@ -158,5 +190,35 @@ public class Event {
         this.chatUrl = chatUrl;
         this.chatPasscode = chatPasscode;
         this.chatInstructions = chatInstructions;
+    }
+
+    public void updateConsentWindowMinutes(Integer consentWindowMinutes) {
+        this.consentWindowMinutes = consentWindowMinutes;
+    }
+
+    public boolean isPaymentRequired() {
+        return Boolean.TRUE.equals(paymentRequired);
+    }
+
+    public void updatePaymentPolicy(
+            boolean paymentRequired,
+            BigDecimal participationFee,
+            String paymentCurrency,
+            String bankName,
+            String bankAccountNumber,
+            String bankAccountHolder,
+            LocalDateTime paymentDeadlineAt,
+            String paymentInstructions,
+            String refundPolicy
+    ) {
+        this.paymentRequired = paymentRequired;
+        this.participationFee = participationFee;
+        this.paymentCurrency = paymentCurrency;
+        this.bankName = bankName;
+        this.bankAccountNumber = bankAccountNumber;
+        this.bankAccountHolder = bankAccountHolder;
+        this.paymentDeadlineAt = paymentDeadlineAt;
+        this.paymentInstructions = paymentInstructions;
+        this.refundPolicy = refundPolicy;
     }
 }

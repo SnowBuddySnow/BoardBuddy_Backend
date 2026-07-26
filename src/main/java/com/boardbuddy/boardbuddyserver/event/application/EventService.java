@@ -24,6 +24,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository;
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,6 +47,8 @@ public class EventService {
     private final EventRepository eventRepository;
     private final EventParticipantRepository participantRepository;
     private final EventAllowedCrewRepository allowedCrewRepository;
+    private final EventParticipantConsentRepository participantConsentRepository;
+    private final EventConsentService consentService;
 
     // --- Permission Check Helpers ---
 
@@ -86,7 +89,12 @@ public class EventService {
         if (participantRepository.existsByEventIdAndAccountIdAndStatusIn(
                 event.getId(),
                 user.getId(),
-                List.of(ParticipantStatus.JOINED, ParticipantStatus.PENDING, ParticipantStatus.CANCELLED)
+                List.of(
+                        ParticipantStatus.JOINED,
+                        ParticipantStatus.PENDING,
+                        ParticipantStatus.CONSENT_PENDING,
+                        ParticipantStatus.CANCELLED
+                )
         )) {
             return true;
         }
@@ -118,14 +126,17 @@ public class EventService {
         if (isBeforeApplicationStart(event)) {
             return false;
         }
+        if (isAfterPaymentDeadline(event)) {
+            return false;
+        }
         if (!meetsEventUserTypeRequirements(user, event)) {
             return false;
         }
         if (!canViewEvent(user, event)) {
             return false;
         }
-        long joinedCount = participantRepository.countByEventIdAndStatus(event.getId(), ParticipantStatus.JOINED);
-        if (joinedCount >= event.getCapacity()) {
+        long occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.getId());
+        if (occupiedCount >= event.getCapacity()) {
             return false;
         }
         if (isCrewLimitReached(user, event)) {
@@ -190,9 +201,18 @@ public class EventService {
         if (isBeforeApplicationStart(event)) {
             throw new IllegalStateException("Event applications have not opened yet");
         }
+        if (isAfterPaymentDeadline(event)) {
+            throw new IllegalStateException("The payment deadline for this event has passed");
+        }
 
-        long joinedCount = participantRepository.countByEventIdAndStatus(event.getId(), ParticipantStatus.JOINED);
-        if (joinedCount >= event.getCapacity()) {
+        EventParticipant existing = participantRepository.findByEventIdAndAccountId(event.getId(), user.getId())
+                .orElse(null);
+        boolean alreadyOccupiesCapacity = existing != null
+                && (existing.getStatus() == ParticipantStatus.JOINED
+                || (existing.getStatus() == ParticipantStatus.CONSENT_PENDING
+                && existing.getConsentTargetStatus() == ParticipantStatus.JOINED));
+        long occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.getId());
+        if (!alreadyOccupiesCapacity && occupiedCount >= event.getCapacity()) {
             throw new IllegalStateException("Event capacity exceeded");
         }
 
@@ -218,19 +238,25 @@ public class EventService {
                     user.getId(),
                     ParticipantStatus.PENDING
             ).orElseThrow(() -> new ForbiddenException("Invite required to join this event"));
-            invite.setStatus(ParticipantStatus.JOINED);
+            if (!consentService.prepareForConsent(event, invite, ParticipantStatus.JOINED)) {
+                invite.setStatus(ParticipantStatus.JOINED);
+                invite.initializePaymentStatus(event.isPaymentRequired());
+            }
             return participantRepository.save(invite);
         }
 
-        EventParticipant existing = participantRepository.findByEventIdAndAccountId(event.getId(), user.getId())
-                .orElse(null);
-
         if (existing != null) {
-            if (existing.getStatus() == ParticipantStatus.JOINED || existing.getStatus() == ParticipantStatus.PENDING) {
+            if (existing.getStatus() == ParticipantStatus.JOINED
+                    || existing.getStatus() == ParticipantStatus.PENDING
+                    || existing.getStatus() == ParticipantStatus.CONSENT_PENDING) {
                 return existing; // Already joined/pending
             }
             existing.setStatus(targetStatus);
             existing.setCancelledAt(null);
+            boolean awaitingConsent = consentService.prepareForConsent(event, existing, targetStatus);
+            if (!awaitingConsent && targetStatus == ParticipantStatus.JOINED) {
+                existing.initializePaymentStatus(event.isPaymentRequired());
+            }
             return participantRepository.save(existing);
         }
 
@@ -241,6 +267,10 @@ public class EventService {
                 .joinedAt(LocalDateTime.now())
                 .build();
 
+        boolean awaitingConsent = consentService.prepareForConsent(event, participant, targetStatus);
+        if (!awaitingConsent && targetStatus == ParticipantStatus.JOINED) {
+            participant.initializePaymentStatus(event.isPaymentRequired());
+        }
         return participantRepository.save(participant);
     }
 
@@ -416,6 +446,11 @@ public class EventService {
         if (!canDeleteEvent(user, event)) {
             throw new ForbiddenException("You do not have permission to delete this event");
         }
+        if (participantConsentRepository.existsByConsentItemEventId(eventId)) {
+            throw new IllegalStateException(
+                    "Events with consent evidence cannot be deleted; close or archive the event instead"
+            );
+        }
 
         eventRepository.delete(event);
     }
@@ -446,15 +481,24 @@ public class EventService {
         EventParticipant participant = participantRepository.findByEventIdAndAccountId(eventId, targetUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("Participant not found"));
 
+        if (newStatus == ParticipantStatus.JOINED
+                && participant.getConsentCompletedAt() == null
+                && consentService.hasConsentItems(eventId)) {
+            throw new IllegalStateException("Participant must complete required event consents before joining");
+        }
+
         if (newStatus == ParticipantStatus.JOINED && participant.getStatus() != ParticipantStatus.JOINED) {
-            long joinedCount = participantRepository.countByEventIdAndStatus(eventId, ParticipantStatus.JOINED);
-            if (joinedCount >= event.getCapacity()) {
+            long occupiedCount = participantRepository.countCapacityOccupyingByEventId(eventId);
+            if (occupiedCount >= event.getCapacity()) {
                 throw new IllegalStateException("Event capacity exceeded");
             }
             validateCrewCapacity(participant.getAccount(), event);
         }
 
         participant.setStatus(newStatus);
+        if (newStatus == ParticipantStatus.JOINED) {
+            participant.initializePaymentStatus(event.isPaymentRequired());
+        }
         if (newStatus == ParticipantStatus.CANCELLED) {
             participant.setCancelledAt(LocalDateTime.now());
         } else {
@@ -531,7 +575,7 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public Long getJoinedCount(Long eventId) {
-        return participantRepository.countByEventIdAndStatus(eventId, ParticipantStatus.JOINED);
+        return participantRepository.countCapacityOccupyingByEventId(eventId);
     }
 
     @Transactional(readOnly = true)
@@ -570,6 +614,12 @@ public class EventService {
     private boolean isBeforeApplicationStart(Event event) {
         return event.getApplicationStartsAt() != null
                 && LocalDateTime.now().isBefore(event.getApplicationStartsAt());
+    }
+
+    private boolean isAfterPaymentDeadline(Event event) {
+        return event.isPaymentRequired()
+                && event.getPaymentDeadlineAt() != null
+                && !LocalDateTime.now().isBefore(event.getPaymentDeadlineAt());
     }
 
     private LocalDateTime validateApplicationStartsAt(LocalDateTime applicationStartsAt, LocalDateTime startsAt) {

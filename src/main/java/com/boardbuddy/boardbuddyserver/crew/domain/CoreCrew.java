@@ -53,7 +53,7 @@ public class CoreCrew {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
-    private CrewStatus status = CrewStatus.ACTIVE;
+    private CrewStatus status = CrewStatus.INACTIVE;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "reservation_open_day", length = 10)
