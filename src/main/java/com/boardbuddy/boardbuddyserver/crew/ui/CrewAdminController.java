@@ -43,7 +43,8 @@ public class CrewAdminController {
         return ResponseEntity.ok(ApiResponse.success(200, "Crew administration data retrieved",
                 new AdminCrewDataResponse(
                         data.crews().stream().map(CrewResponse::from).toList(),
-                        data.schools().stream().map(SchoolResponse::from).toList()
+                        data.schools().stream().map(SchoolResponse::from).toList(),
+                        data.developerAccess()
                 )));
     }
 
@@ -105,7 +106,11 @@ public class CrewAdminController {
 
     public record SchoolAffiliationRequest(@NotNull Long schoolId) { }
 
-    public record AdminCrewDataResponse(List<CrewResponse> crews, List<SchoolResponse> schools) { }
+    public record AdminCrewDataResponse(
+            List<CrewResponse> crews,
+            List<SchoolResponse> schools,
+            boolean developerAccess
+    ) { }
 
     public record SchoolResponse(Long id, String name) {
         static SchoolResponse from(School school) {

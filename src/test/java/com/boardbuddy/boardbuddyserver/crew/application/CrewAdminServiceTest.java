@@ -24,6 +24,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import java.time.DayOfWeek;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -211,6 +212,23 @@ class CrewAdminServiceTest {
         assertThatThrownBy(() -> service.affiliateSchool(2L, 10L, 7L))
                 .isInstanceOf(ForbiddenException.class);
         verify(crewRepository, never()).findById(org.mockito.ArgumentMatchers.anyLong());
+    }
+
+    @Test
+    void developerAdminDataIncludesCapabilityAndAllCrews() {
+        Account developer = activeAccount(99L);
+        CoreCrew crew = approvedCrew();
+        School school = School.builder().id(7L).name("Test University").build();
+        when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
+        when(schoolManagementDeveloperAccess.isDeveloper(99L)).thenReturn(true);
+        when(crewRepository.findAll()).thenReturn(List.of(crew));
+        when(schoolRepository.findAll()).thenReturn(List.of(school));
+
+        CrewAdminService.AdminCrewData data = service.getAdminData(99L);
+
+        assertThat(data.developerAccess()).isTrue();
+        assertThat(data.crews()).containsExactly(crew);
+        assertThat(data.schools()).containsExactly(school);
     }
 
     private CrewAdminService.CreateCrewCommand command(String name, String pin) {

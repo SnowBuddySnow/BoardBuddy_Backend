@@ -39,16 +39,18 @@ public class CrewAdminService {
     @Transactional(readOnly = true)
     public AdminCrewData getAdminData(Long accountId) {
         Account account = requireAccount(accountId);
-        List<CoreCrew> visibleCrews = schoolManagementDeveloperAccess.isDeveloper(accountId)
+        boolean developerAccess = schoolManagementDeveloperAccess.isDeveloper(accountId);
+        List<CoreCrew> visibleCrews = developerAccess
                 ? crewRepository.findAll()
                 : crewRepository.findAllByRequestedBy(account);
         return new AdminCrewData(
                 visibleCrews.stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
                         .toList(),
-                (schoolManagementDeveloperAccess.isDeveloper(accountId) ? schoolRepository.findAll() : List.<School>of()).stream()
+                (developerAccess ? schoolRepository.findAll() : List.<School>of()).stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
-                        .toList()
+                        .toList(),
+                developerAccess
         );
     }
 
@@ -171,7 +173,7 @@ public class CrewAdminService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    public record AdminCrewData(List<CoreCrew> crews, List<School> schools) { }
+    public record AdminCrewData(List<CoreCrew> crews, List<School> schools, boolean developerAccess) { }
 
     public record CreateCrewCommand(
             String name,
