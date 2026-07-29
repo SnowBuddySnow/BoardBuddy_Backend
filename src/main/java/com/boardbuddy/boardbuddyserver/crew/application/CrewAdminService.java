@@ -7,14 +7,20 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -27,16 +33,20 @@ public class CrewAdminService {
     private final AccountRepository accountRepository;
     private final SchoolRepository schoolRepository;
     private final CoreCrewRepository crewRepository;
+    private final CrewMembershipRepository membershipRepository;
     private final SchoolManagementDeveloperAccess schoolManagementDeveloperAccess;
 
     @Transactional(readOnly = true)
     public AdminCrewData getAdminData(Long accountId) {
-        requirePlatformAdmin(accountId);
+        Account account = requireAccount(accountId);
+        List<CoreCrew> visibleCrews = schoolManagementDeveloperAccess.isDeveloper(accountId)
+                ? crewRepository.findAll()
+                : crewRepository.findAllByRequestedBy(account);
         return new AdminCrewData(
-                crewRepository.findAll().stream()
+                visibleCrews.stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
                         .toList(),
-                schoolRepository.findAll().stream()
+                (schoolManagementDeveloperAccess.isDeveloper(accountId) ? schoolRepository.findAll() : List.<School>of()).stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
                         .toList()
         );
@@ -44,10 +54,22 @@ public class CrewAdminService {
 
     @Transactional
     public CoreCrew create(Long accountId, CreateCrewCommand command) {
-        requirePlatformAdmin(accountId);
+        Account requester = requireAccount(accountId);
+        if (!requester.isActive()) {
+            throw new ForbiddenException("An active account is required to request crew creation");
+        }
+        if (membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE).isPresent()) {
+            throw new IllegalStateException("An account with an active crew cannot request another crew");
+        }
+        if (crewRepository.existsByRequestedByAndApprovalStatus(requester, CrewApprovalStatus.PENDING)) {
+            throw new IllegalStateException("A pending crew creation request already exists");
+        }
 
         String name = command.name().trim();
-        if (crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCase(name)) {
+        if (crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCaseAndApprovalStatusNot(
+                name,
+                CrewApprovalStatus.REJECTED
+        )) {
             throw new IllegalStateException("A crew with this name already exists");
         }
 
@@ -63,8 +85,12 @@ public class CrewAdminService {
 
         return crewRepository.save(CoreCrew.builder()
                 .name(name)
+                // The current frontend requests school affiliation separately after creation.
                 .affiliatedSchool(null)
                 .status(CrewStatus.INACTIVE)
+                .approvalStatus(CrewApprovalStatus.PENDING)
+                .requestedBy(requester)
+                .seasonHouseActive(false)
                 .reservationOpenDay(command.reservationOpenDay())
                 .reservationOpenTime(command.reservationOpenTime())
                 .reservationOpenOffsetDays(command.reservationOpenOffsetDays())
@@ -78,24 +104,65 @@ public class CrewAdminService {
     }
 
     @Transactional
-    public School createSchool(Long accountId, CreateSchoolCommand command) {
-        if (!schoolManagementDeveloperAccess.isDeveloper(accountId)) {
-            throw new ForbiddenException("Developer account access is required to manage schools");
-        }
+    public CoreCrew review(Long reviewerAccountId, Long crewId, ReviewCrewCommand command) {
+        Account reviewer = requireDeveloper(reviewerAccountId);
+        CoreCrew crew = crewRepository.findById(crewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
 
-        String name = command.name().trim();
-        if (schoolRepository.existsByNameIgnoreCase(name)) {
-            throw new IllegalStateException("A school with this name already exists");
-        }
+        if (command.decision() == CrewApprovalDecision.APPROVE) {
+            Account requester = crew.getRequestedBy();
+            if (requester == null) {
+                throw new IllegalStateException("Crew request has no requester");
+            }
+            if (!requester.isActive()) {
+                throw new IllegalStateException("Crew requester account is not active");
+            }
+            if (membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE).isPresent()) {
+                throw new IllegalStateException("Crew requester already belongs to an active crew");
+            }
 
-        return schoolRepository.save(School.builder().name(name).build());
+            crew.approve(reviewer, LocalDateTime.now(), command.note());
+            membershipRepository.save(CrewMembership.builder()
+                    .account(requester)
+                    .crew(crew)
+                    .role(CrewRole.CREW_CAPTAIN)
+                    .status(CrewMembershipStatus.ACTIVE)
+                    .joinedAt(LocalDateTime.now())
+                    .build());
+        } else {
+            crew.reject(reviewer, LocalDateTime.now(), command.note());
+        }
+        return crew;
     }
 
-    private Account requirePlatformAdmin(Long accountId) {
-        Account account = accountRepository.findById(accountId)
+    @Transactional
+    public CoreCrew affiliateSchool(Long developerAccountId, Long crewId, Long schoolId) {
+        requireDeveloper(developerAccountId);
+        CoreCrew crew = crewRepository.findById(crewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
+        School school = schoolRepository.findById(schoolId)
+                .orElseThrow(() -> new ResourceNotFoundException("School not found"));
+
+        if (crew.getAffiliatedSchool() != null && crew.getAffiliatedSchool().getId().equals(schoolId)) {
+            return crew;
+        }
+        if (crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, crew.getName())) {
+            throw new IllegalStateException("A crew with this name already exists at the selected school");
+        }
+
+        crew.affiliateWith(school);
+        return crew;
+    }
+
+    private Account requireAccount(Long accountId) {
+        return accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
-        if (!account.isPlatformAdmin()) {
-            throw new ForbiddenException("Platform administrator access is required");
+    }
+
+    private Account requireDeveloper(Long accountId) {
+        Account account = requireAccount(accountId);
+        if (!schoolManagementDeveloperAccess.isDeveloper(accountId)) {
+            throw new ForbiddenException("Developer account access is required");
         }
         return account;
     }
@@ -115,5 +182,11 @@ public class CrewAdminService {
             String profileImageUrl
     ) { }
 
-    public record CreateSchoolCommand(String name) { }
+    public record ReviewCrewCommand(CrewApprovalDecision decision, String note) { }
+
+    public enum CrewApprovalDecision {
+        APPROVE,
+        REJECT
+    }
+
 }

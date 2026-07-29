@@ -1,4 +1,5 @@
 package com.boardbuddy.boardbuddyserver.crew.domain;
+import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 
 import jakarta.persistence.Column;
@@ -56,6 +57,29 @@ public class CoreCrew {
     private CrewStatus status = CrewStatus.INACTIVE;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "approval_status", nullable = false, length = 20)
+    @Builder.Default
+    private CrewApprovalStatus approvalStatus = CrewApprovalStatus.APPROVED;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "requested_by_account_id")
+    private Account requestedBy;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by_account_id")
+    private Account reviewedBy;
+
+    @Column(name = "reviewed_at")
+    private LocalDateTime reviewedAt;
+
+    @Column(name = "approval_note", length = 500)
+    private String approvalNote;
+
+    @Column(name = "season_house_active", nullable = false)
+    @Builder.Default
+    private Boolean seasonHouseActive = true;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "reservation_open_day", length = 10)
     private DayOfWeek reservationOpenDay;
 
@@ -94,5 +118,47 @@ public class CoreCrew {
 
     public boolean isKusbfAssociated() {
         return this.affiliatedSchool != null;
+    }
+
+    public boolean isSeasonHouseActive() {
+        return Boolean.TRUE.equals(this.seasonHouseActive);
+    }
+
+    public void affiliateWith(School school) {
+        if (this.approvalStatus != CrewApprovalStatus.APPROVED) {
+            throw new IllegalStateException("Only approved crews can be affiliated with a school");
+        }
+        if (this.affiliatedSchool != null && !this.affiliatedSchool.getId().equals(school.getId())) {
+            throw new IllegalStateException("Crew is already affiliated with another school");
+        }
+        this.affiliatedSchool = school;
+    }
+
+    public void approve(Account reviewer, LocalDateTime reviewedAt, String note) {
+        requirePendingApproval();
+        this.approvalStatus = CrewApprovalStatus.APPROVED;
+        this.status = CrewStatus.ACTIVE;
+        this.reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+        this.approvalNote = blankToNull(note);
+    }
+
+    public void reject(Account reviewer, LocalDateTime reviewedAt, String note) {
+        requirePendingApproval();
+        this.approvalStatus = CrewApprovalStatus.REJECTED;
+        this.status = CrewStatus.ARCHIVED;
+        this.reviewedBy = reviewer;
+        this.reviewedAt = reviewedAt;
+        this.approvalNote = blankToNull(note);
+    }
+
+    private void requirePendingApproval() {
+        if (this.approvalStatus != CrewApprovalStatus.PENDING) {
+            throw new IllegalStateException("Only pending crew requests can be reviewed");
+        }
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 }

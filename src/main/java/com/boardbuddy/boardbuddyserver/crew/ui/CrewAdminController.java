@@ -5,11 +5,13 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.crew.application.CrewAdminService;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +19,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -49,18 +53,28 @@ public class CrewAdminController {
             @Valid @RequestBody CreateCrewRequest request
     ) {
         CoreCrew crew = crewAdminService.create(accountId, request.toCommand());
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "Crew created", CrewResponse.from(crew)));
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(ApiResponse.success(202, "Crew creation requested", CrewResponse.from(crew)));
     }
 
-    @PostMapping("/schools")
-    public ResponseEntity<ApiResponse<SchoolResponse>> createSchool(
+    @PostMapping("/{crewId}/approval")
+    public ResponseEntity<ApiResponse<CrewResponse>> reviewCrew(
             @CurrentAccount Long accountId,
-            @Valid @RequestBody CreateSchoolRequest request
+            @PathVariable Long crewId,
+            @Valid @RequestBody ReviewCrewRequest request
     ) {
-        School school = crewAdminService.createSchool(accountId, new CrewAdminService.CreateSchoolCommand(request.name()));
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "School created", SchoolResponse.from(school)));
+        CoreCrew crew = crewAdminService.review(accountId, crewId, request.toCommand());
+        return ResponseEntity.ok(ApiResponse.success(200, "Crew creation request reviewed", CrewResponse.from(crew)));
+    }
+
+    @PutMapping("/{crewId}/school-affiliation")
+    public ResponseEntity<ApiResponse<CrewResponse>> affiliateSchool(
+            @CurrentAccount Long accountId,
+            @PathVariable Long crewId,
+            @Valid @RequestBody SchoolAffiliationRequest request
+    ) {
+        CoreCrew crew = crewAdminService.affiliateSchool(accountId, crewId, request.schoolId());
+        return ResponseEntity.ok(ApiResponse.success(200, "Crew school affiliation updated", CrewResponse.from(crew)));
     }
 
     public record CreateCrewRequest(
@@ -80,7 +94,16 @@ public class CrewAdminController {
         }
     }
 
-    public record CreateSchoolRequest(@NotBlank @Size(max = 100) String name) { }
+    public record ReviewCrewRequest(
+            @NotNull CrewAdminService.CrewApprovalDecision decision,
+            @Size(max = 500) String note
+    ) {
+        CrewAdminService.ReviewCrewCommand toCommand() {
+            return new CrewAdminService.ReviewCrewCommand(decision, note);
+        }
+    }
+
+    public record SchoolAffiliationRequest(@NotNull Long schoolId) { }
 
     public record AdminCrewDataResponse(List<CrewResponse> crews, List<SchoolResponse> schools) { }
 
@@ -96,6 +119,13 @@ public class CrewAdminController {
             Long schoolId,
             String schoolName,
             CrewStatus status,
+            CrewApprovalStatus approvalStatus,
+            Long requestedByAccountId,
+            Long reviewedByAccountId,
+            LocalDateTime reviewedAt,
+            String approvalNote,
+            boolean seasonHouseActive,
+            boolean kusbfAssociated,
             int dailyCapacity,
             boolean capacityLimited,
             int reservationPeriodLimitDays,
@@ -109,7 +139,12 @@ public class CrewAdminController {
             School school = crew.getAffiliatedSchool();
             return new CrewResponse(
                     crew.getId(), crew.getName(), school == null ? null : school.getId(),
-                    school == null ? null : school.getName(), crew.getStatus(), crew.getDailyCapacity(),
+                    school == null ? null : school.getName(), crew.getStatus(), crew.getApprovalStatus(),
+                    crew.getRequestedBy() == null ? null : crew.getRequestedBy().getId(),
+                    crew.getReviewedBy() == null ? null : crew.getReviewedBy().getId(),
+                    crew.getReviewedAt(), crew.getApprovalNote(),
+                    crew.isSeasonHouseActive(), crew.isKusbfAssociated(),
+                    crew.getDailyCapacity(),
                     Boolean.TRUE.equals(crew.getCapacityLimited()), crew.getReservationPeriodLimitDays(),
                     crew.getReservationOpenDay(), crew.getReservationOpenTime(),
                     crew.getReservationOpenOffsetDays(), crew.getProfileImageUrl(), crew.getCreatedAt()

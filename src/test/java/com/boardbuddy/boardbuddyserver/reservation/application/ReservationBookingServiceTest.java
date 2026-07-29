@@ -123,6 +123,27 @@ class ReservationBookingServiceTest {
     }
 
     @Test
+    void inactiveSeasonHouseRejectsNewReservations() {
+        CoreCrew crew = crewRepository.saveAndFlush(CoreCrew.builder()
+                .name("Closed Season House " + SEQUENCE.incrementAndGet())
+                .status(CrewStatus.ACTIVE)
+                .seasonHouseActive(false)
+                .dailyCapacity(20)
+                .capacityLimited(true)
+                .reservationPeriodLimitDays(7)
+                .crewPinHash("hashed-pin")
+                .build());
+        Account account = saveMember(crew);
+
+        assertThatThrownBy(() -> reservationBookingService.reserveMember(
+                account.getId(),
+                crew.getId(),
+                LocalDate.now(FIXED_CLOCK).plusDays(1)
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Season house is not active");
+    }
+
+    @Test
     void confirmedUntilCapacityThenWaitingWithDeterministicPositions() {
         CoreCrew crew = saveCrew(2);
         LocalDate reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3);

@@ -81,6 +81,7 @@ public class ReservationBookingService {
         Account requester = findAccount(accountId);
         CoreCrew crew = findCrew(crewId);
         validateBookableMember(requester, crew);
+        validateSeasonHouseActive(crew);
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("from must be on or before to");
         }
@@ -116,6 +117,7 @@ public class ReservationBookingService {
         Account requester = findAccount(accountId);
         CoreCrew crew = findCrew(crewId);
         validateBookableMember(requester, crew);
+        validateSeasonHouseActive(crew);
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("from must be on or before to");
         }
@@ -151,6 +153,7 @@ public class ReservationBookingService {
         CoreCrew crew = findCrew(crewId);
 
         validateBookableMember(requester, crew);
+        validateSeasonHouseActive(crew);
         validateReservationWindow(crew, reservationDate);
         ReservationDay reservationDay = findOrCreateReservationDay(crew, reservationDate);
         ReservationGuest guest = guestId == null ? null : reservationGuestRepository.findById(guestId)
@@ -236,6 +239,12 @@ public class ReservationBookingService {
         );
         if (!activeMember) {
             throw new IllegalStateException("Account is not an active crew member");
+        }
+    }
+
+    private void validateSeasonHouseActive(CoreCrew crew) {
+        if (!crew.isSeasonHouseActive()) {
+            throw new IllegalStateException("Season house is not active");
         }
     }
 
