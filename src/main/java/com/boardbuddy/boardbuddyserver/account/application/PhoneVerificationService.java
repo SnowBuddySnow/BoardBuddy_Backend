@@ -105,7 +105,8 @@ public class PhoneVerificationService {
         }
         challenge.markConsumed(now);
         return new PhoneVerificationResult(resolution, resolved.getId(), resolved.getStatus(),
-                resolved.getUserType(), jwtService.generateAccessToken(resolved.getId()));
+                resolved.getUserType(), jwtService.generateAccessToken(resolved.getId()),
+                jwtService.generateRefreshToken(resolved.getId()));
     }
 
     private Account consolidatePendingAccount(Account source, Account target) {

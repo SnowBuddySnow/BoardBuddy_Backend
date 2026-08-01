@@ -8,6 +8,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
+import java.util.List;
 
 public interface ReservationBookingRepository extends JpaRepository<ReservationBooking, Long> {
 
@@ -22,4 +23,11 @@ public interface ReservationBookingRepository extends JpaRepository<ReservationB
             ReservationGuest guest,
             ReservationStatus status
     );
+
+    List<ReservationBooking> findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
+            Long accountId,
+            ReservationStatus status
+    );
+
+    List<ReservationBooking> findAllByReservationDayCrewIdAndStatusNot(Long crewId, ReservationStatus status);
 }

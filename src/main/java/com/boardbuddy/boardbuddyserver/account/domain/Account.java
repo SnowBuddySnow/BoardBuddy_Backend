@@ -73,4 +73,8 @@ public class Account {
     public boolean isActive() {
         return this.status == AccountStatus.ACTIVE;
     }
+
+    public void delete() {
+        this.status = AccountStatus.DELETED;
+    }
 }

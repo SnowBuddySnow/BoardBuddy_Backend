@@ -11,6 +11,7 @@ public record OAuthLoginResult(
         AccountType userType,
         UniversityVerificationStatus universityVerificationStatus,
         SocialLoginProvider provider,
-        String accessToken
+        String accessToken,
+        String refreshToken
 ) {
 }

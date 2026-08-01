@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.domain.Account;
 
 import java.util.Locale;
 
@@ -24,6 +27,8 @@ import java.util.Locale;
 public class AuthApiController {
 
     private final OAuthAccountService oauthAccountService;
+    private final FoundationJwtService jwtService;
+    private final AccountRepository accountRepository;
 
     @PostMapping("/social/{provider}")
     public ResponseEntity<ApiResponse<OAuthLoginResponse>> loginWithProvider(
@@ -34,6 +39,26 @@ public class AuthApiController {
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(201, "OAuth login resolved", OAuthLoginResponse.from(result)));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<ApiResponse<TokenPairResponse>> refresh(
+            @RequestHeader("Authorization") String authorization
+    ) {
+        String refreshToken = extractBearerToken(authorization);
+        if (!jwtService.isRefreshToken(refreshToken)) {
+            throw new IllegalArgumentException("Refresh token is required");
+        }
+        Long accountId = jwtService.getAccountId(refreshToken);
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("Authenticated account not found"));
+        if (account.getStatus() == AccountStatus.DELETED || account.getStatus() == AccountStatus.SUSPENDED) {
+            throw new IllegalArgumentException("Authenticated account not found");
+        }
+        return ResponseEntity.ok(ApiResponse.success(200, "Tokens refreshed", new TokenPairResponse(
+                jwtService.generateAccessToken(accountId),
+                jwtService.generateRefreshToken(accountId)
+        )));
     }
 
     private SocialLoginProvider parseProvider(String provider) {
@@ -57,7 +82,8 @@ public class AuthApiController {
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
             SocialLoginProvider provider,
-            String accessToken
+            String accessToken,
+            String refreshToken
     ) {
         static OAuthLoginResponse from(OAuthLoginResult result) {
             return new OAuthLoginResponse(
@@ -66,8 +92,11 @@ public class AuthApiController {
                     result.userType(),
                     result.universityVerificationStatus(),
                     result.provider(),
-                    result.accessToken()
+                    result.accessToken(),
+                    result.refreshToken()
             );
         }
     }
+
+    public record TokenPairResponse(String accessToken, String refreshToken) { }
 }

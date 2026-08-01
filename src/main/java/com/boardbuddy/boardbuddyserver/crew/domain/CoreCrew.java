@@ -152,6 +152,28 @@ public class CoreCrew {
         this.approvalNote = blankToNull(note);
     }
 
+    public void updateSettings(
+            String name,
+            DayOfWeek reservationOpenDay,
+            LocalTime reservationOpenTime,
+            Integer reservationOpenOffsetDays,
+            Integer reservationPeriodLimitDays,
+            Integer dailyCapacity,
+            Boolean capacityLimited,
+            String crewPinHash
+    ) {
+        if (name != null && !name.isBlank()) {
+            this.name = name.trim();
+        }
+        if (reservationOpenDay != null) this.reservationOpenDay = reservationOpenDay;
+        if (reservationOpenTime != null) this.reservationOpenTime = reservationOpenTime;
+        if (reservationOpenOffsetDays != null) this.reservationOpenOffsetDays = reservationOpenOffsetDays;
+        if (reservationPeriodLimitDays != null) this.reservationPeriodLimitDays = reservationPeriodLimitDays;
+        if (dailyCapacity != null) this.dailyCapacity = dailyCapacity;
+        if (capacityLimited != null) this.capacityLimited = capacityLimited;
+        if (crewPinHash != null) this.crewPinHash = crewPinHash;
+    }
+
     private void requirePendingApproval() {
         if (this.approvalStatus != CrewApprovalStatus.PENDING) {
             throw new IllegalStateException("Only pending crew requests can be reviewed");

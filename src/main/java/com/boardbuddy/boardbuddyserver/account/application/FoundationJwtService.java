@@ -22,12 +22,20 @@ public class FoundationJwtService {
     private final FoundationAuthProperties authProperties;
 
     public String generateAccessToken(Long accountId) {
+        return generateToken(accountId, "access", authProperties.getJwt().getAccessTokenExpiration());
+    }
+
+    public String generateRefreshToken(Long accountId) {
+        return generateToken(accountId, "refresh", authProperties.getJwt().getRefreshTokenExpiration());
+    }
+
+    private String generateToken(Long accountId, String type, long expirationMillis) {
         Instant now = Instant.now();
-        Instant expiresAt = now.plusMillis(authProperties.getJwt().getAccessTokenExpiration());
+        Instant expiresAt = now.plusMillis(expirationMillis);
 
         return Jwts.builder()
                 .subject(String.valueOf(accountId))
-                .claim("type", "access")
+                .claim("type", type)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(signingKey())
@@ -40,6 +48,10 @@ public class FoundationJwtService {
 
     public boolean isAccessToken(String token) {
         return "access".equals(parse(token).get("type", String.class));
+    }
+
+    public boolean isRefreshToken(String token) {
+        return "refresh".equals(parse(token).get("type", String.class));
     }
 
     private Claims parse(String token) {

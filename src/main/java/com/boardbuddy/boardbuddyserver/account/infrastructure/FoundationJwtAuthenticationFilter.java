@@ -20,6 +20,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.List;
+import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 
 @Component
 @RequiredArgsConstructor
@@ -57,7 +59,10 @@ public class FoundationJwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
             Long accountId = jwtService.getAccountId(token);
-            if (!accountRepository.existsById(accountId)) {
+            Account account = accountRepository.findById(accountId).orElse(null);
+            if (account == null
+                    || account.getStatus() == AccountStatus.DELETED
+                    || account.getStatus() == AccountStatus.SUSPENDED) {
                 writeUnauthorized(response, "Authenticated account not found");
                 return;
             }

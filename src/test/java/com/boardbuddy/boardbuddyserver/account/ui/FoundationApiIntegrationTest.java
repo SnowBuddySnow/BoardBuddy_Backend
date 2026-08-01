@@ -138,13 +138,32 @@ class FoundationApiIntegrationTest {
                 "phoneNumber", "010-1111-2222"
         ));
 
-        mockMvc.perform(put("/api/accounts/{accountId}/profile", accountId)
+        String profileResponse = mockMvc.perform(put("/api/accounts/{accountId}/profile", accountId)
                         .header("Authorization", bearer(accessToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accountId").value(accountId))
-                .andExpect(jsonPath("$.data.displayName").value("Api Member"));
+                .andExpect(jsonPath("$.data.displayName").value("Api Member"))
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        String refreshToken = objectMapper.readTree(profileResponse).path("data").path("refreshToken").asText();
+        mockMvc.perform(post("/api/auth/refresh")
+                        .header("Authorization", bearer(refreshToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty());
+
+        mockMvc.perform(get("/api/users/me")
+                        .header("Authorization", bearer(accessToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").value(accountId))
+                .andExpect(jsonPath("$.data.name").value("Api Member"))
+                .andExpect(jsonPath("$.data.userType").value("KUSBF"))
+                .andExpect(jsonPath("$.data.school").value("KAIST"));
 
         assertThat(accountRepository.findById(accountId)).get()
                 .extracting(Account::getStatus)
@@ -204,6 +223,30 @@ class FoundationApiIntegrationTest {
                 .path(0)
                 .path("reservationId")
                 .asLong();
+
+        mockMvc.perform(get("/api/crews/{crewId}", crew.getId())
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.crewId").value(crew.getId()))
+                .andExpect(jsonPath("$.data.role").value("CREW_MEMBER"));
+
+        mockMvc.perform(post("/api/crews/{crewId}/reservations/{reservationId}/teaching",
+                        crew.getId(), confirmedReservationId)
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/crews/{crewId}/calendar/my", crew.getId())
+                        .queryParam("date", reservationDate.toString())
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.my_reservations[0].reservation_id").value(confirmedReservationId))
+                .andExpect(jsonPath("$.data.my_reservations[0].teaching").value(true));
+
+        mockMvc.perform(get("/api/users/me/reservations")
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].reservation_id").value(confirmedReservationId))
+                .andExpect(jsonPath("$.data[0].teaching").value(true));
 
         mockMvc.perform(post("/api/crews/{crewId}/reservations", crew.getId())
                         .header("Authorization", bearer(waitingAccount))

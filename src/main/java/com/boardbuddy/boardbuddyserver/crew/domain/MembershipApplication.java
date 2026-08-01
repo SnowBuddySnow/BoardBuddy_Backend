@@ -60,4 +60,33 @@ public class MembershipApplication {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void approve(CrewMembership processor, LocalDateTime processedAt) {
+        resolve(MembershipApplicationStatus.APPROVED, processor, processedAt);
+    }
+
+    public void reject(CrewMembership processor, LocalDateTime processedAt) {
+        resolve(MembershipApplicationStatus.REJECTED, processor, processedAt);
+    }
+
+    public void cancel(LocalDateTime processedAt) {
+        if (this.status != MembershipApplicationStatus.PENDING) {
+            throw new IllegalStateException("Only pending applications can be canceled");
+        }
+        this.status = MembershipApplicationStatus.CANCELED;
+        this.processedAt = processedAt;
+    }
+
+    private void resolve(
+            MembershipApplicationStatus resolution,
+            CrewMembership processor,
+            LocalDateTime processedAt
+    ) {
+        if (this.status != MembershipApplicationStatus.PENDING) {
+            throw new IllegalStateException("Only pending applications can be processed");
+        }
+        this.status = resolution;
+        this.processedByMembership = processor;
+        this.processedAt = processedAt;
+    }
 }

@@ -113,6 +113,26 @@ public class ReservationBookingService {
     }
 
     @Transactional
+    public ReservationBooking updateTeachingRequest(
+            Long accountId,
+            Long crewId,
+            Long reservationId,
+            boolean requested
+    ) {
+        ReservationBooking booking = reservationBookingRepository.findById(reservationId)
+                .orElseThrow(() -> new IllegalArgumentException("Reservation not found: " + reservationId));
+        if (!booking.getReservationDay().getCrew().getId().equals(crewId)) {
+            throw new IllegalArgumentException("Reservation does not belong to this crew");
+        }
+        if (booking.getParticipantAccount() == null
+                || !booking.getParticipantAccount().getId().equals(accountId)) {
+            throw new IllegalStateException("Only the reservation participant can change teaching");
+        }
+        booking.setTeachingRequested(requested);
+        return reservationBookingRepository.save(booking);
+    }
+
+    @Transactional
     public List<ReservationDayView> prepareReservationDays(Long accountId, Long crewId, LocalDate from, LocalDate to) {
         Account requester = findAccount(accountId);
         CoreCrew crew = findCrew(crewId);

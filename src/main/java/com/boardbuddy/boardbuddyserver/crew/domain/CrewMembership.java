@@ -63,4 +63,11 @@ public class CrewMembership {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void changeRole(CrewRole role) {
+        if (this.status != CrewMembershipStatus.ACTIVE) {
+            throw new IllegalStateException("Only active memberships can change role");
+        }
+        this.role = role;
+    }
 }

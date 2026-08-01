@@ -75,6 +75,26 @@ public class ReservationApiController {
                 ReservationManagementResponse.from(booking)));
     }
 
+    @PostMapping("/{reservationId}/teaching")
+    public ResponseEntity<ApiResponse<Void>> requestTeaching(
+            @PathVariable Long crewId,
+            @PathVariable Long reservationId,
+            @CurrentAccount Long accountId
+    ) {
+        reservationBookingService.updateTeachingRequest(accountId, crewId, reservationId, true);
+        return ResponseEntity.ok(ApiResponse.success(200, "Teaching requested", null));
+    }
+
+    @DeleteMapping("/{reservationId}/teaching")
+    public ResponseEntity<ApiResponse<Void>> withdrawTeaching(
+            @PathVariable Long crewId,
+            @PathVariable Long reservationId,
+            @CurrentAccount Long accountId
+    ) {
+        reservationBookingService.updateTeachingRequest(accountId, crewId, reservationId, false);
+        return ResponseEntity.ok(ApiResponse.success(200, "Teaching request withdrawn", null));
+    }
+
     @GetMapping("/days")
     public ResponseEntity<ApiResponse<List<ReservationDayResponse>>> listDays(
             @PathVariable Long crewId,

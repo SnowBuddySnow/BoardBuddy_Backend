@@ -77,7 +77,11 @@ public class AccountController {
                 request.phoneNumber()
         ));
 
-        return ResponseEntity.ok(ApiResponse.success(200, "Profile completed", AccountProfileResponse.from(profile)));
+        return ResponseEntity.ok(ApiResponse.success(200, "Profile completed", AccountProfileResponse.from(
+                profile,
+                jwtService.generateAccessToken(accountId),
+                jwtService.generateRefreshToken(accountId)
+        )));
     }
 
     @PostMapping("/phone-verifications")
@@ -135,11 +139,12 @@ public class AccountController {
             Long accountId,
             AccountStatus status,
             AccountType userType,
-            String accessToken
+            String accessToken,
+            String refreshToken
     ) {
         static PhoneVerificationResponse from(PhoneVerificationResult result) {
             return new PhoneVerificationResponse(result.resolution().name(), result.accountId(), result.status(),
-                    result.userType(), result.accessToken());
+                    result.userType(), result.accessToken(), result.refreshToken());
         }
     }
 
@@ -165,14 +170,18 @@ public class AccountController {
             Long accountId,
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
-            String displayName
+            String displayName,
+            String accessToken,
+            String refreshToken
     ) {
-        static AccountProfileResponse from(AccountProfile profile) {
+        static AccountProfileResponse from(AccountProfile profile, String accessToken, String refreshToken) {
             return new AccountProfileResponse(
                     profile.getAccountId(),
                     profile.getAccount().getUserType(),
                     profile.getAccount().getUniversityVerificationStatus(),
-                    profile.getDisplayName()
+                    profile.getDisplayName(),
+                    accessToken,
+                    refreshToken
             );
         }
     }

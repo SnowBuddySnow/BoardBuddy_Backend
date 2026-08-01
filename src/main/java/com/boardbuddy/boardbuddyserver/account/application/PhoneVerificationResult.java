@@ -8,5 +8,6 @@ public record PhoneVerificationResult(
         Long accountId,
         AccountStatus status,
         AccountType userType,
-        String accessToken
+        String accessToken,
+        String refreshToken
 ) { }

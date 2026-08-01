@@ -152,4 +152,11 @@ public class ReservationBooking {
         this.paymentStatus = paymentStatus;
         this.managerMemo = managerMemo == null || managerMemo.isBlank() ? null : managerMemo.trim();
     }
+
+    public void setTeachingRequested(boolean teachingRequested) {
+        if (!isActive() || this.participantAccount == null) {
+            throw new IllegalStateException("Teaching can only be changed for an active member reservation");
+        }
+        this.teachingRequested = teachingRequested;
+    }
 }

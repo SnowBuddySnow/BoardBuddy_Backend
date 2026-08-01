@@ -2,7 +2,7 @@
 
 Notable BoardBuddy Backend changes are recorded here. Versions follow Semantic Versioning.
 
-## [1.0.0-beta.1] - Unreleased
+## [1.0.0] - 2026-08-01
 
 ### Added
 
@@ -11,6 +11,8 @@ Notable BoardBuddy Backend changes are recorded here. Versions follow Semantic V
 - Event application opening times, per-crew limits, participant payment status and manager memo.
 - Protected participant chat access, notifications, phone verification, and social-account linking.
 - School management with KUSBF affiliation derived from an approved school association.
+- Web-compatible current-user, crew membership, guest, calendar, and reservation teaching APIs.
+- Refresh tokens for persistent web sessions.
 
 ### Changed
 

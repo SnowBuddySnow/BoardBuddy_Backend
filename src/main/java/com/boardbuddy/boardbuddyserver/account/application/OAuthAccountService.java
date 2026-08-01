@@ -31,7 +31,8 @@ public class OAuthAccountService {
                 account.getUserType(),
                 account.getUniversityVerificationStatus(),
                 provider,
-                jwtService.generateAccessToken(account.getId())
+                jwtService.generateAccessToken(account.getId()),
+                jwtService.generateRefreshToken(account.getId())
         );
     }
 }
