@@ -118,7 +118,7 @@ CREATE TABLE `account_profiles` (
   KEY `idx_account_profiles_school_id` (`school_id`),
   CONSTRAINT `fk_account_profiles_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_account_profiles_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`),
-  CONSTRAINT `chk_account_profiles_gender` CHECK (`gender` in (_utf8mb4'MAL\u0045',_utf8mb4'FEMALE'))
+  CONSTRAINT `chk_account_profiles_gender` CHECK (`gender` in (_utf8mb4'MALE',_utf8mb4'FEMALE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `guests` (

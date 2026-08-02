@@ -145,7 +145,7 @@ class FoundationApiIntegrationTest {
                 "email", "member@example.com",
                 "schoolId", school.getId(),
                 "studentNumber", "API-1",
-                "gender", "FEMALE",
+                "gender", "MALE",
                 "phoneNumber", "010-1111-2222"
         ));
 
