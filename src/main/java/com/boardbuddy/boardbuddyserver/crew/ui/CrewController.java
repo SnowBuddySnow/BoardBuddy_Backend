@@ -67,6 +67,14 @@ public class CrewController {
         return ApiResponse.success(200, "Current crew applications", crewService.listMyApplications(accountId));
     }
 
+    @GetMapping("/discover")
+    public ApiResponse<List<CrewService.CrewDiscoveryView>> discover(
+            @CurrentAccount Long accountId,
+            @RequestParam(defaultValue = "") String query
+    ) {
+        return ApiResponse.success(200, "Discoverable crews", crewService.discoverCrews(accountId, query));
+    }
+
     @PostMapping("/{crewId}/applications")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<Void> apply(

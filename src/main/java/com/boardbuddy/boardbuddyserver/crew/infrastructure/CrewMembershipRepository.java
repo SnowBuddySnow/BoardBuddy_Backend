@@ -32,4 +32,6 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
     );
 
     List<CrewMembership> findAllByCrewAndStatus(CoreCrew crew, CrewMembershipStatus status);
+
+    long countByCrewAndStatus(CoreCrew crew, CrewMembershipStatus status);
 }

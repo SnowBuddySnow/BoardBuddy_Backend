@@ -10,6 +10,8 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication;
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
@@ -30,6 +32,7 @@ import java.time.LocalTime;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -107,6 +110,26 @@ public class CrewService {
         return applicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
                 .stream()
                 .map(MyApplicationView::from)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CrewDiscoveryView> discoverCrews(Long accountId, String query) {
+        requireAccount(accountId);
+        String normalizedQuery = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        return crewRepository.findAllByStatusAndApprovalStatusOrderByNameAsc(
+                        CrewStatus.ACTIVE,
+                        CrewApprovalStatus.APPROVED
+                ).stream()
+                .filter(crew -> normalizedQuery.isEmpty()
+                        || containsIgnoreCase(crew.getName(), normalizedQuery)
+                        || containsIgnoreCase(crew.getPublicCode(), normalizedQuery)
+                        || (crew.getAffiliatedSchool() != null
+                        && containsIgnoreCase(crew.getAffiliatedSchool().getName(), normalizedQuery)))
+                .map(crew -> CrewDiscoveryView.from(
+                        crew,
+                        membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)
+                ))
                 .toList();
     }
 
@@ -363,6 +386,10 @@ public class CrewService {
         return second != null && !second.isBlank() ? second : null;
     }
 
+    private boolean containsIgnoreCase(String value, String normalizedQuery) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(normalizedQuery);
+    }
+
     public record UpdateCrewCommand(
             String name,
             String crewName,
@@ -478,6 +505,28 @@ public class CrewService {
                     application.getStatus().name(),
                     application.getCreatedAt(),
                     application.getProcessedAt()
+            );
+        }
+    }
+
+    public record CrewDiscoveryView(
+            Long crewId,
+            String crewCode,
+            String crewName,
+            Long schoolId,
+            String schoolName,
+            long memberCount,
+            String profileImageUrl
+    ) {
+        static CrewDiscoveryView from(CoreCrew crew, long memberCount) {
+            return new CrewDiscoveryView(
+                    crew.getId(),
+                    crew.getPublicCode(),
+                    crew.getName(),
+                    crew.getAffiliatedSchool() == null ? null : crew.getAffiliatedSchool().getId(),
+                    crew.getAffiliatedSchool() == null ? null : crew.getAffiliatedSchool().getName(),
+                    memberCount,
+                    crew.getProfileImageUrl()
             );
         }
     }
