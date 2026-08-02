@@ -26,7 +26,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class ReservationGuest {
+public class ReservationGuest extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -45,4 +45,9 @@ public class ReservationGuest {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    @Override
+    protected String publicCodePrefix() {
+        return "GU";
+    }
 }

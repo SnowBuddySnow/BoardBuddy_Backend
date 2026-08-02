@@ -28,7 +28,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class Strike {
+public class Strike extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -62,4 +62,9 @@ public class Strike {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    @Override
+    protected String publicCodePrefix() {
+        return "ST";
+    }
 }

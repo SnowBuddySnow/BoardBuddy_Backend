@@ -31,6 +31,7 @@ boardbuddy:
     # Leave empty outside the developer's environment: nobody can add schools.
     # Production must explicitly set SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS (for example: "42").
     developer-account-ids: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:}
+    import-enabled: ${SCHOOL_IMPORT_ENABLED:false}
   auth:
     jwt:
       secret: ${JWT_SECRET:boardbuddy-development-jwt-secret-minimum-32-chars}

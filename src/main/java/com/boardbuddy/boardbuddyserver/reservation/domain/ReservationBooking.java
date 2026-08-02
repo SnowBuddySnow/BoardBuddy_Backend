@@ -42,7 +42,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class ReservationBooking {
+public class ReservationBooking extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -158,5 +158,10 @@ public class ReservationBooking {
             throw new IllegalStateException("Teaching can only be changed for an active member reservation");
         }
         this.teachingRequested = teachingRequested;
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "RS";
     }
 }

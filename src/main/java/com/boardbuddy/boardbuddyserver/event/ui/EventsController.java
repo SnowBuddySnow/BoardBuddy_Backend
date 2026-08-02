@@ -472,6 +472,7 @@ public class EventsController {
 
     public record EventResponse(
             Long id,
+            String eventCode,
             String title,
             String description,
             String activityType,
@@ -501,6 +502,7 @@ public class EventsController {
         public static EventResponse from(Event event, Long joinedCount, String organizerGroupName, ParticipantStatus currentUserStatus) {
             return new EventResponse(
                     event.getId(),
+                    event.getPublicCode(),
                     event.getTitle(),
                     event.getDescription(),
                     event.getActivityType(),
@@ -532,6 +534,7 @@ public class EventsController {
 
     public record ParticipantResponse(
             Long id,
+            String participantCode,
             Long eventId,
             Long userId,
             ParticipantStatus status,
@@ -546,6 +549,7 @@ public class EventsController {
         public static ParticipantResponse from(EventParticipant participant) {
             return new ParticipantResponse(
                     participant.getId(),
+                    participant.getPublicCode(),
                     participant.getEvent().getId(),
                     participant.getAccount().getId(),
                     participant.getStatus(),
@@ -574,6 +578,7 @@ public class EventsController {
 
     public record ConsentItemResponse(
             Long id,
+            String consentItemCode,
             ConsentCategory category,
             String title,
             String content,
@@ -585,6 +590,7 @@ public class EventsController {
         static ConsentItemResponse from(EventConsentItem item) {
             return new ConsentItemResponse(
                     item.getId(),
+                    item.getPublicCode(),
                     item.getCategory(),
                     item.getTitle(),
                     item.getContent(),

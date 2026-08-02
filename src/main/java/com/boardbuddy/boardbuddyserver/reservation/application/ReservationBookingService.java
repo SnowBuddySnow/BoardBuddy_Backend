@@ -185,6 +185,7 @@ public class ReservationBookingService {
         ReservationBooking persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking);
         return new ReservationBookingResult(
                 persistedBooking.getId(),
+                persistedBooking.getPublicCode(),
                 persistedBooking.getStatus(),
                 persistedBooking.getWaitlistPosition(),
                 attempt
@@ -204,7 +205,9 @@ public class ReservationBookingService {
 
         ReservationBooking canceled = reservationDay.cancelBooking(reservationId, requester);
         reservationDayRepository.saveAndFlush(reservationDay);
-        return new ReservationBookingResult(canceled.getId(), canceled.getStatus(), canceled.getWaitlistPosition(), attempt);
+        return new ReservationBookingResult(
+                canceled.getId(), canceled.getPublicCode(), canceled.getStatus(), canceled.getWaitlistPosition(), attempt
+        );
     }
 
     private ReservationBooking findPersistedActiveBooking(

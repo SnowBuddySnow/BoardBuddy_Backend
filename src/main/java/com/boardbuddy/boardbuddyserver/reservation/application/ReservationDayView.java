@@ -44,6 +44,7 @@ public record ReservationDayView(
 
     public record ReservationBookingView(
             Long reservationId,
+            String reservationCode,
             Long participantAccountId,
             Long guestId,
             Long requestedByAccountId,
@@ -55,6 +56,7 @@ public record ReservationDayView(
         static ReservationBookingView from(ReservationBooking booking, boolean includeManagementDetails) {
             return new ReservationBookingView(
                     booking.getId(),
+                    booking.getPublicCode(),
                     booking.getParticipantAccount() == null ? null : booking.getParticipantAccount().getId(),
                     booking.getGuest() == null ? null : booking.getGuest().getId(),
                     booking.getRequestedByAccount().getId(),

@@ -14,7 +14,7 @@ import java.util.Set;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class NotificationMessage {
+public class NotificationMessage extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @Column(nullable = false, length = 60) private String type;
     @Enumerated(EnumType.STRING) @Column(name = "sender_type", nullable = false, length = 20) private NotificationSenderType senderType;
@@ -29,4 +29,9 @@ public class NotificationMessage {
     @Enumerated(EnumType.STRING) @Column(name = "channel", nullable = false, length = 20)
     @Builder.Default private Set<NotificationChannel> channels = new LinkedHashSet<>();
     @CreationTimestamp @Column(name = "created_at", nullable = false, updatable = false) private LocalDateTime createdAt;
+
+    @Override
+    protected String publicCodePrefix() {
+        return "NO";
+    }
 }

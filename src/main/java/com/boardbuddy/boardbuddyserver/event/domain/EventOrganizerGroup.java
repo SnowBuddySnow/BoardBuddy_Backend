@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class EventOrganizerGroup {
+public class EventOrganizerGroup extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -38,4 +38,9 @@ public class EventOrganizerGroup {
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
+
+    @Override
+    protected String publicCodePrefix() {
+        return "OG";
+    }
 }

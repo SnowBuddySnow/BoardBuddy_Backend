@@ -25,7 +25,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class ManagerActionLog {
+public class ManagerActionLog extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,4 +52,9 @@ public class ManagerActionLog {
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    @Override
+    protected String publicCodePrefix() {
+        return "AL";
+    }
 }

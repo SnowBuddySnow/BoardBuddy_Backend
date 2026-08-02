@@ -153,9 +153,9 @@ public class OrganizerGroupsController {
 
     public record InviteManagerRequest(@NotNull Long userId, @NotNull EventOrganizerGroupRole role) {}
 
-    public record GroupResponse(Long id, String name) {
+    public record GroupResponse(Long id, String groupCode, String name) {
         static GroupResponse from(EventOrganizerGroup group) {
-            return new GroupResponse(group.getId(), group.getName());
+            return new GroupResponse(group.getId(), group.getPublicCode(), group.getName());
         }
     }
 
@@ -182,6 +182,7 @@ public class OrganizerGroupsController {
 
     public record InvitationResponse(
             Long id,
+            String invitationCode,
             Long groupId,
             String groupName,
             Long invitedAccountId,
@@ -195,6 +196,7 @@ public class OrganizerGroupsController {
         static InvitationResponse from(EventOrganizerGroupInvitation invitation) {
             return new InvitationResponse(
                     invitation.getId(),
+                    invitation.getPublicCode(),
                     invitation.getEventOrganizerGroup().getId(),
                     invitation.getEventOrganizerGroup().getName(),
                     invitation.getInvitedAccount().getId(),

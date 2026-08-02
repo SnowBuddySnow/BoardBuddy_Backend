@@ -36,9 +36,12 @@ public class AuthApiController {
             @RequestHeader("Authorization") String authorization
     ) {
         OAuthLoginResult result = oauthAccountService.login(parseProvider(provider), extractBearerToken(authorization));
+        String accountCode = accountRepository.findById(result.accountId())
+                .orElseThrow(() -> new IllegalArgumentException("Authenticated account not found"))
+                .getPublicCode();
 
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "OAuth login resolved", OAuthLoginResponse.from(result)));
+                .body(ApiResponse.success(201, "OAuth login resolved", OAuthLoginResponse.from(result, accountCode)));
     }
 
     @PostMapping("/refresh")
@@ -78,6 +81,7 @@ public class AuthApiController {
 
     public record OAuthLoginResponse(
             Long accountId,
+            String accountCode,
             AccountStatus status,
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
@@ -85,9 +89,10 @@ public class AuthApiController {
             String accessToken,
             String refreshToken
     ) {
-        static OAuthLoginResponse from(OAuthLoginResult result) {
+        static OAuthLoginResponse from(OAuthLoginResult result, String accountCode) {
             return new OAuthLoginResponse(
                     result.accountId(),
+                    accountCode,
                     result.status(),
                     result.userType(),
                     result.universityVerificationStatus(),

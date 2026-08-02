@@ -32,7 +32,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class AttendanceRecord {
+public class AttendanceRecord extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -69,5 +69,10 @@ public class AttendanceRecord {
         this.markedByAccount = manager;
         this.note = note;
         this.markedAt = LocalDateTime.now();
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "AT";
     }
 }

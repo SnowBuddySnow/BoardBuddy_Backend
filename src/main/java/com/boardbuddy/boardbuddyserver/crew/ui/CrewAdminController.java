@@ -112,14 +112,15 @@ public class CrewAdminController {
             boolean developerAccess
     ) { }
 
-    public record SchoolResponse(Long id, String name) {
+    public record SchoolResponse(Long id, String schoolCode, String name) {
         static SchoolResponse from(School school) {
-            return new SchoolResponse(school.getId(), school.getName());
+            return new SchoolResponse(school.getId(), school.getPublicCode(), school.getName());
         }
     }
 
     public record CrewResponse(
             Long id,
+            String crewCode,
             String name,
             Long schoolId,
             String schoolName,
@@ -143,7 +144,7 @@ public class CrewAdminController {
         static CrewResponse from(CoreCrew crew) {
             School school = crew.getAffiliatedSchool();
             return new CrewResponse(
-                    crew.getId(), crew.getName(), school == null ? null : school.getId(),
+                    crew.getId(), crew.getPublicCode(), crew.getName(), school == null ? null : school.getId(),
                     school == null ? null : school.getName(), crew.getStatus(), crew.getApprovalStatus(),
                     crew.getRequestedBy() == null ? null : crew.getRequestedBy().getId(),
                     crew.getReviewedBy() == null ? null : crew.getReviewedBy().getId(),

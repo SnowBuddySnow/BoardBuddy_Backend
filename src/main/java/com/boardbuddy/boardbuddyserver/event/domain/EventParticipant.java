@@ -30,7 +30,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class EventParticipant {
+public class EventParticipant extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -132,5 +132,10 @@ public class EventParticipant {
         this.cancelledAt = cancelledAt;
         this.consentDueAt = null;
         this.cancellationReason = "CONSENT_DEADLINE_EXPIRED";
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "EP";
     }
 }

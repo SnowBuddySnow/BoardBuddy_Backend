@@ -44,9 +44,11 @@ public class GuestController {
             @NotBlank @Pattern(regexp = "[0-9 -]{10,20}") String phoneNumber
     ) { }
 
-    public record GuestResponse(Long id, String name, String phoneNumber, LocalDateTime createdAt) {
+    public record GuestResponse(Long id, String guestCode, String name, String phoneNumber, LocalDateTime createdAt) {
         static GuestResponse from(ReservationGuest guest) {
-            return new GuestResponse(guest.getId(), guest.getName(), guest.getPhoneNumber(), guest.getCreatedAt());
+            return new GuestResponse(
+                    guest.getId(), guest.getPublicCode(), guest.getName(), guest.getPhoneNumber(), guest.getCreatedAt()
+            );
         }
     }
 }

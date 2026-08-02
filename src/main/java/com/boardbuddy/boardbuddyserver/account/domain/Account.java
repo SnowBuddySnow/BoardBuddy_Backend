@@ -25,7 +25,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class Account {
+public class Account extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -76,5 +76,10 @@ public class Account {
 
     public void delete() {
         this.status = AccountStatus.DELETED;
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "US";
     }
 }

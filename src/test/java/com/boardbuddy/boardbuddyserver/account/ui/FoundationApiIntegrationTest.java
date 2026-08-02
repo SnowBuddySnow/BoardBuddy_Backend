@@ -10,8 +10,12 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay;
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
+import com.boardbuddy.boardbuddyserver.account.domain.SchoolAlias;
+import com.boardbuddy.boardbuddyserver.account.domain.SchoolEmailDomain;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolAliasRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository;
@@ -92,6 +96,12 @@ class FoundationApiIntegrationTest {
     private SchoolRepository schoolRepository;
 
     @Autowired
+    private SchoolAliasRepository schoolAliasRepository;
+
+    @Autowired
+    private SchoolEmailDomainRepository schoolEmailDomainRepository;
+
+    @Autowired
     private FoundationJwtService jwtService;
 
     @Autowired
@@ -111,6 +121,7 @@ class FoundationApiIntegrationTest {
                         .content(socialPayload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING_PROFILE"))
+                .andExpect(jsonPath("$.data.accountCode").value(org.hamcrest.Matchers.matchesPattern("US-[0-9A-HJKMNP-TV-Z]{8}")))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -214,6 +225,7 @@ class FoundationApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.results[0].success").value(true))
                 .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.data.results[0].reservationCode").value(org.hamcrest.Matchers.matchesPattern("RS-[0-9A-HJKMNP-TV-Z]{8}")))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
@@ -228,6 +240,7 @@ class FoundationApiIntegrationTest {
                         .header("Authorization", bearer(account)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.crewId").value(crew.getId()))
+                .andExpect(jsonPath("$.data.crewCode").value(crew.getPublicCode()))
                 .andExpect(jsonPath("$.data.role").value("CREW_MEMBER"));
 
         mockMvc.perform(post("/api/crews/{crewId}/reservations/{reservationId}/teaching",
@@ -278,6 +291,41 @@ class FoundationApiIntegrationTest {
                 .orElseThrow();
         assertThat(reservationDay.getBookings().stream().filter(b -> b.getStatus() == ReservationStatus.CONFIRMED).count())
                 .isEqualTo(1);
+    }
+
+    @Test
+    void schoolCatalogSearchesAliasesAndReturnsDomainsAndStableCode() throws Exception {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .build());
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Korea Advanced Institute of Science and Technology")
+                .build());
+        schoolAliasRepository.saveAndFlush(SchoolAlias.builder()
+                .school(school)
+                .alias("KAIST")
+                .normalizedAlias("kaist")
+                .build());
+        schoolEmailDomainRepository.saveAndFlush(SchoolEmailDomain.builder()
+                .school(school)
+                .domain("kaist.ac.kr")
+                .build());
+
+        mockMvc.perform(get("/api/schools")
+                        .queryParam("query", "KAIST")
+                        .header("Authorization", bearer(account)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.data[?(@.schoolCode == '" + school.getPublicCode() + "')].name"
+                ).value(org.hamcrest.Matchers.hasItem(school.getName())))
+                .andExpect(jsonPath(
+                        "$.data[?(@.schoolCode == '" + school.getPublicCode() + "')].aliases[0]"
+                ).value(org.hamcrest.Matchers.hasItem("KAIST")))
+                .andExpect(jsonPath(
+                        "$.data[?(@.schoolCode == '" + school.getPublicCode() + "')].emailDomains[0]"
+                ).value(org.hamcrest.Matchers.hasItem("kaist.ac.kr")));
+
+        assertThat(school.getPublicCode()).matches("SC-[0-9A-HJKMNP-TV-Z]{8}");
     }
 
     private String bearer(Account account) {

@@ -15,6 +15,8 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
       SPRING_FLYWAY_ENABLED: "true"
       SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:-}
+      SCHOOL_IMPORT_ENABLED: ${SCHOOL_IMPORT_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
       # Backward-compatible for existing deployments. A separately generated
       # PHONE_VERIFICATION_CODE_PEPPER remains preferred, but deriving a

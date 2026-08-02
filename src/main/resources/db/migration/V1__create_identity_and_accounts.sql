@@ -1,5 +1,6 @@
 CREATE TABLE `accounts` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
   `user_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'GENERAL',
   `university_verification_status` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NOT_VERIFIED',
@@ -8,6 +9,7 @@ CREATE TABLE `accounts` (
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `is_platform_admin` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_accounts_public_code` (`public_code`),
   KEY `idx_accounts_user_type` (`user_type`),
   CONSTRAINT `chk_accounts_status` CHECK ((`status` in (_utf8mb4'PENDING_PROFILE',_utf8mb4'ACTIVE',_utf8mb4'SUSPENDED',_utf8mb4'DELETED')))
 ) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -58,6 +60,7 @@ CREATE TABLE phone_verification_challenges (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE notification_messages (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     type VARCHAR(60) NOT NULL,
     sender_type VARCHAR(20) NOT NULL,
     sender_account_id BIGINT NULL,
@@ -68,6 +71,7 @@ CREATE TABLE notification_messages (
     expires_at DATETIME(6) NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_notification_messages_public_code UNIQUE (public_code),
     CONSTRAINT fk_notification_sender FOREIGN KEY (sender_account_id) REFERENCES accounts (id),
     CONSTRAINT chk_notification_sender CHECK (sender_type IN ('DEVELOPER', 'SYSTEM', 'MANAGER'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

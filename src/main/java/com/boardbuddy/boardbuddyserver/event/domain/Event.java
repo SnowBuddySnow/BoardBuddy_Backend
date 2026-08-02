@@ -30,7 +30,7 @@ import java.math.BigDecimal;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class Event {
+public class Event extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -220,5 +220,10 @@ public class Event {
         this.paymentDeadlineAt = paymentDeadlineAt;
         this.paymentInstructions = paymentInstructions;
         this.refundPolicy = refundPolicy;
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "EV";
     }
 }

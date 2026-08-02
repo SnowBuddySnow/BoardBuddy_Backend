@@ -372,6 +372,7 @@ public class CrewService {
     public record CrewView(
             Long crewId,
             Long crew_id,
+            String crewCode,
             String crewName,
             String name,
             String univ,
@@ -396,7 +397,7 @@ public class CrewService {
     ) {
         static CrewView from(CoreCrew crew, CrewMembership membership, String captainName, int memberCount) {
             return new CrewView(
-                    crew.getId(), crew.getId(), crew.getName(), crew.getName(),
+                    crew.getId(), crew.getId(), crew.getPublicCode(), crew.getName(), crew.getName(),
                     crew.getAffiliatedSchool() == null ? "" : crew.getAffiliatedSchool().getName(),
                     crew.getStatus().name(),
                     membership == null ? null : membership.getRole().name(),
@@ -410,10 +411,11 @@ public class CrewService {
         }
     }
 
-    public record MemberView(Long user_id, String name, String student_id, String role) {
+    public record MemberView(Long user_id, String user_code, String name, String student_id, String role) {
         static MemberView from(CrewMembership membership, AccountProfile profile) {
             return new MemberView(
                     membership.getAccount().getId(),
+                    membership.getAccount().getPublicCode(),
                     profile == null ? "" : profile.getDisplayName(),
                     profile == null || profile.getStudentNumber() == null ? "" : profile.getStudentNumber(),
                     membership.getRole().name()
@@ -423,7 +425,9 @@ public class CrewService {
 
     public record ApplicationView(
             Long applicationId,
+            String applicationCode,
             Long userId,
+            String userCode,
             String userName,
             String studentId,
             String profileImageUrl,
@@ -433,7 +437,9 @@ public class CrewService {
         static ApplicationView from(MembershipApplication application, AccountProfile profile) {
             return new ApplicationView(
                     application.getId(),
+                    application.getPublicCode(),
                     application.getAccount().getId(),
+                    application.getAccount().getPublicCode(),
                     profile == null ? "" : profile.getDisplayName(),
                     profile == null || profile.getStudentNumber() == null ? "" : profile.getStudentNumber(),
                     null,
@@ -445,7 +451,9 @@ public class CrewService {
 
     public record MyApplicationView(
             Long application_id,
+            String application_code,
             Long crew_id,
+            String crew_code,
             String crew_name,
             String status,
             LocalDateTime created_at,
@@ -454,7 +462,9 @@ public class CrewService {
         static MyApplicationView from(MembershipApplication application) {
             return new MyApplicationView(
                     application.getId(),
+                    application.getPublicCode(),
                     application.getCrew().getId(),
+                    application.getCrew().getPublicCode(),
                     application.getCrew().getName(),
                     application.getStatus().name(),
                     application.getCreatedAt(),
@@ -471,6 +481,7 @@ public class CrewService {
             LocalDate date,
             String status,
             Long reservation_id,
+            String reservation_code,
             Integer waiting_order,
             boolean teaching
     ) {
@@ -479,6 +490,7 @@ public class CrewService {
                     booking.getReservationDay().getReservationDate(),
                     booking.getStatus().name().toLowerCase(),
                     booking.getId(),
+                    booking.getPublicCode(),
                     booking.getWaitlistPosition(),
                     Boolean.TRUE.equals(booking.getTeachingRequested())
             );

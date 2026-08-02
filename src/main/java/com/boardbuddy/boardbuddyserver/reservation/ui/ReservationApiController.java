@@ -169,12 +169,13 @@ public class ReservationApiController {
 
     public record ReservationManagementResponse(
             Long reservationId,
+            String reservationCode,
             PaymentStatus paymentStatus,
             String managerMemo
     ) {
         static ReservationManagementResponse from(ReservationBooking booking) {
             return new ReservationManagementResponse(
-                    booking.getId(), booking.getPaymentStatus(), booking.getManagerMemo()
+                    booking.getId(), booking.getPublicCode(), booking.getPaymentStatus(), booking.getManagerMemo()
             );
         }
     }
@@ -189,6 +190,7 @@ public class ReservationApiController {
     public record ReservationResultResponse(
             LocalDate date,
             Long reservationId,
+            String reservationCode,
             ReservationStatus status,
             Integer waitlistPosition,
             int attempts,
@@ -199,6 +201,7 @@ public class ReservationApiController {
             return new ReservationResultResponse(
                     date,
                     result.reservationId(),
+                    result.reservationCode(),
                     result.status(),
                     result.waitlistPosition(),
                     result.attempts(),
@@ -208,7 +211,7 @@ public class ReservationApiController {
         }
 
         static ReservationResultResponse failed(LocalDate date, String message) {
-            return new ReservationResultResponse(date, null, null, null, 0, false, message);
+            return new ReservationResultResponse(date, null, null, null, null, 0, false, message);
         }
     }
 
@@ -242,6 +245,7 @@ public class ReservationApiController {
 
     public record ReservationBookingResponse(
             Long reservationId,
+            String reservationCode,
             Long participantAccountId,
             Long guestId,
             Long requestedByAccountId,
@@ -253,6 +257,7 @@ public class ReservationApiController {
         static ReservationBookingResponse from(ReservationDayView.ReservationBookingView view) {
             return new ReservationBookingResponse(
                     view.reservationId(),
+                    view.reservationCode(),
                     view.participantAccountId(),
                     view.guestId(),
                     view.requestedByAccountId(),

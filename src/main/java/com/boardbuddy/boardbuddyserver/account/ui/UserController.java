@@ -79,10 +79,11 @@ public class UserController {
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
     }
 
-    public record CrewSummary(Long crewId, String crewName) { }
+    public record CrewSummary(Long crewId, String crewCode, String crewName) { }
 
     public record UserResponse(
             Long userId,
+            String userCode,
             String name,
             String email,
             String role,
@@ -110,6 +111,7 @@ public class UserController {
         ) {
             return new UserResponse(
                     account.getId(),
+                    account.getPublicCode(),
                     profile == null ? "" : profile.getDisplayName(),
                     profile == null || profile.getEmail() == null ? "" : profile.getEmail(),
                     membership == null ? "MEMBER" : membership.getRole().name(),
@@ -128,6 +130,7 @@ public class UserController {
                     account.getUpdatedAt(),
                     membership == null ? null : new CrewSummary(
                             membership.getCrew().getId(),
+                            membership.getCrew().getPublicCode(),
                             membership.getCrew().getName()
                     )
             );
@@ -138,7 +141,9 @@ public class UserController {
             String date,
             String status,
             Long reservation_id,
+            String reservation_code,
             Long crew_id,
+            String crew_code,
             LocalDateTime created_at,
             boolean teaching,
             Integer waiting_order
@@ -148,7 +153,9 @@ public class UserController {
                     booking.getReservationDay().getReservationDate().toString(),
                     booking.getStatus().name().toLowerCase(),
                     booking.getId(),
+                    booking.getPublicCode(),
                     booking.getReservationDay().getCrew().getId(),
+                    booking.getReservationDay().getCrew().getPublicCode(),
                     booking.getCreatedAt(),
                     Boolean.TRUE.equals(booking.getTeachingRequested()),
                     booking.getWaitlistPosition()

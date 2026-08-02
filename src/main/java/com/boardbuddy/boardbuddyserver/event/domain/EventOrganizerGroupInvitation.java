@@ -29,7 +29,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class EventOrganizerGroupInvitation {
+public class EventOrganizerGroupInvitation extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -93,5 +93,10 @@ public class EventOrganizerGroupInvitation {
         if (this.status != OrganizerGroupInvitationStatus.PENDING) {
             throw new IllegalStateException("Invitation is no longer pending");
         }
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "OI";
     }
 }

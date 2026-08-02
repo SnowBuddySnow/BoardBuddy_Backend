@@ -150,6 +150,7 @@ public class AccountController {
 
     public record AccountResponse(
             Long accountId,
+            String accountCode,
             AccountStatus status,
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
@@ -158,6 +159,7 @@ public class AccountController {
         static AccountResponse from(Account account, String accessToken) {
             return new AccountResponse(
                     account.getId(),
+                    account.getPublicCode(),
                     account.getStatus(),
                     account.getUserType(),
                     account.getUniversityVerificationStatus(),
@@ -168,6 +170,7 @@ public class AccountController {
 
     public record AccountProfileResponse(
             Long accountId,
+            String accountCode,
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
             String displayName,
@@ -177,6 +180,7 @@ public class AccountController {
         static AccountProfileResponse from(AccountProfile profile, String accessToken, String refreshToken) {
             return new AccountProfileResponse(
                     profile.getAccountId(),
+                    profile.getAccount().getPublicCode(),
                     profile.getAccount().getUserType(),
                     profile.getAccount().getUniversityVerificationStatus(),
                     profile.getDisplayName(),

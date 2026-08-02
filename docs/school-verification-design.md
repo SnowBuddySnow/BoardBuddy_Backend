@@ -2,6 +2,62 @@
 
 `AccountProfile.school_id` is a claimed school, not proof of enrollment.
 
+## School catalog data
+
+The canonical school record intentionally stays small:
+
+- `schools`: generated `SC-XXXXXXXX` code, canonical name, and active flag
+- `school_aliases`: searchable abbreviations, former names, English/localized names
+- `school_email_domains`: one or more normalized email domains used for verification
+- `school_external_identifiers`: optional identifiers from external datasets, keyed by authority
+
+Aliases are unique within a school, but may be shared by different schools. Email domains are
+globally unique because a domain must resolve to only one school.
+
+School metadata is operator-managed through a disabled-by-default import endpoint. Enable it only
+for an explicit developer account:
+
+```dotenv
+SCHOOL_IMPORT_ENABLED=true
+SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS=42
+```
+
+Preview an import first (the endpoint defaults to `dryRun=true`):
+
+```bash
+curl -X POST 'https://api.example.com/api/admin/schools/import?dryRun=true' \
+  -H 'Authorization: Bearer YOUR_ACCESS_TOKEN' \
+  -H 'Content-Type: application/json' \
+  --data '{
+    "schools": [
+      {
+        "name": "Korea Advanced Institute of Science and Technology",
+        "active": true,
+        "aliases": ["KAIST", "한국과학기술원"],
+        "emailDomains": ["kaist.ac.kr"],
+        "externalIdentifiers": {
+          "OPERATOR": "kaist"
+        }
+      }
+    ]
+  }'
+```
+
+Apply the same payload with `dryRun=false`. Do not provide `schoolCode` when creating a school; the
+backend generates it. For an update, include the returned `SC-XXXXXXXX` value so renaming a school
+does not accidentally create a second record.
+
+The authenticated catalog endpoint supports canonical names, aliases, and stable codes:
+
+```bash
+curl 'https://api.example.com/api/schools?query=KAIST' \
+  -H 'Authorization: Bearer YOUR_ACCESS_TOKEN'
+```
+
+After importing production data, turn `SCHOOL_IMPORT_ENABLED` back off and restart the backend.
+
+## Enrollment verification
+
 The verification model should stay separate:
 
 - `account_id`: account requesting verification

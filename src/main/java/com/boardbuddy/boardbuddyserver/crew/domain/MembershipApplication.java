@@ -28,7 +28,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
-public class MembershipApplication {
+public class MembershipApplication extends com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -88,5 +88,10 @@ public class MembershipApplication {
         this.status = resolution;
         this.processedByMembership = processor;
         this.processedAt = processedAt;
+    }
+
+    @Override
+    protected String publicCodePrefix() {
+        return "MA";
     }
 }

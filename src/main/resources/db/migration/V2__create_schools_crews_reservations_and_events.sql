@@ -1,14 +1,62 @@
 CREATE TABLE `schools` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `active` tinyint(1) NOT NULL DEFAULT '1',
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_schools_public_code` (`public_code`),
   UNIQUE KEY `uq_schools_name` (`name`)
 ) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `school_aliases` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `school_id` bigint NOT NULL,
+  `alias` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `normalized_alias` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `alias_type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'SEARCH',
+  `locale` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_school_aliases_school_normalized` (`school_id`,`normalized_alias`),
+  KEY `idx_school_aliases_school` (`school_id`),
+  KEY `idx_school_aliases_search` (`normalized_alias`,`school_id`),
+  CONSTRAINT `fk_school_aliases_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_school_aliases_type` CHECK (`alias_type` in ('SEARCH','ABBREVIATION','FORMER_NAME','ENGLISH_NAME','LOCALIZED_NAME'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `school_email_domains` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `school_id` bigint NOT NULL,
+  `domain` varchar(253) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `verification_enabled` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_school_email_domains_domain` (`domain`),
+  KEY `idx_school_email_domains_school` (`school_id`),
+  CONSTRAINT `fk_school_email_domains_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `school_external_identifiers` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `school_id` bigint NOT NULL,
+  `authority` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `external_id` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_school_external_identifiers_authority_id` (`authority`,`external_id`),
+  UNIQUE KEY `uq_school_external_identifiers_school_authority` (`school_id`,`authority`),
+  KEY `idx_school_external_identifiers_school` (`school_id`),
+  CONSTRAINT `fk_school_external_identifiers_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `crews` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `affiliated_school_id` bigint DEFAULT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -30,6 +78,7 @@ CREATE TABLE `crews` (
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `pending_request_key` tinyint GENERATED ALWAYS AS ((case when (`approval_status` = _utf8mb4'PENDING') then 1 else NULL end)) STORED,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_crews_public_code` (`public_code`),
   UNIQUE KEY `uq_crews_affiliated_school_name` (`affiliated_school_id`,`name`),
   UNIQUE KEY `uq_crews_pending_requester` (`requested_by_account_id`,`pending_request_key`),
   KEY `idx_crews_affiliated_school` (`affiliated_school_id`),
@@ -74,20 +123,24 @@ CREATE TABLE `account_profiles` (
 
 CREATE TABLE `guests` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `phone_number` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_guests_public_code` (`public_code`),
   UNIQUE KEY `uq_guests_name_phone` (`name`,`phone_number`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `event_organizer_groups` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_event_organizer_groups_public_code` (`public_code`)
 ) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE event_global_policy (
@@ -156,6 +209,7 @@ CREATE TABLE `event_organizer_group_crews` (
 
 CREATE TABLE `event_organizer_group_invitations` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `event_organizer_group_id` bigint NOT NULL,
   `invited_account_id` bigint NOT NULL,
   `invited_crew_id` bigint NOT NULL,
@@ -167,6 +221,7 @@ CREATE TABLE `event_organizer_group_invitations` (
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `pending_key` tinyint GENERATED ALWAYS AS ((case when (`status` = _utf8mb4'PENDING') then 1 else NULL end)) STORED,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_event_organizer_group_invitations_public_code` (`public_code`),
   UNIQUE KEY `uq_pogi_pending_group_account` (`event_organizer_group_id`,`invited_account_id`,`pending_key`),
   KEY `fk_pogi_invited_crew` (`invited_crew_id`),
   KEY `fk_pogi_inviter` (`invited_by_account_id`),
@@ -199,6 +254,7 @@ CREATE TABLE `event_organizer_group_memberships` (
 
 CREATE TABLE events (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     title VARCHAR(100) NOT NULL,
     description TEXT NULL,
     activity_type VARCHAR(50) NULL,
@@ -233,6 +289,7 @@ CREATE TABLE events (
     chat_passcode VARCHAR(100) NULL,
     chat_instructions VARCHAR(1000) NULL,
     PRIMARY KEY (id),
+    CONSTRAINT uq_events_public_code UNIQUE (public_code),
     CONSTRAINT fk_pe_organizer_group FOREIGN KEY (organizer_group_id) REFERENCES event_organizer_groups (id) ON DELETE CASCADE,
     CONSTRAINT chk_events_planning_mode CHECK (planning_mode IN ('MANAGER_PLANNED', 'MEMBER_PLANNED')),
     CONSTRAINT chk_events_application_start CHECK (application_starts_at IS NULL OR application_starts_at < starts_at),
@@ -296,6 +353,7 @@ CREATE TABLE event_contacts (
 
 CREATE TABLE event_consent_items (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     event_id BIGINT NOT NULL,
     category VARCHAR(60) NOT NULL,
     title VARCHAR(200) NOT NULL,
@@ -307,6 +365,7 @@ CREATE TABLE event_consent_items (
     created_by_account_id BIGINT NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_event_consent_items_public_code UNIQUE (public_code),
     CONSTRAINT fk_event_consent_items_event
         FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
     CONSTRAINT fk_event_consent_items_creator
@@ -318,6 +377,7 @@ CREATE TABLE event_consent_items (
 
 CREATE TABLE event_participants (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     event_id BIGINT NOT NULL,
     user_id BIGINT NOT NULL,
     status VARCHAR(20) NOT NULL,
@@ -332,6 +392,7 @@ CREATE TABLE event_participants (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_event_participants_public_code UNIQUE (public_code),
     KEY idx_event_participants_consent_expiry (status, consent_due_at),
     CONSTRAINT fk_pp_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
     CONSTRAINT fk_pp_user FOREIGN KEY (user_id) REFERENCES accounts (id) ON DELETE CASCADE,
@@ -364,6 +425,7 @@ CREATE TABLE event_participant_consents (
 
 CREATE TABLE attendance_records (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     event_participant_id BIGINT NOT NULL,
     status VARCHAR(30) NOT NULL,
     marked_at DATETIME(6) NULL,
@@ -372,6 +434,7 @@ CREATE TABLE attendance_records (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_attendance_records_public_code UNIQUE (public_code),
     CONSTRAINT fk_attendance_participant FOREIGN KEY (event_participant_id) REFERENCES event_participants (id) ON DELETE CASCADE,
     CONSTRAINT fk_attendance_marker FOREIGN KEY (marked_by_account_id) REFERENCES accounts (id),
     CONSTRAINT uq_attendance_participant UNIQUE (event_participant_id),
@@ -380,6 +443,7 @@ CREATE TABLE attendance_records (
 
 CREATE TABLE manager_action_logs (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     manager_account_id BIGINT NOT NULL,
     target_account_id BIGINT NULL,
     event_id BIGINT NULL,
@@ -387,6 +451,7 @@ CREATE TABLE manager_action_logs (
     reason VARCHAR(500) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_manager_action_logs_public_code UNIQUE (public_code),
     CONSTRAINT fk_manager_logs_manager FOREIGN KEY (manager_account_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT fk_manager_logs_target FOREIGN KEY (target_account_id) REFERENCES accounts (id) ON DELETE SET NULL,
     CONSTRAINT fk_manager_logs_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
@@ -394,6 +459,7 @@ CREATE TABLE manager_action_logs (
 
 CREATE TABLE `membership_applications` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `account_id` bigint NOT NULL,
   `crew_id` bigint NOT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -403,6 +469,7 @@ CREATE TABLE `membership_applications` (
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   `pending_key` tinyint GENERATED ALWAYS AS ((case when (`status` = _utf8mb4'PENDING') then 1 else NULL end)) STORED,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_membership_applications_public_code` (`public_code`),
   UNIQUE KEY `uq_membership_applications_pending` (`account_id`,`crew_id`,`pending_key`),
   KEY `fk_membership_applications_processor` (`processed_by_membership_id`),
   KEY `idx_membership_applications_crew_status` (`crew_id`,`status`,`created_at`),
@@ -414,6 +481,7 @@ CREATE TABLE `membership_applications` (
 
 CREATE TABLE `reservations` (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
   `reservation_day_id` bigint NOT NULL,
   `participant_account_id` bigint DEFAULT NULL,
   `guest_id` bigint DEFAULT NULL,
@@ -432,6 +500,7 @@ CREATE TABLE `reservations` (
   `active_participant_key` tinyint GENERATED ALWAYS AS ((case when ((`status` <> _utf8mb4'CANCELED') and (`participant_account_id` is not null)) then 1 else NULL end)) STORED,
   `active_guest_key` tinyint GENERATED ALWAYS AS ((case when ((`status` <> _utf8mb4'CANCELED') and (`guest_id` is not null)) then 1 else NULL end)) STORED,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_reservations_public_code` (`public_code`),
   UNIQUE KEY `uq_reservations_active_day_account` (`reservation_day_id`,`participant_account_id`,`active_participant_key`),
   UNIQUE KEY `uq_reservations_active_day_guest` (`reservation_day_id`,`guest_id`,`active_guest_key`),
   KEY `idx_reservations_day_status_created` (`reservation_day_id`,`status`,`created_at`),
@@ -450,6 +519,7 @@ CREATE TABLE `reservations` (
 
 CREATE TABLE restrictions (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     account_id BIGINT NOT NULL,
     type VARCHAR(30) NOT NULL,
     reason VARCHAR(200) NOT NULL,
@@ -459,6 +529,7 @@ CREATE TABLE restrictions (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_restrictions_public_code UNIQUE (public_code),
     CONSTRAINT fk_restrictions_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT chk_restrictions_type CHECK (type IN ('EVENT_JOIN')),
     CONSTRAINT chk_restrictions_status CHECK (status IN ('ACTIVE', 'EXPIRED', 'REVOKED')),
@@ -467,6 +538,7 @@ CREATE TABLE restrictions (
 
 CREATE TABLE strikes (
     id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
     account_id BIGINT NOT NULL,
     event_id BIGINT NOT NULL,
     reason VARCHAR(100) NOT NULL,
@@ -476,6 +548,7 @@ CREATE TABLE strikes (
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
+    CONSTRAINT uq_strikes_public_code UNIQUE (public_code),
     CONSTRAINT fk_strikes_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT fk_strikes_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
     CONSTRAINT chk_strikes_status CHECK (status IN ('ACTIVE', 'EXCUSED', 'EXPIRED', 'REVOKED')),

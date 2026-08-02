@@ -110,8 +110,8 @@ public class NotificationService {
     public record CreateCommand(String type, String title, String body, String actionUrl, Set<NotificationChannel> channels, LocalDateTime publishedAt, LocalDateTime expiresAt) {}
     public record ManagerCreateCommand(NotificationAudienceType audienceType, List<Long> accountIds, CreateCommand message) {}
     public record Feed(List<Item> items, int unreadCount) {}
-    public record Item(Long id, String type, NotificationAudienceType audienceType, NotificationSenderType senderType, String title,
+    public record Item(Long id, String notificationCode, String type, NotificationAudienceType audienceType, NotificationSenderType senderType, String title,
                        String body, String actionUrl, Set<NotificationChannel> channels, LocalDateTime publishedAt, boolean read) {
-        static Item from(NotificationMessage n, NotificationReceipt r, NotificationAudienceType audienceType) { return new Item(n.getId(), n.getType(), audienceType, n.getSenderType(), n.getTitle(), n.getBody(), n.getActionUrl(), n.getChannels(), n.getPublishedAt(), r != null && r.getReadAt() != null); }
+        static Item from(NotificationMessage n, NotificationReceipt r, NotificationAudienceType audienceType) { return new Item(n.getId(), n.getPublicCode(), n.getType(), audienceType, n.getSenderType(), n.getTitle(), n.getBody(), n.getActionUrl(), n.getChannels(), n.getPublishedAt(), r != null && r.getReadAt() != null); }
     }
 }
