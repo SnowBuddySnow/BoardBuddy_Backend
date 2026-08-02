@@ -129,9 +129,6 @@ class FoundationApiIntegrationTest {
         JsonNode socialJson = objectMapper.readTree(socialResponse);
         long accountId = socialJson.path("data").path("accountId").asLong();
         String accessToken = socialJson.path("data").path("accessToken").asText();
-        School school = schoolRepository.saveAndFlush(School.builder()
-                .name("KAIST")
-                .build());
         Account pendingAccount = accountRepository.findById(accountId).orElseThrow();
         verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
                 .account(pendingAccount)
@@ -140,11 +137,8 @@ class FoundationApiIntegrationTest {
                 .build());
 
         String profilePayload = objectMapper.writeValueAsString(Map.of(
-                "userType", "KUSBF",
                 "displayName", "Api Member",
                 "email", "member@example.com",
-                "schoolId", school.getId(),
-                "studentNumber", "API-1",
                 "gender", "MALE",
                 "phoneNumber", "010-1111-2222"
         ));
@@ -173,8 +167,7 @@ class FoundationApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userId").value(accountId))
                 .andExpect(jsonPath("$.data.name").value("Api Member"))
-                .andExpect(jsonPath("$.data.userType").value("KUSBF"))
-                .andExpect(jsonPath("$.data.school").value("KAIST"));
+                .andExpect(jsonPath("$.data.userType").value("GENERAL"));
 
         assertThat(accountRepository.findById(accountId)).get()
                 .extracting(Account::getStatus)

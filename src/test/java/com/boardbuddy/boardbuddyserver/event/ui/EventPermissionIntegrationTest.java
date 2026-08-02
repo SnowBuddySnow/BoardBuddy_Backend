@@ -4,7 +4,6 @@ import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
-import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
@@ -762,38 +761,25 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
-    void kusbfEventRequiresKusbfUserWithActiveKusbfCrew() throws Exception {
+    void kusbfEventRequiresActiveKusbfCrewMembershipRegardlessOfLegacyUserType() throws Exception {
         School school = saveSchool();
-        Account generalUser = saveProfiledAccount(school);
-        Account kusbfUser = transactionTemplate.execute(status -> {
-            Account account = accountRepository.saveAndFlush(Account.builder()
-                    .status(AccountStatus.ACTIVE)
-                    .userType(AccountType.KUSBF)
-                    .build());
-            accountProfileRepository.saveAndFlush(AccountProfile.builder()
-                    .account(account)
-                    .displayName("KUSBF User " + nextValue())
-                    .gender(ProfileGender.FEMALE)
-                    .school(school)
-                    .studentNumber("K" + nextValue())
-                    .build());
-            return account;
-        });
+        Account unassociatedUser = saveProfiledAccount(school);
+        Account crewMember = saveProfiledAccount(school);
 
         CoreCrew kusbfCrew = saveCrew(school);
-        makeCrewMember(kusbfUser, kusbfCrew);
+        makeCrewMember(crewMember, kusbfCrew);
 
         EventOrganizerGroup group = saveOrganizerGroup();
         Account creator = saveAccount();
         Event event = saveEvent(creator, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN, true);
 
         mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
-                        .header("Authorization", bearer(generalUser)))
+                        .header("Authorization", bearer(unassociatedUser)))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("KUSBF event requires a KUSBF account with an active KUSBF crew"));
+                .andExpect(jsonPath("$.message").value("KUSBF event requires membership in an active KUSBF-associated crew"));
 
         mockMvc.perform(post("/api/events/{eventId}/join", event.getId())
-                        .header("Authorization", bearer(kusbfUser)))
+                        .header("Authorization", bearer(crewMember)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("JOINED"));
     }

@@ -5,13 +5,11 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
-import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
-import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import java.time.LocalDateTime;
@@ -49,9 +47,6 @@ class AccountServiceTest {
     private SocialIdentityRepository socialIdentityRepository;
 
     @jakarta.annotation.Resource
-    private SchoolRepository schoolRepository;
-
-    @jakarta.annotation.Resource
     private VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
 
     @jakarta.annotation.Resource
@@ -82,9 +77,6 @@ class AccountServiceTest {
                 "member@example.com",
                 null
         ));
-        School school = schoolRepository.saveAndFlush(School.builder()
-                .name("KAIST")
-                .build());
         verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
                 .account(account)
                 .normalizedPhoneNumber("+821000000000")
@@ -97,7 +89,7 @@ class AccountServiceTest {
                         AccountType.KUSBF,
                         "Jane",
                         "jane@example.com",
-                        school.getId(),
+                        999L,
                         "20260001",
                         ProfileGender.FEMALE,
                         "010-0000-0000"
@@ -105,19 +97,20 @@ class AccountServiceTest {
         );
 
         assertThat(profile.getAccountId()).isEqualTo(account.getId());
-        assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
+        assertThat(profile.getSchool()).isNull();
+        assertThat(profile.getStudentNumber()).isNull();
         assertThat(profile.getEmail()).isEqualTo("jane@example.com");
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
                 .satisfies(saved -> {
                     assertThat(saved.getStatus()).isEqualTo(AccountStatus.ACTIVE);
-                    assertThat(saved.getUserType()).isEqualTo(AccountType.KUSBF);
+                    assertThat(saved.getUserType()).isEqualTo(AccountType.GENERAL);
                 });
     }
 
     @Test
-    void kusbfProfileRequiresSchoolAndStudentNumber() {
+    void legacyKusbfProfileRequestIsNormalizedToGeneralUser() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.NAVER,
                 "naver-456",
@@ -125,7 +118,13 @@ class AccountServiceTest {
                 null
         ));
 
-        assertThatThrownBy(() -> accountService.completeProfile(
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(account)
+                .normalizedPhoneNumber("+821000000000")
+                .verifiedAt(LocalDateTime.now())
+                .build());
+
+        AccountProfile profile = accountService.completeProfile(
                 account.getId(),
                 new AccountProfileCommand(
                         AccountType.KUSBF,
@@ -136,32 +135,11 @@ class AccountServiceTest {
                         ProfileGender.FEMALE,
                         "010-0000-0000"
                 )
-        )).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("KUSBF user requires school and student number");
-    }
+        );
 
-    @Test
-    void generalProfileRejectsSchoolInformation() {
-        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
-                SocialLoginProvider.KAKAO,
-                "kakao-general",
-                null,
-                null
-        ));
-
-        assertThatThrownBy(() -> accountService.completeProfile(
-                account.getId(),
-                new AccountProfileCommand(
-                        AccountType.GENERAL,
-                        "Boarder",
-                        null,
-                        1L,
-                        "20260001",
-                        ProfileGender.MALE,
-                        "010-1111-2222"
-                )
-        )).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("General user cannot register school information");
+        assertThat(profile.getSchool()).isNull();
+        assertThat(profile.getStudentNumber()).isNull();
+        assertThat(account.getUserType()).isEqualTo(AccountType.GENERAL);
     }
 
     @Test

@@ -3,12 +3,10 @@ package com.boardbuddy.boardbuddyserver.account.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
-import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
-import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +23,6 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final SocialIdentityRepository socialIdentityRepository;
     private final AccountProfileRepository accountProfileRepository;
-    private final SchoolRepository schoolRepository;
     private final VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
     private final FoundationAuthProperties authProperties;
     private final PlatformTransactionManager transactionManager;
@@ -49,19 +46,9 @@ public class AccountService {
     public AccountProfile completeProfile(Long accountId, AccountProfileCommand command) {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
-        AccountType userType = command.userType() == null ? AccountType.GENERAL : command.userType();
         if (command.gender() == null) {
             throw new IllegalArgumentException("Gender is required");
         }
-        if (userType == AccountType.KUSBF && (command.schoolId() == null || command.studentNumber() == null || command.studentNumber().isBlank())) {
-            throw new IllegalArgumentException("KUSBF user requires school and student number");
-        }
-        if (userType == AccountType.GENERAL && (command.schoolId() != null
-                || hasText(command.studentNumber()))) {
-            throw new IllegalArgumentException("General user cannot register school information");
-        }
-        School school = command.schoolId() == null ? null : schoolRepository.findById(command.schoolId())
-                .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
         String normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber());
         // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
         // Remove this guard and keep the repository check body to restore unconditional verification.
@@ -75,13 +62,14 @@ public class AccountService {
                 .account(account)
                 .displayName(command.displayName())
                 .email(normalizeOptional(command.email()))
-                .school(school)
-                .studentNumber(normalizeOptional(command.studentNumber()))
+                .school(null)
+                .studentNumber(null)
                 .gender(command.gender())
                 .build();
 
         AccountProfile savedProfile = accountProfileRepository.save(profile);
-        account.setUserType(userType);
+        // user_type remains in the schema for backwards compatibility, but affiliation is crew-level.
+        account.setUserType(AccountType.GENERAL);
         account.activate();
         return savedProfile;
     }

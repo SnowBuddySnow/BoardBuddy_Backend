@@ -1,7 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
-import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
@@ -129,7 +128,7 @@ public class EventService {
         if (isAfterPaymentDeadline(event)) {
             return false;
         }
-        if (!meetsEventUserTypeRequirements(user, event)) {
+        if (!meetsEventCrewRequirements(user, event)) {
             return false;
         }
         if (!canViewEvent(user, event)) {
@@ -190,8 +189,8 @@ public class EventService {
             throw new ResourceNotFoundException("Event not found"); // Visibility-safe 404
         }
 
-        if (!meetsEventUserTypeRequirements(user, event)) {
-            throw new ForbiddenException("KUSBF event requires a KUSBF account with an active KUSBF crew");
+        if (!meetsEventCrewRequirements(user, event)) {
+            throw new ForbiddenException("KUSBF event requires membership in an active KUSBF-associated crew");
         }
 
         if (event.getStatus() != EventStatus.OPEN) {
@@ -593,12 +592,11 @@ public class EventService {
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
     }
 
-    private boolean meetsEventUserTypeRequirements(Account user, Event event) {
+    private boolean meetsEventCrewRequirements(Account user, Event event) {
         if (!event.isKusbfAssociated()) {
             return true;
         }
-        return user.getUserType() == AccountType.KUSBF
-                && crewMembershipRepository.findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
+        return crewMembershipRepository.findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
                 .map(membership -> membership.getCrew().isKusbfAssociated())
                 .orElse(false);
     }
