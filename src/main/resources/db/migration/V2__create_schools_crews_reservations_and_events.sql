@@ -72,6 +72,7 @@ CREATE TABLE `crews` (
   `daily_capacity` int NOT NULL,
   `capacity_limited` tinyint(1) NOT NULL DEFAULT '1',
   `reservation_period_limit_days` int NOT NULL DEFAULT '7',
+  `crew_pin` char(4) COLLATE utf8mb4_unicode_ci NOT NULL,
   `crew_pin_hash` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
   `profile_image_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -90,6 +91,7 @@ CREATE TABLE `crews` (
   CONSTRAINT `chk_crews_daily_capacity` CHECK ((`daily_capacity` > 0)),
   CONSTRAINT `chk_crews_approval_status` CHECK ((`approval_status` in (_utf8mb4'PENDING',_utf8mb4'APPROVED',_utf8mb4'REJECTED'))),
   CONSTRAINT `chk_crews_open_day` CHECK (((`reservation_open_day` is null) or (`reservation_open_day` in (_utf8mb4'SUNDAY',_utf8mb4'MONDAY',_utf8mb4'TUESDAY',_utf8mb4'WEDNESDAY',_utf8mb4'THURSDAY',_utf8mb4'FRIDAY',_utf8mb4'SATURDAY')))),
+  CONSTRAINT `chk_crews_pin` CHECK ((`crew_pin` regexp _utf8mb4'^[0-9]{4}$')),
   CONSTRAINT `chk_crews_period_limit` CHECK ((`reservation_period_limit_days` >= 0)),
   CONSTRAINT `chk_crews_status` CHECK ((`status` in (_utf8mb4'ACTIVE',_utf8mb4'INACTIVE',_utf8mb4'ARCHIVED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

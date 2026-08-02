@@ -8,11 +8,8 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,6 +21,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
 
 import java.time.DayOfWeek;
 import java.time.LocalDateTime;
@@ -38,8 +36,11 @@ public class CrewAdminController {
     private final CrewAdminService crewAdminService;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<AdminCrewDataResponse>> getAdminData(@CurrentAccount Long accountId) {
-        CrewAdminService.AdminCrewData data = crewAdminService.getAdminData(accountId);
+    public ResponseEntity<ApiResponse<AdminCrewDataResponse>> getAdminData(
+            @CurrentAccount Long accountId,
+            @RequestParam(defaultValue = "false") boolean mine
+    ) {
+        CrewAdminService.AdminCrewData data = crewAdminService.getAdminData(accountId, mine);
         return ResponseEntity.ok(ApiResponse.success(200, "Crew administration data retrieved",
                 new AdminCrewDataResponse(
                         data.crews().stream().map(CrewResponse::from).toList(),
@@ -80,18 +81,10 @@ public class CrewAdminController {
 
     public record CreateCrewRequest(
             @NotBlank @Size(max = 50) String name,
-            @NotBlank @Pattern(regexp = "\\d{4}", message = "PIN must contain exactly four digits") String pin,
-            DayOfWeek reservationOpenDay,
-            LocalTime reservationOpenTime,
-            @Min(0) @Max(365) Integer reservationOpenOffsetDays,
             @Size(max = 500) String profileImageUrl
     ) {
         CrewAdminService.CreateCrewCommand toCommand() {
-            return new CrewAdminService.CreateCrewCommand(
-                    name, pin,
-                    reservationOpenDay, reservationOpenTime, reservationOpenOffsetDays,
-                    profileImageUrl
-            );
+            return new CrewAdminService.CreateCrewCommand(name, profileImageUrl);
         }
     }
 

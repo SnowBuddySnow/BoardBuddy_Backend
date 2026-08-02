@@ -101,6 +101,9 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
     @Column(name = "crew_pin_hash", nullable = false, length = 120)
     private String crewPinHash;
 
+    @Column(name = "crew_pin", nullable = false, length = 4)
+    private String crewPin;
+
     @Column(name = "profile_image_url", length = 500)
     private String profileImageUrl;
 
@@ -159,8 +162,7 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
             Integer reservationOpenOffsetDays,
             Integer reservationPeriodLimitDays,
             Integer dailyCapacity,
-            Boolean capacityLimited,
-            String crewPinHash
+            Boolean capacityLimited
     ) {
         if (name != null && !name.isBlank()) {
             this.name = name.trim();
@@ -171,7 +173,17 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
         if (reservationPeriodLimitDays != null) this.reservationPeriodLimitDays = reservationPeriodLimitDays;
         if (dailyCapacity != null) this.dailyCapacity = dailyCapacity;
         if (capacityLimited != null) this.capacityLimited = capacityLimited;
-        if (crewPinHash != null) this.crewPinHash = crewPinHash;
+    }
+
+    public void resetPin(String crewPin, String crewPinHash) {
+        if (crewPin == null || !crewPin.matches("\\d{4}")) {
+            throw new IllegalArgumentException("Crew PIN must contain exactly four digits");
+        }
+        if (crewPinHash == null || crewPinHash.isBlank()) {
+            throw new IllegalArgumentException("Crew PIN hash is required");
+        }
+        this.crewPin = crewPin;
+        this.crewPinHash = crewPinHash;
     }
 
     private void requirePendingApproval() {

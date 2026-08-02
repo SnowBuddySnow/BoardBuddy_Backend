@@ -22,8 +22,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
-import java.time.DayOfWeek;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,13 +42,13 @@ class CrewAdminServiceTest {
     @InjectMocks CrewAdminService service;
 
     @Test
-    void activeUserCreatesPendingCrewRequestWithHashedPin() {
+    void activeUserCreatesPendingCrewRequestWithRandomHashedPin() {
         Account requester = activeAccount(1L);
         prepareRequester(requester);
         when(crewRepository.save(org.mockito.ArgumentMatchers.any(CoreCrew.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.create(1L, command("Test Crew", "1234"));
+        service.create(1L, command("Test Crew"));
 
         ArgumentCaptor<CoreCrew> captor = ArgumentCaptor.forClass(CoreCrew.class);
         verify(crewRepository).save(captor.capture());
@@ -61,15 +59,19 @@ class CrewAdminServiceTest {
         assertThat(saved.getApprovalStatus()).isEqualTo(CrewApprovalStatus.PENDING);
         assertThat(saved.getRequestedBy()).isSameAs(requester);
         assertThat(saved.isSeasonHouseActive()).isFalse();
-        assertThat(saved.getCrewPinHash()).isNotEqualTo("1234");
-        assertThat(new BCryptPasswordEncoder().matches("1234", saved.getCrewPinHash())).isTrue();
+        assertThat(saved.getCrewPin()).matches("\\d{4}");
+        assertThat(saved.getCrewPinHash()).isNotEqualTo(saved.getCrewPin());
+        assertThat(new BCryptPasswordEncoder().matches(saved.getCrewPin(), saved.getCrewPinHash())).isTrue();
+        assertThat(saved.getReservationOpenDay()).isNull();
+        assertThat(saved.getReservationOpenTime()).isNull();
+        assertThat(saved.getReservationOpenOffsetDays()).isNull();
     }
 
     @Test
     void inactiveAccountCannotRequestCrewCreation() {
         when(accountRepository.findById(2L)).thenReturn(Optional.of(Account.builder().id(2L).build()));
 
-        assertThatThrownBy(() -> service.create(2L, command("Test Crew", "1234")))
+        assertThatThrownBy(() -> service.create(2L, command("Test Crew")))
                 .isInstanceOf(ForbiddenException.class);
         verify(crewRepository, never()).save(org.mockito.ArgumentMatchers.any());
     }
@@ -83,7 +85,7 @@ class CrewAdminServiceTest {
         when(crewRepository.existsByRequestedByAndApprovalStatus(requester, CrewApprovalStatus.PENDING))
                 .thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(1L, command("Second Crew", "1234")))
+        assertThatThrownBy(() -> service.create(1L, command("Second Crew")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("pending");
         verify(crewRepository, never()).save(org.mockito.ArgumentMatchers.any());
@@ -98,7 +100,7 @@ class CrewAdminServiceTest {
                 CrewApprovalStatus.REJECTED
         )).thenReturn(true);
 
-        assertThatThrownBy(() -> service.create(1L, command("Test Crew", "1234")))
+        assertThatThrownBy(() -> service.create(1L, command("Test Crew")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already exists");
         verify(crewRepository, never()).save(org.mockito.ArgumentMatchers.any());
@@ -111,7 +113,7 @@ class CrewAdminServiceTest {
         when(crewRepository.save(org.mockito.ArgumentMatchers.any(CoreCrew.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        CoreCrew crew = service.create(1L, command("Independent Crew", "1234"));
+        CoreCrew crew = service.create(1L, command("Independent Crew"));
 
         assertThat(crew.getAffiliatedSchool()).isNull();
         assertThat(crew.isKusbfAssociated()).isFalse();
@@ -224,18 +226,15 @@ class CrewAdminServiceTest {
         when(crewRepository.findAll()).thenReturn(List.of(crew));
         when(schoolRepository.findAll()).thenReturn(List.of(school));
 
-        CrewAdminService.AdminCrewData data = service.getAdminData(99L);
+        CrewAdminService.AdminCrewData data = service.getAdminData(99L, false);
 
         assertThat(data.developerAccess()).isTrue();
         assertThat(data.crews()).containsExactly(crew);
         assertThat(data.schools()).containsExactly(school);
     }
 
-    private CrewAdminService.CreateCrewCommand command(String name, String pin) {
-        return new CrewAdminService.CreateCrewCommand(
-                name, pin,
-                DayOfWeek.FRIDAY, LocalTime.of(18, 0), 3, null
-        );
+    private CrewAdminService.CreateCrewCommand command(String name) {
+        return new CrewAdminService.CreateCrewCommand(name, null);
     }
 
     private void prepareRequester(Account requester) {
@@ -265,6 +264,7 @@ class CrewAdminServiceTest {
                 .dailyCapacity(1)
                 .capacityLimited(false)
                 .reservationPeriodLimitDays(0)
+                .crewPin("1234")
                 .crewPinHash("hash")
                 .build();
     }
@@ -279,6 +279,7 @@ class CrewAdminServiceTest {
                 .dailyCapacity(1)
                 .capacityLimited(false)
                 .reservationPeriodLimitDays(0)
+                .crewPin("1234")
                 .crewPinHash("hash")
                 .build();
     }

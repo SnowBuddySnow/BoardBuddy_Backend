@@ -19,9 +19,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.DayOfWeek;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 
 @Service
@@ -37,10 +35,10 @@ public class CrewAdminService {
     private final SchoolManagementDeveloperAccess schoolManagementDeveloperAccess;
 
     @Transactional(readOnly = true)
-    public AdminCrewData getAdminData(Long accountId) {
+    public AdminCrewData getAdminData(Long accountId, boolean mineOnly) {
         Account account = requireAccount(accountId);
         boolean developerAccess = schoolManagementDeveloperAccess.isDeveloper(accountId);
-        List<CoreCrew> visibleCrews = developerAccess
+        List<CoreCrew> visibleCrews = developerAccess && !mineOnly
                 ? crewRepository.findAll()
                 : crewRepository.findAllByRequestedBy(account);
         return new AdminCrewData(
@@ -75,15 +73,7 @@ public class CrewAdminService {
             throw new IllegalStateException("A crew with this name already exists");
         }
 
-        boolean hasOpeningPolicy = command.reservationOpenDay() != null
-                || command.reservationOpenTime() != null
-                || command.reservationOpenOffsetDays() != null;
-        boolean hasCompleteOpeningPolicy = command.reservationOpenDay() != null
-                && command.reservationOpenTime() != null
-                && command.reservationOpenOffsetDays() != null;
-        if (hasOpeningPolicy && !hasCompleteOpeningPolicy) {
-            throw new IllegalArgumentException("Reservation opening day, time, and offset must be provided together");
-        }
+        String pin = CrewPinGenerator.generate();
 
         return crewRepository.save(CoreCrew.builder()
                 .name(name)
@@ -93,14 +83,15 @@ public class CrewAdminService {
                 .approvalStatus(CrewApprovalStatus.PENDING)
                 .requestedBy(requester)
                 .seasonHouseActive(false)
-                .reservationOpenDay(command.reservationOpenDay())
-                .reservationOpenTime(command.reservationOpenTime())
-                .reservationOpenOffsetDays(command.reservationOpenOffsetDays())
+                .reservationOpenDay(null)
+                .reservationOpenTime(null)
+                .reservationOpenOffsetDays(null)
                 // Season-house policies are configured separately after crew creation.
                 .dailyCapacity(1)
                 .capacityLimited(false)
                 .reservationPeriodLimitDays(0)
-                .crewPinHash(PIN_ENCODER.encode(command.pin()))
+                .crewPin(pin)
+                .crewPinHash(PIN_ENCODER.encode(pin))
                 .profileImageUrl(blankToNull(command.profileImageUrl()))
                 .build());
     }
@@ -177,10 +168,6 @@ public class CrewAdminService {
 
     public record CreateCrewCommand(
             String name,
-            String pin,
-            DayOfWeek reservationOpenDay,
-            LocalTime reservationOpenTime,
-            Integer reservationOpenOffsetDays,
             String profileImageUrl
     ) { }
 

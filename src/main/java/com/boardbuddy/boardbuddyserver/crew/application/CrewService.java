@@ -180,9 +180,6 @@ public class CrewService {
         CoreCrew crew = actor.getCrew();
         boolean captain = actor.getRole() == CrewRole.CREW_CAPTAIN;
         String updatedName = captain ? firstNonBlank(command.name(), command.crewName()) : null;
-        String pinHash = command.crewPin() != null && !command.crewPin().isBlank()
-                ? PIN_ENCODER.encode(command.crewPin())
-                : null;
         crew.updateSettings(
                 updatedName,
                 command.reservationOpenDay(),
@@ -190,9 +187,16 @@ public class CrewService {
                 command.reservationOpenOffsetDays(),
                 command.reservationPeriodLimitDays(),
                 command.dailyCapacity(),
-                command.capacityLimited(),
-                pinHash
+                command.capacityLimited()
         );
+    }
+
+    @Transactional
+    public String resetPin(Long accountId, Long crewId) {
+        CoreCrew crew = requireCaptain(accountId, crewId).getCrew();
+        String pin = CrewPinGenerator.generate();
+        crew.resetPin(pin, PIN_ENCODER.encode(pin));
+        return pin;
     }
 
     @Transactional
@@ -336,10 +340,12 @@ public class CrewService {
         return membership;
     }
 
-    private void requireCaptain(Long accountId, Long crewId) {
-        if (requireManagedMembership(accountId, crewId).getRole() != CrewRole.CREW_CAPTAIN) {
+    private CrewMembership requireCaptain(Long accountId, Long crewId) {
+        CrewMembership membership = requireManagedMembership(accountId, crewId);
+        if (membership.getRole() != CrewRole.CREW_CAPTAIN) {
             throw new ForbiddenException("Crew captain membership required");
         }
+        return membership;
     }
 
     private Account requireAccount(Long id) {
@@ -360,7 +366,6 @@ public class CrewService {
     public record UpdateCrewCommand(
             String name,
             String crewName,
-            String crewPin,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             Integer reservationOpenOffsetDays,
@@ -378,6 +383,7 @@ public class CrewService {
             String univ,
             String status,
             String role,
+            String crewPin,
             DayOfWeek reservation_day,
             LocalTime reservation_time,
             Integer reservation_offset,
@@ -401,6 +407,9 @@ public class CrewService {
                     crew.getAffiliatedSchool() == null ? "" : crew.getAffiliatedSchool().getName(),
                     crew.getStatus().name(),
                     membership == null ? null : membership.getRole().name(),
+                    membership != null && membership.getRole() == CrewRole.CREW_CAPTAIN
+                            ? crew.getCrewPin()
+                            : null,
                     crew.getReservationOpenDay(), crew.getReservationOpenTime(), crew.getReservationOpenOffsetDays(),
                     crew.getReservationOpenDay(), crew.getReservationOpenTime(), crew.getReservationOpenOffsetDays(),
                     crew.getReservationPeriodLimitDays(), crew.getDailyCapacity(),

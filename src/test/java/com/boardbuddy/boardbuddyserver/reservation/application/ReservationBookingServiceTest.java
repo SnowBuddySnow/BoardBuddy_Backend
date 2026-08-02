@@ -131,6 +131,7 @@ class ReservationBookingServiceTest {
                 .dailyCapacity(20)
                 .capacityLimited(true)
                 .reservationPeriodLimitDays(7)
+                .crewPin("1234")
                 .crewPinHash("hashed-pin")
                 .build());
         Account account = saveMember(crew);
@@ -382,6 +383,7 @@ class ReservationBookingServiceTest {
                 .dailyCapacity(dailyCapacity)
                 .capacityLimited(capacityLimited)
                 .reservationPeriodLimitDays(reservationPeriodLimitDays)
+                .crewPin("1234")
                 .crewPinHash("hashed-pin")
                 .build());
     }

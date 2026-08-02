@@ -5,7 +5,6 @@ import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.crew.application.CrewService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -109,6 +108,14 @@ public class CrewController {
         return ApiResponse.success(200, "Crew updated", null);
     }
 
+    @PostMapping("/{crewId}/pin/reset")
+    public ApiResponse<PinResponse> resetPin(
+            @CurrentAccount Long accountId,
+            @PathVariable Long crewId
+    ) {
+        return ApiResponse.success(200, "Crew PIN reset", new PinResponse(crewService.resetPin(accountId, crewId)));
+    }
+
     @PostMapping("/{crewId}/managers/{targetAccountId}")
     public ApiResponse<Void> promote(
             @CurrentAccount Long accountId,
@@ -162,11 +169,11 @@ public class CrewController {
 
     public record ApplyRequest(@NotBlank String crewPIN) { }
     public record DecisionRequest(int decision) { }
+    public record PinResponse(String crewPin) { }
 
     public record UpdateCrewRequest(
             String name,
             String crewName,
-            @Pattern(regexp = "(?:|\\d{4,12})") String crewPIN,
             DayOfWeek reservationOpenDay,
             LocalTime reservationOpenTime,
             Integer reservationOpenOffsetDays,
@@ -178,7 +185,6 @@ public class CrewController {
             return new CrewService.UpdateCrewCommand(
                     name,
                     crewName,
-                    crewPIN,
                     reservationOpenDay,
                     reservationOpenTime,
                     reservationOpenOffsetDays,

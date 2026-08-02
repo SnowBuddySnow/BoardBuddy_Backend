@@ -196,6 +196,7 @@ class FoundationApiIntegrationTest {
                 .dailyCapacity(1)
                 .capacityLimited(true)
                 .reservationPeriodLimitDays(7)
+                .crewPin("1234")
                 .crewPinHash("hash")
                 .build());
         crewMembershipRepository.saveAndFlush(CrewMembership.builder()

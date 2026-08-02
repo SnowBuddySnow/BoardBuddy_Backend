@@ -54,6 +54,7 @@ class SchoolNormalizationTest {
                 .dailyCapacity(10)
                 .capacityLimited(true)
                 .reservationPeriodLimitDays(7)
+                .crewPin("1234")
                 .crewPinHash("hash")
                 .build());
 
@@ -86,6 +87,7 @@ class SchoolNormalizationTest {
                 .dailyCapacity(10)
                 .capacityLimited(true)
                 .reservationPeriodLimitDays(7)
+                .crewPin("1234")
                 .crewPinHash("hash")
                 .build());
 
