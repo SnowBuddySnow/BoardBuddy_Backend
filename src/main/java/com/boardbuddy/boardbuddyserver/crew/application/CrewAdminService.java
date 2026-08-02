@@ -1,7 +1,9 @@
 package com.boardbuddy.boardbuddyserver.crew.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
@@ -21,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -29,6 +33,7 @@ public class CrewAdminService {
     private static final BCryptPasswordEncoder PIN_ENCODER = new BCryptPasswordEncoder();
 
     private final AccountRepository accountRepository;
+    private final AccountProfileRepository profileRepository;
     private final SchoolRepository schoolRepository;
     private final CoreCrewRepository crewRepository;
     private final CrewMembershipRepository membershipRepository;
@@ -41,6 +46,17 @@ public class CrewAdminService {
         List<CoreCrew> visibleCrews = developerAccess && !mineOnly
                 ? crewRepository.findAll()
                 : crewRepository.findAllByRequestedBy(account);
+        List<Long> requesterIds = visibleCrews.stream()
+                .map(CoreCrew::getRequestedBy)
+                .filter(java.util.Objects::nonNull)
+                .map(Account::getId)
+                .distinct()
+                .toList();
+        Map<Long, String> requesterNames = profileRepository.findAllById(requesterIds).stream()
+                .collect(Collectors.toMap(
+                        AccountProfile::getAccountId,
+                        profile -> maskName(profile.getDisplayName())
+                ));
         return new AdminCrewData(
                 visibleCrews.stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
@@ -48,8 +64,28 @@ public class CrewAdminService {
                 (developerAccess ? schoolRepository.findAll() : List.<School>of()).stream()
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
                         .toList(),
-                developerAccess
+                developerAccess,
+                requesterNames
         );
+    }
+
+    @Transactional(readOnly = true)
+    public String maskedRequesterName(CoreCrew crew) {
+        if (crew.getRequestedBy() == null) return null;
+        return profileRepository.findById(crew.getRequestedBy().getId())
+                .map(AccountProfile::getDisplayName)
+                .map(CrewAdminService::maskName)
+                .orElse(null);
+    }
+
+    static String maskName(String name) {
+        if (name == null || name.isBlank()) return null;
+        int[] characters = name.trim().codePoints().toArray();
+        if (characters.length == 1) return "*";
+        String first = new String(characters, 0, 1);
+        if (characters.length == 2) return first + "*";
+        String last = new String(characters, characters.length - 1, 1);
+        return first + "*".repeat(characters.length - 2) + last;
     }
 
     @Transactional
@@ -164,7 +200,12 @@ public class CrewAdminService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
-    public record AdminCrewData(List<CoreCrew> crews, List<School> schools, boolean developerAccess) { }
+    public record AdminCrewData(
+            List<CoreCrew> crews,
+            List<School> schools,
+            boolean developerAccess,
+            Map<Long, String> requesterNames
+    ) { }
 
     public record CreateCrewCommand(
             String name,

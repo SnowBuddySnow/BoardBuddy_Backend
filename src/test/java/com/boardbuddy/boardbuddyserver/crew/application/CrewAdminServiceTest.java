@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
@@ -35,6 +36,7 @@ import static org.mockito.Mockito.when;
 class CrewAdminServiceTest {
 
     @Mock AccountRepository accountRepository;
+    @Mock AccountProfileRepository profileRepository;
     @Mock SchoolRepository schoolRepository;
     @Mock CoreCrewRepository crewRepository;
     @Mock CrewMembershipRepository membershipRepository;
@@ -231,6 +233,14 @@ class CrewAdminServiceTest {
         assertThat(data.developerAccess()).isTrue();
         assertThat(data.crews()).containsExactly(crew);
         assertThat(data.schools()).containsExactly(school);
+    }
+
+    @Test
+    void requesterNamesArePrivacyMaskedByUnicodeCharacter() {
+        assertThat(CrewAdminService.maskName("김지원")).isEqualTo("김*원");
+        assertThat(CrewAdminService.maskName("이수")).isEqualTo("이*");
+        assertThat(CrewAdminService.maskName("Alex")).isEqualTo("A**x");
+        assertThat(CrewAdminService.maskName("민")).isEqualTo("*");
     }
 
     private CrewAdminService.CreateCrewCommand command(String name) {
