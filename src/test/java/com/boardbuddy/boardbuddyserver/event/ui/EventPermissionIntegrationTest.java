@@ -732,8 +732,8 @@ class EventPermissionIntegrationTest {
         Account owner = saveAccount();
         Account invitedManager = saveAccount();
         Account ordinaryMember = saveAccount();
-        makeCrewRoleWithoutEventManagerAssignment(owner, firstCrew, CrewRole.CREW_CAPTAIN);
-        makeCrewRoleWithoutEventManagerAssignment(invitedManager, secondCrew, CrewRole.CREW_MANAGER);
+        makeCrewAdmin(owner, firstCrew);
+        makeCrewAdmin(invitedManager, secondCrew);
         makeCrewMember(ordinaryMember, firstCrew);
 
         String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
@@ -797,6 +797,96 @@ class EventPermissionIntegrationTest {
                 .extracting(allowed -> allowed.getCrew().getId())
                 .containsExactlyInAnyOrder(firstCrew.getId(), secondCrew.getId());
 
+    }
+
+    @Test
+    void inviteLinkAppliesItsOwnCrewLeaderEligibilityPolicy() throws Exception {
+        CoreCrew ownerCrew = saveCrew(saveSchool());
+        CoreCrew invitedCrew = saveCrew(saveSchool());
+        Account owner = saveAccount();
+        Account invitedManager = saveAccount();
+        makeCrewAdmin(owner, ownerCrew);
+        makeCrewRoleWithoutEventManagerAssignment(
+                invitedManager,
+                invitedCrew,
+                CrewRole.CREW_MANAGER
+        );
+
+        String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Policy Based Group"))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong();
+
+        String strictResponse = mockMvc.perform(post(
+                            "/api/dashboard/organizer-groups/{groupId}/invite-links", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "role", "EVENT_GROUP_MANAGER",
+                                "eligibilityPolicy", "ASSIGNED_EVENT_MANAGER_ONLY",
+                                "expiresInHours", 24,
+                                "maxUses", 1
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.inviteLink.status").value("ACTIVE"))
+                .andReturn().getResponse().getContentAsString();
+        String strictToken = objectMapper.readTree(strictResponse).path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/preview")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eligible").value(false))
+                .andExpect(jsonPath("$.data.eligibilityReason")
+                        .value("This link requires an assigned event manager"));
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/accept")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
+                .andExpect(status().isForbidden());
+
+        String leaderResponse = mockMvc.perform(post(
+                            "/api/dashboard/organizer-groups/{groupId}/invite-links", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "role", "EVENT_GROUP_MANAGER",
+                                "eligibilityPolicy", "CREW_LEADERS_OR_EVENT_MANAGERS",
+                                "expiresInHours", 168,
+                                "maxUses", 1
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String leaderToken = objectMapper.readTree(leaderResponse).path("data").path("token").asText();
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/preview")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", leaderToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eligible").value(true));
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/accept")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", leaderToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.groupId").value(groupId))
+                .andExpect(jsonPath("$.data.crewId").value(invitedCrew.getId()))
+                .andExpect(jsonPath("$.data.role").value("EVENT_GROUP_MANAGER"));
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/preview")
+                        .header("Authorization", bearer(invitedManager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", leaderToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("EXHAUSTED"))
+                .andExpect(jsonPath("$.data.eligible").value(false));
     }
 
     @Test

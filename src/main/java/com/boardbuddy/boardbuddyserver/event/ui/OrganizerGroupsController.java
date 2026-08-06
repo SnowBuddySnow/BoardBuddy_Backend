@@ -3,14 +3,19 @@ package com.boardbuddy.boardbuddyserver.event.ui;
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.event.application.OrganizerGroupService;
+import com.boardbuddy.boardbuddyserver.event.application.OrganizerGroupInviteLinkService;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupInvitation;
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupInviteLink;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole;
+import com.boardbuddy.boardbuddyserver.event.domain.OrganizerInviteEligibilityPolicy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -32,6 +37,7 @@ import java.util.List;
 public class OrganizerGroupsController {
 
     private final OrganizerGroupService organizerGroupService;
+    private final OrganizerGroupInviteLinkService organizerGroupInviteLinkService;
 
     @GetMapping("/organizer-groups")
     public ResponseEntity<ApiResponse<List<GroupResponse>>> listGroups(@CurrentAccount Long accountId) {
@@ -87,6 +93,58 @@ public class OrganizerGroupsController {
                 .map(GroupCrewResponse::from)
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Organizer group crews retrieved successfully", response));
+    }
+
+    @PostMapping("/organizer-groups/{groupId}/invite-links")
+    public ResponseEntity<ApiResponse<CreatedInviteLinkResponse>> createInviteLink(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @Valid @RequestBody CreateInviteLinkRequest request
+    ) {
+        OrganizerGroupInviteLinkService.CreatedInviteLink created = organizerGroupInviteLinkService.create(
+                accountId,
+                groupId,
+                request.role(),
+                request.eligibilityPolicy(),
+                request.expiresInHours(),
+                request.maxUses()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
+                201,
+                "Organizer group invitation link created",
+                CreatedInviteLinkResponse.from(
+                        created,
+                        organizerGroupInviteLinkService.statusOf(created.link())
+                )
+        ));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}/invite-links")
+    public ResponseEntity<ApiResponse<List<InviteLinkResponse>>> listInviteLinks(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId
+    ) {
+        List<InviteLinkResponse> response = organizerGroupInviteLinkService.list(accountId, groupId).stream()
+                .map(link -> InviteLinkResponse.from(
+                        link,
+                        organizerGroupInviteLinkService.statusOf(link)
+                ))
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Organizer group invitation links retrieved",
+                response
+        ));
+    }
+
+    @DeleteMapping("/organizer-groups/{groupId}/invite-links/{inviteLinkId}")
+    public ResponseEntity<ApiResponse<Void>> revokeInviteLink(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @PathVariable Long inviteLinkId
+    ) {
+        organizerGroupInviteLinkService.revoke(accountId, groupId, inviteLinkId);
+        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitation link revoked"));
     }
 
     @PostMapping("/organizer-groups/{groupId}/invitations")
@@ -156,6 +214,13 @@ public class OrganizerGroupsController {
             @NotNull EventOrganizerGroupRole role
     ) {}
 
+    public record CreateInviteLinkRequest(
+            @NotNull EventOrganizerGroupRole role,
+            @NotNull OrganizerInviteEligibilityPolicy eligibilityPolicy,
+            @Min(1) @Max(720) int expiresInHours,
+            @Min(1) @Max(100) Integer maxUses
+    ) {}
+
     public record GroupResponse(Long id, String groupCode, String name) {
         static GroupResponse from(EventOrganizerGroup group) {
             return new GroupResponse(group.getId(), group.getPublicCode(), group.getName());
@@ -211,6 +276,51 @@ public class OrganizerGroupsController {
                     invitation.getProposedRole(),
                     invitation.getStatus().name(),
                     invitation.getCreatedAt()
+            );
+        }
+    }
+
+    public record InviteLinkResponse(
+            Long id,
+            String inviteLinkCode,
+            Long groupId,
+            String groupName,
+            EventOrganizerGroupRole proposedRole,
+            OrganizerInviteEligibilityPolicy eligibilityPolicy,
+            LocalDateTime expiresAt,
+            Integer maxUses,
+            Integer usedCount,
+            String status,
+            LocalDateTime createdAt
+    ) {
+        static InviteLinkResponse from(EventOrganizerGroupInviteLink link, String status) {
+            return new InviteLinkResponse(
+                    link.getId(),
+                    link.getPublicCode(),
+                    link.getEventOrganizerGroup().getId(),
+                    link.getEventOrganizerGroup().getName(),
+                    link.getProposedRole(),
+                    link.getEligibilityPolicy(),
+                    link.getExpiresAt(),
+                    link.getMaxUses(),
+                    link.getUsedCount(),
+                    status,
+                    link.getCreatedAt()
+            );
+        }
+    }
+
+    public record CreatedInviteLinkResponse(
+            InviteLinkResponse inviteLink,
+            String token
+    ) {
+        static CreatedInviteLinkResponse from(
+                OrganizerGroupInviteLinkService.CreatedInviteLink created,
+                String status
+        ) {
+            return new CreatedInviteLinkResponse(
+                    InviteLinkResponse.from(created.link(), status),
+                    created.rawToken()
             );
         }
     }

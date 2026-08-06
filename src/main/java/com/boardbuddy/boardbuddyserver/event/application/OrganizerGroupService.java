@@ -87,6 +87,18 @@ public class OrganizerGroupService {
     }
 
     @Transactional(readOnly = true)
+    public EventOrganizerGroup requireInviteLinkManagement(Long accountId, Long groupId) {
+        Account account = requireAccount(accountId);
+        requireCertifiedRole(
+                account,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
+                "Only a certified event group owner can manage invitation links"
+        );
+        return requireGroup(groupId);
+    }
+
+    @Transactional(readOnly = true)
     public List<EventOrganizerGroupMembership> listMembers(Long accountId, Long groupId) {
         getVisibleGroup(accountId, groupId);
         return membershipRepository.findByEventOrganizerGroupId(groupId);
@@ -275,7 +287,7 @@ public class OrganizerGroupService {
                 .orElse(null);
         return activeCrewMembership != null
                 && activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
-                && isEligibleEventManager(activeCrewMembership, account)
+                && isEligibleOrganizerRepresentative(activeCrewMembership, account)
                 && activeCrewMembership.getCrew().isActive();
     }
 
@@ -284,15 +296,13 @@ public class OrganizerGroupService {
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
                 .orElseThrow(() -> new ForbiddenException("An active event manager crew membership is required"));
         if (!membership.getCrew().isActive()
-                || !isEligibleEventManager(membership, account)) {
-            throw new ForbiddenException(
-                    "An active CREW_MANAGER, CREW_CAPTAIN, or EVENT_MANAGER assignment is required"
-            );
+                || !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
+            throw new ForbiddenException("An active EVENT_MANAGER assignment is required");
         }
         return membership;
     }
 
-    private boolean isEligibleEventManager(CrewMembership membership, Account account) {
+    private boolean isEligibleOrganizerRepresentative(CrewMembership membership, Account account) {
         return membership.getRole() == CrewRole.CREW_MANAGER
                 || membership.getRole() == CrewRole.CREW_CAPTAIN
                 || eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account);
