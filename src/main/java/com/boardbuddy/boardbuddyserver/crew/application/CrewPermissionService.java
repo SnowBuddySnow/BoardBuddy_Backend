@@ -44,10 +44,13 @@ public class CrewPermissionService {
 
     @Transactional(readOnly = true)
     public boolean isEventManager(Account account, CoreCrew crew) {
-        return account.isPlatformAdmin()
-                || (crew.isActive()
-                && activeMembership(account, crew).isPresent()
-                && eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account));
+        if (account.isPlatformAdmin()) {
+            return true;
+        }
+        return crew.isActive() && activeMembership(account, crew)
+                .map(membership -> membership.getRole() == CrewRole.CREW_CAPTAIN
+                        || eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account))
+                .orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -104,7 +107,10 @@ public class CrewPermissionService {
                                 .map(profile -> profile.getDisplayName())
                                 .orElse(null),
                         membership.getRole(),
-                        eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.getAccount())
+                        membership.getRole() == CrewRole.CREW_CAPTAIN
+                                || eventManagerAssignmentRepository.existsByCrewAndAccount(
+                                        crew, membership.getAccount()
+                                )
                 ))
                 .toList();
     }
@@ -124,6 +130,10 @@ public class CrewPermissionService {
             if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.CREW_MEMBERS_MANAGE);
                 permissions.add(OperationPermission.CREW_EVENT_MANAGERS_ASSIGN);
+                permissions.add(OperationPermission.PARTIES_CREATE);
+                permissions.add(OperationPermission.PARTIES_MANAGE);
+                permissions.add(OperationPermission.EVENT_GROUPS_CREATE);
+                permissions.add(OperationPermission.EVENT_GROUPS_MANAGE);
             }
         }
         for (CrewEventManagerAssignment assignment : eventManagerAssignmentRepository.findByAccountId(account.getId())) {

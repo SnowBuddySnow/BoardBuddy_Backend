@@ -29,6 +29,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant;
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus;
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType;
+import com.boardbuddy.boardbuddyserver.event.application.OrganizerGroupService;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository;
@@ -55,6 +56,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -105,6 +107,9 @@ class EventPermissionIntegrationTest {
 
     @Autowired
     private CrewEventManagerAssignmentRepository eventManagerAssignmentRepository;
+
+    @Autowired
+    private OrganizerGroupService organizerGroupService;
 
     @Autowired
     private EventOrganizerGroupRepository organizerGroupRepository;
@@ -800,17 +805,74 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
+    void captainCanGrantGeneralAdminAndEventManagerIndependently() throws Exception {
+        CoreCrew crew = saveCrew(saveSchool());
+        Account captain = saveAccount();
+        Account member = saveAccount();
+        makeCrewRoleWithoutEventManagerAssignment(captain, crew, CrewRole.CREW_CAPTAIN);
+        makeCrewRoleWithoutEventManagerAssignment(member, crew, CrewRole.CREW_MEMBER);
+
+        mockMvc.perform(post("/api/crews/{crewId}/managers/{accountId}", crew.getId(), member.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/operations/crews/{crewId}/event-managers", crew.getId())
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("accountId", member.getId()))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/operations/crews/{crewId}/members", crew.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].crewRole", member.getId())
+                        .value(hasItem("CREW_MANAGER")))
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].eventManager", member.getId())
+                        .value(hasItem(true)));
+
+        mockMvc.perform(delete("/api/operations/crews/{crewId}/event-managers/{accountId}",
+                            crew.getId(), member.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/operations/crews/{crewId}/members", crew.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].crewRole", member.getId())
+                        .value(hasItem("CREW_MANAGER")))
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].eventManager", member.getId())
+                        .value(hasItem(false)));
+
+        mockMvc.perform(post("/api/operations/crews/{crewId}/event-managers", crew.getId())
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("accountId", member.getId()))))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/crews/{crewId}/managers/{accountId}", crew.getId(), member.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/operations/crews/{crewId}/members", crew.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].crewRole", member.getId())
+                        .value(hasItem("CREW_MEMBER")))
+                .andExpect(jsonPath("$.data[?(@.accountId == %d)].eventManager", member.getId())
+                        .value(hasItem(true)));
+    }
+
+    @Test
     void inviteLinkAppliesItsOwnCrewLeaderEligibilityPolicy() throws Exception {
         CoreCrew ownerCrew = saveCrew(saveSchool());
         CoreCrew invitedCrew = saveCrew(saveSchool());
+        CoreCrew captainCrew = saveCrew(saveSchool());
         Account owner = saveAccount();
         Account invitedManager = saveAccount();
+        Account captain = saveAccount();
         makeCrewAdmin(owner, ownerCrew);
         makeCrewRoleWithoutEventManagerAssignment(
                 invitedManager,
                 invitedCrew,
                 CrewRole.CREW_MANAGER
         );
+        makeCrewRoleWithoutEventManagerAssignment(captain, captainCrew, CrewRole.CREW_CAPTAIN);
 
         String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
                         .header("Authorization", bearer(owner))
@@ -825,7 +887,7 @@ class EventPermissionIntegrationTest {
                         .header("Authorization", bearer(owner))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "role", "EVENT_GROUP_MANAGER",
+                                "role", "EVENT_GROUP_VIEWER",
                                 "eligibilityPolicy", "ASSIGNED_EVENT_MANAGER_ONLY",
                                 "expiresInHours", 24,
                                 "maxUses", 1
@@ -842,12 +904,59 @@ class EventPermissionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.eligible").value(false))
                 .andExpect(jsonPath("$.data.eligibilityReason")
-                        .value("This link requires an assigned event manager"));
+                        .value("This link requires a crew captain or assigned event manager"));
 
         mockMvc.perform(post("/api/organizer-group-invite-links/accept")
                         .header("Authorization", bearer(invitedManager))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/operations/context")
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.permissions[?(@ == 'EVENT_GROUPS_CREATE')]").exists())
+                .andExpect(jsonPath("$.data.permissions[?(@ == 'PARTIES_CREATE')]").exists());
+
+        mockMvc.perform(get("/api/operations/crews/{crewId}/members", captainCrew.getId())
+                        .header("Authorization", bearer(captain)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].crewRole").value("CREW_CAPTAIN"))
+                .andExpect(jsonPath("$.data[0].eventManager").value(true));
+
+        mockMvc.perform(post("/api/dashboard/organizer-groups")
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Captain Group"))))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/preview")
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eligible").value(true))
+                .andExpect(jsonPath("$.data.eligibilityReason").value("Eligible as a crew captain"));
+
+        mockMvc.perform(post("/api/organizer-group-invite-links/accept")
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.groupId").value(groupId))
+                .andExpect(jsonPath("$.data.crewId").value(captainCrew.getId()))
+                .andExpect(jsonPath("$.data.role").value("EVENT_GROUP_VIEWER"));
+
+        assertThat(organizerGroupService.canManageParties(captain, groupId)).isTrue();
+        mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/invite-links", groupId)
+                        .header("Authorization", bearer(captain))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "role", "EVENT_GROUP_MANAGER",
+                                "eligibilityPolicy", "ASSIGNED_EVENT_MANAGER_ONLY",
+                                "expiresInHours", 24,
+                                "maxUses", 1
+                        ))))
                 .andExpect(status().isForbidden());
 
         String leaderResponse = mockMvc.perform(post(

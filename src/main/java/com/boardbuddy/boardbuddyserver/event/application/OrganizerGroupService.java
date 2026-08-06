@@ -279,16 +279,21 @@ public class OrganizerGroupService {
         EventOrganizerGroupMembership organizerMembership = membershipRepository
                 .findByEventOrganizerGroupIdAndAccountId(groupId, account.getId())
                 .orElse(null);
-        if (organizerMembership == null || !roles.contains(organizerMembership.getRole()) || organizerMembership.getCrew() == null) {
+        if (organizerMembership == null || organizerMembership.getCrew() == null) {
             return false;
         }
         CrewMembership activeCrewMembership = crewMembershipRepository
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
                 .orElse(null);
-        return activeCrewMembership != null
-                && activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
-                && isEligibleOrganizerRepresentative(activeCrewMembership, account)
-                && activeCrewMembership.getCrew().isActive();
+        if (activeCrewMembership == null
+                || !activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
+                || !activeCrewMembership.getCrew().isActive()
+                || !isEligibleOrganizerRepresentative(activeCrewMembership, account)) {
+            return false;
+        }
+        return roles.contains(organizerMembership.getRole())
+                || (activeCrewMembership.getRole() == CrewRole.CREW_CAPTAIN
+                && roles.contains(EventOrganizerGroupRole.EVENT_GROUP_MANAGER));
     }
 
     private CrewMembership requireActiveEventManagerCrew(Account account) {
@@ -296,8 +301,9 @@ public class OrganizerGroupService {
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
                 .orElseThrow(() -> new ForbiddenException("An active event manager crew membership is required"));
         if (!membership.getCrew().isActive()
-                || !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
-            throw new ForbiddenException("An active EVENT_MANAGER assignment is required");
+                || (membership.getRole() != CrewRole.CREW_CAPTAIN
+                && !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account))) {
+            throw new ForbiddenException("A crew captain role or active EVENT_MANAGER assignment is required");
         }
         return membership;
     }

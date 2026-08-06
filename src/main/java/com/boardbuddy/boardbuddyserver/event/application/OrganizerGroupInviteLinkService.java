@@ -163,13 +163,13 @@ public class OrganizerGroupInviteLinkService {
             return new Eligibility(false, "The crew is not active");
         }
 
-        boolean explicitlyAssigned = eventManagerAssignmentRepository
-                .existsByCrewAndAccount(membership.getCrew(), account);
-        if (explicitlyAssigned) {
+        if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
+            return new Eligibility(true, "Eligible as a crew captain");
+        }
+        if (eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
             return new Eligibility(true, "Eligible as an assigned event manager");
         }
-        boolean crewLeader = membership.getRole() == CrewRole.CREW_MANAGER
-                || membership.getRole() == CrewRole.CREW_CAPTAIN;
+        boolean crewLeader = membership.getRole() == CrewRole.CREW_MANAGER;
         if (link.getEligibilityPolicy() == OrganizerInviteEligibilityPolicy.CREW_LEADERS_OR_EVENT_MANAGERS
                 && crewLeader) {
             return new Eligibility(true, "Eligible as a crew manager or captain");
@@ -177,7 +177,7 @@ public class OrganizerGroupInviteLinkService {
         return new Eligibility(
                 false,
                 link.getEligibilityPolicy() == OrganizerInviteEligibilityPolicy.ASSIGNED_EVENT_MANAGER_ONLY
-                        ? "This link requires an assigned event manager"
+                        ? "This link requires a crew captain or assigned event manager"
                         : "This link requires a crew manager, captain, or assigned event manager"
         );
     }
