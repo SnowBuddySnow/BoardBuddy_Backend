@@ -275,7 +275,7 @@ public class OrganizerGroupService {
                 .orElse(null);
         return activeCrewMembership != null
                 && activeCrewMembership.getCrew().getId().equals(organizerMembership.getCrew().getId())
-                && eventManagerAssignmentRepository.existsByCrewAndAccount(activeCrewMembership.getCrew(), account)
+                && isEligibleEventManager(activeCrewMembership, account)
                 && activeCrewMembership.getCrew().isActive();
     }
 
@@ -284,10 +284,18 @@ public class OrganizerGroupService {
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
                 .orElseThrow(() -> new ForbiddenException("An active event manager crew membership is required"));
         if (!membership.getCrew().isActive()
-                || !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
-            throw new ForbiddenException("An active EVENT_MANAGER assignment is required");
+                || !isEligibleEventManager(membership, account)) {
+            throw new ForbiddenException(
+                    "An active CREW_MANAGER, CREW_CAPTAIN, or EVENT_MANAGER assignment is required"
+            );
         }
         return membership;
+    }
+
+    private boolean isEligibleEventManager(CrewMembership membership, Account account) {
+        return membership.getRole() == CrewRole.CREW_MANAGER
+                || membership.getRole() == CrewRole.CREW_CAPTAIN
+                || eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account);
     }
 
     private Account requireAccount(Long accountId) {

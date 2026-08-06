@@ -43,8 +43,9 @@ public class CrewPermissionService {
     public boolean isEventManager(Account account, CoreCrew crew) {
         return account.isPlatformAdmin()
                 || (crew.isActive()
-                && activeMembership(account, crew).isPresent()
-                && eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account));
+                && activeMembership(account, crew)
+                .map(membership -> isEligibleEventManager(membership, account))
+                .orElse(false));
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +118,8 @@ public class CrewPermissionService {
             if (!membership.getCrew().isActive()) continue;
             if (membership.getRole() == CrewRole.CREW_MANAGER || membership.getRole() == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.RESERVATIONS_MANAGE);
+                permissions.add(OperationPermission.PARTIES_CREATE);
+                permissions.add(OperationPermission.EVENT_GROUPS_CREATE);
             }
             if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.CREW_MEMBERS_MANAGE);
@@ -134,6 +137,12 @@ public class CrewPermissionService {
 
     private java.util.Optional<CrewMembership> activeMembership(Account account, CoreCrew crew) {
         return membershipRepository.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE);
+    }
+
+    private boolean isEligibleEventManager(CrewMembership membership, Account account) {
+        return membership.getRole() == CrewRole.CREW_MANAGER
+                || membership.getRole() == CrewRole.CREW_CAPTAIN
+                || eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account);
     }
 
     private Account requireAccount(Long accountId) {

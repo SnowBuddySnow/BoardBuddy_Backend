@@ -212,6 +212,18 @@ class EventPermissionIntegrationTest {
         });
     }
 
+    private void makeCrewRoleWithoutEventManagerAssignment(Account account, CoreCrew crew, CrewRole role) {
+        transactionTemplate.executeWithoutResult(status -> crewMembershipRepository.saveAndFlush(
+                CrewMembership.builder()
+                        .account(account)
+                        .crew(crew)
+                        .role(role)
+                        .status(CrewMembershipStatus.ACTIVE)
+                        .joinedAt(LocalDateTime.now())
+                        .build()
+        ));
+    }
+
     private EventOrganizerGroup saveOrganizerGroup() {
         return transactionTemplate.execute(status -> organizerGroupRepository.saveAndFlush(
                 EventOrganizerGroup.builder().name("Group " + nextValue()).build()
@@ -720,8 +732,8 @@ class EventPermissionIntegrationTest {
         Account owner = saveAccount();
         Account invitedManager = saveAccount();
         Account ordinaryMember = saveAccount();
-        makeCrewAdmin(owner, firstCrew);
-        makeCrewAdmin(invitedManager, secondCrew);
+        makeCrewRoleWithoutEventManagerAssignment(owner, firstCrew, CrewRole.CREW_CAPTAIN);
+        makeCrewRoleWithoutEventManagerAssignment(invitedManager, secondCrew, CrewRole.CREW_MANAGER);
         makeCrewMember(ordinaryMember, firstCrew);
 
         String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
