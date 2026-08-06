@@ -3,10 +3,12 @@ package com.boardbuddy.boardbuddyserver.account.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
+import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ public class AccountService {
     private final AccountRepository accountRepository;
     private final SocialIdentityRepository socialIdentityRepository;
     private final AccountProfileRepository accountProfileRepository;
+    private final SchoolRepository schoolRepository;
     private final VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
     private final FoundationAuthProperties authProperties;
     private final PlatformTransactionManager transactionManager;
@@ -49,6 +52,16 @@ public class AccountService {
         if (command.gender() == null) {
             throw new IllegalArgumentException("Gender is required");
         }
+        AccountType profileType = command.userType() == AccountType.KUSBF
+                ? AccountType.KUSBF
+                : AccountType.GENERAL;
+        if (profileType == AccountType.KUSBF && command.schoolId() == null) {
+            throw new IllegalArgumentException("Student profile requires a school");
+        }
+        School school = profileType == AccountType.KUSBF
+                ? schoolRepository.findById(command.schoolId())
+                        .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()))
+                : null;
         String normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber());
         // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
         // Remove this guard and keep the repository check body to restore unconditional verification.
@@ -62,14 +75,17 @@ public class AccountService {
                 .account(account)
                 .displayName(command.displayName())
                 .email(normalizeOptional(command.email()))
-                .school(null)
-                .studentNumber(null)
+                .school(school)
+                .studentNumber(profileType == AccountType.KUSBF
+                        ? normalizeOptional(command.studentNumber())
+                        : null)
                 .gender(command.gender())
                 .build();
 
         AccountProfile savedProfile = accountProfileRepository.save(profile);
-        // user_type remains in the schema for backwards compatibility, but affiliation is crew-level.
-        account.setUserType(AccountType.GENERAL);
+        // KUSBF is retained as the legacy storage value for a student profile.
+        // It is profile metadata only; authorization remains crew-based.
+        account.setUserType(profileType);
         account.activate();
         return savedProfile;
     }

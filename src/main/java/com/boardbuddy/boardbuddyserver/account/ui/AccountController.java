@@ -93,7 +93,11 @@ public class AccountController {
                 phoneVerificationService.start(accountId, request.phoneNumber());
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.success(202,
                 "Phone verification code requested",
-                new PhoneChallengeResponse(started.challengeId(), started.expiresInSeconds())));
+                new PhoneChallengeResponse(
+                        started.challengeId(),
+                        started.expiresInSeconds(),
+                        started.retryAfterSeconds()
+                )));
     }
 
     @PostMapping("/phone-verifications/{challengeId}/confirm")
@@ -132,7 +136,11 @@ public class AccountController {
             @NotBlank @Pattern(regexp = "\\d{6}") String code
     ) { }
 
-    public record PhoneChallengeResponse(String challengeId, long expiresInSeconds) { }
+    public record PhoneChallengeResponse(
+            String challengeId,
+            long expiresInSeconds,
+            int retryAfterSeconds
+    ) { }
 
     public record PhoneVerificationResponse(
             String resolution,

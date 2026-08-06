@@ -5,11 +5,13 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
+import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import java.time.LocalDateTime;
@@ -44,6 +46,9 @@ class AccountServiceTest {
     private AccountProfileRepository accountProfileRepository;
 
     @jakarta.annotation.Resource
+    private SchoolRepository schoolRepository;
+
+    @jakarta.annotation.Resource
     private SocialIdentityRepository socialIdentityRepository;
 
     @jakarta.annotation.Resource
@@ -70,13 +75,16 @@ class AccountServiceTest {
     }
 
     @Test
-    void completeProfileStoresProfileAndActivatesAccount() {
+    void studentProfileStoresSchoolAndActivatesAccount() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.NAVER,
                 "naver-123",
                 "member@example.com",
                 null
         ));
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("KAIST")
+                .build());
         verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
                 .account(account)
                 .normalizedPhoneNumber("+821000000000")
@@ -89,7 +97,7 @@ class AccountServiceTest {
                         AccountType.KUSBF,
                         "Jane",
                         "jane@example.com",
-                        999L,
+                        school.getId(),
                         "20260001",
                         ProfileGender.FEMALE,
                         "010-0000-0000"
@@ -97,20 +105,20 @@ class AccountServiceTest {
         );
 
         assertThat(profile.getAccountId()).isEqualTo(account.getId());
-        assertThat(profile.getSchool()).isNull();
-        assertThat(profile.getStudentNumber()).isNull();
+        assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
+        assertThat(profile.getStudentNumber()).isEqualTo("20260001");
         assertThat(profile.getEmail()).isEqualTo("jane@example.com");
         assertThat(accountProfileRepository.findById(account.getId())).isPresent();
         assertThat(accountRepository.findById(account.getId()))
                 .get()
                 .satisfies(saved -> {
                     assertThat(saved.getStatus()).isEqualTo(AccountStatus.ACTIVE);
-                    assertThat(saved.getUserType()).isEqualTo(AccountType.GENERAL);
+                    assertThat(saved.getUserType()).isEqualTo(AccountType.KUSBF);
                 });
     }
 
     @Test
-    void legacyKusbfProfileRequestIsNormalizedToGeneralUser() {
+    void studentProfileRequiresSchool() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.NAVER,
                 "naver-456",
@@ -118,13 +126,7 @@ class AccountServiceTest {
                 null
         ));
 
-        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
-                .account(account)
-                .normalizedPhoneNumber("+821000000000")
-                .verifiedAt(LocalDateTime.now())
-                .build());
-
-        AccountProfile profile = accountService.completeProfile(
+        assertThatThrownBy(() -> accountService.completeProfile(
                 account.getId(),
                 new AccountProfileCommand(
                         AccountType.KUSBF,
@@ -135,11 +137,43 @@ class AccountServiceTest {
                         ProfileGender.FEMALE,
                         "010-0000-0000"
                 )
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Student profile requires a school");
+    }
+
+    @Test
+    void studentNumberIsOptionalForStudentProfile() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.NAVER,
+                "naver-student-no-number",
+                null,
+                null
+        ));
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Yonsei University")
+                .build());
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(account)
+                .normalizedPhoneNumber("+821033334444")
+                .verifiedAt(LocalDateTime.now())
+                .build());
+
+        AccountProfile profile = accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.KUSBF,
+                        "Student",
+                        null,
+                        school.getId(),
+                        null,
+                        ProfileGender.FEMALE,
+                        "010-3333-4444"
+                )
         );
 
-        assertThat(profile.getSchool()).isNull();
+        assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
         assertThat(profile.getStudentNumber()).isNull();
-        assertThat(account.getUserType()).isEqualTo(AccountType.GENERAL);
+        assertThat(account.getUserType()).isEqualTo(AccountType.KUSBF);
     }
 
     @Test

@@ -52,6 +52,8 @@ boardbuddy:
         api-secret: ${SOLAPI_API_SECRET:}
         sender-number: ${SOLAPI_SENDER_NUMBER:}
         api-base-url: ${SOLAPI_API_BASE_URL:https://api.solapi.com}
+        connect-timeout-seconds: ${SOLAPI_CONNECT_TIMEOUT_SECONDS:3}
+        read-timeout-seconds: ${SOLAPI_READ_TIMEOUT_SECONDS:8}
     oauth:
       kakao:
         client-id: ${KAKAO_CLIENT_ID:local-kakao-client-id}

@@ -54,7 +54,11 @@ public class PhoneVerificationService {
                 .build();
         challengeRepository.save(challenge);
         sender.sendVerificationCode(normalized, code);
-        return new ChallengeStarted(id, ttl);
+        return new ChallengeStarted(
+                id,
+                ttl,
+                authProperties.getPhoneVerification().getMinRequestIntervalSeconds()
+        );
     }
 
     @Transactional(noRollbackFor = InvalidPhoneVerificationCodeException.class)
@@ -193,5 +197,5 @@ public class PhoneVerificationService {
         return result.toString();
     }
 
-    public record ChallengeStarted(String challengeId, long expiresInSeconds) { }
+    public record ChallengeStarted(String challengeId, long expiresInSeconds, int retryAfterSeconds) { }
 }

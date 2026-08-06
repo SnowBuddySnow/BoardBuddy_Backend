@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.infrastructure;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -12,6 +13,8 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.time.Duration;
+import java.net.http.HttpClient;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +32,15 @@ public class SolapiPhoneVerificationSender implements PhoneVerificationSender {
         requireConfigured("SOLAPI_API_KEY", properties.getApiKey());
         requireConfigured("SOLAPI_API_SECRET", properties.getApiSecret());
         requireConfigured("SOLAPI_SENDER_NUMBER", properties.getSenderNumber());
-        this.client = RestClient.builder().baseUrl(properties.getApiBaseUrl()).build();
+        HttpClient httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(properties.getConnectTimeoutSeconds()))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(Duration.ofSeconds(properties.getReadTimeoutSeconds()));
+        this.client = RestClient.builder()
+                .baseUrl(properties.getApiBaseUrl())
+                .requestFactory(requestFactory)
+                .build();
     }
 
     @Override

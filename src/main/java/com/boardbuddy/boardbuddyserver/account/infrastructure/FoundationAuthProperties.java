@@ -63,5 +63,7 @@ public class FoundationAuthProperties {
         private String apiSecret;
         private String senderNumber;
         private String apiBaseUrl = "https://api.solapi.com";
+        private int connectTimeoutSeconds = 3;
+        private int readTimeoutSeconds = 8;
     }
 }

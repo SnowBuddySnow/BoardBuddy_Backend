@@ -96,7 +96,7 @@ public class OrganizerGroupsController {
             @Valid @RequestBody InviteManagerRequest request
     ) {
         EventOrganizerGroupInvitation invitation = organizerGroupService.invite(
-                accountId, groupId, request.userId(), request.role()
+                accountId, groupId, request.userCode(), request.role()
         );
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(201, "Crew manager invited successfully", InvitationResponse.from(invitation)));
@@ -151,7 +151,10 @@ public class OrganizerGroupsController {
 
     public record CreateGroupRequest(@NotBlank @Size(max = 100) String name) {}
 
-    public record InviteManagerRequest(@NotNull Long userId, @NotNull EventOrganizerGroupRole role) {}
+    public record InviteManagerRequest(
+            @NotBlank @Size(max = 30) String userCode,
+            @NotNull EventOrganizerGroupRole role
+    ) {}
 
     public record GroupResponse(Long id, String groupCode, String name) {
         static GroupResponse from(EventOrganizerGroup group) {
@@ -186,6 +189,7 @@ public class OrganizerGroupsController {
             Long groupId,
             String groupName,
             Long invitedAccountId,
+            String invitedAccountCode,
             Long invitedCrewId,
             String invitedCrewName,
             Long invitedByAccountId,
@@ -200,6 +204,7 @@ public class OrganizerGroupsController {
                     invitation.getEventOrganizerGroup().getId(),
                     invitation.getEventOrganizerGroup().getName(),
                     invitation.getInvitedAccount().getId(),
+                    invitation.getInvitedAccount().getPublicCode(),
                     invitation.getInvitedCrew().getId(),
                     invitation.getInvitedCrew().getName(),
                     invitation.getInvitedByAccount().getId(),

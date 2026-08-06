@@ -107,7 +107,7 @@ public class OrganizerGroupService {
     public EventOrganizerGroupInvitation invite(
             Long accountId,
             Long groupId,
-            Long targetAccountId,
+            String targetAccountCode,
             EventOrganizerGroupRole proposedRole
     ) {
         Account inviter = requireAccount(accountId);
@@ -118,7 +118,9 @@ public class OrganizerGroupService {
         }
 
         EventOrganizerGroup group = requireGroup(groupId);
-        Account target = requireAccount(targetAccountId);
+        Account target = accountRepository.findByPublicCode(targetAccountCode.trim().toUpperCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        Long targetAccountId = target.getId();
         CrewMembership targetCrewMembership = requireActiveEventManagerCrew(target);
         if (membershipRepository.existsByEventOrganizerGroupIdAndAccountId(groupId, targetAccountId)) {
             throw new IllegalStateException("Manager already belongs to this organizer group");

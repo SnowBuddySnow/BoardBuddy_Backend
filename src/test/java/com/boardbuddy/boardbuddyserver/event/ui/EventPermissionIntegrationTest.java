@@ -390,6 +390,33 @@ class EventPermissionIntegrationTest {
                 .andExpect(jsonPath("$.data.capacity").value(25));
     }
 
+    @Test
+    void eventManagerCanOpenDraftWithStatusOnlyPatchWithoutErasingEventDetails() throws Exception {
+        Account manager = saveAccount();
+        CoreCrew managerCrew = saveCrew(saveSchool());
+        makeCrewAdmin(manager, managerCrew);
+        EventOrganizerGroup group = saveOrganizerGroup();
+        addGroupMembership(group, manager, EventOrganizerGroupRole.EVENT_GROUP_MANAGER);
+        Event event = saveEvent(manager, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.DRAFT);
+        String originalTitle = event.getTitle();
+        LocalDateTime originalStartsAt = event.getStartsAt();
+        Integer originalCapacity = event.getCapacity();
+
+        mockMvc.perform(patch("/api/dashboard/events/{eventId}", event.getId())
+                        .header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "OPEN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("OPEN"))
+                .andExpect(jsonPath("$.data.title").value(originalTitle))
+                .andExpect(jsonPath("$.data.capacity").value(originalCapacity));
+
+        Event reloaded = eventRepository.findById(event.getId()).orElseThrow();
+        assertThat(reloaded.getTitle()).isEqualTo(originalTitle);
+        assertThat(reloaded.getStartsAt()).isEqualTo(originalStartsAt);
+        assertThat(reloaded.getCapacity()).isEqualTo(originalCapacity);
+    }
+
     /**
      * 3. Normal crew member can view crew-limited event only if their crew is allowed.
      */
@@ -710,7 +737,7 @@ class EventPermissionIntegrationTest {
                         .header("Authorization", bearer(owner))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "userId", ordinaryMember.getId(),
+                                "userCode", ordinaryMember.getPublicCode(),
                                 "role", "EVENT_GROUP_MANAGER"
                         ))))
                 .andExpect(status().isForbidden());
@@ -719,7 +746,7 @@ class EventPermissionIntegrationTest {
                         .header("Authorization", bearer(owner))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "userId", invitedManager.getId(),
+                                "userCode", invitedManager.getPublicCode(),
                                 "role", "EVENT_GROUP_MANAGER"
                         ))))
                 .andExpect(status().isCreated())

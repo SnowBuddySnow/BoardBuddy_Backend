@@ -397,6 +397,20 @@ public class EventService {
             throw new ForbiddenException("You do not have permission to edit this event");
         }
 
+        if (command.isStatusOnly()) {
+            event.setStatus(command.status());
+            return eventRepository.save(event);
+        }
+        if (command.title() == null || command.title().isBlank()
+                || command.startsAt() == null
+                || command.capacity() == null
+                || command.visibilityType() == null
+                || command.joinPolicy() == null) {
+            throw new IllegalArgumentException(
+                    "Title, start time, capacity, visibility type, and join policy are required when editing an event"
+            );
+        }
+
         EventOrganizerGroup group = event.getOrganizerGroup();
         if (command.organizerGroupId() != null && !command.organizerGroupId().equals(group.getId())) {
             group = organizerGroupService.requireGroup(command.organizerGroupId());
@@ -719,5 +733,24 @@ public class EventService {
             JoinPolicy joinPolicy,
             Long organizerGroupId,
             EventStatus status
-    ) {}
+    ) {
+        boolean isStatusOnly() {
+            return status != null
+                    && title == null
+                    && description == null
+                    && activityType == null
+                    && planningMode == null
+                    && applicationStartsAt == null
+                    && startsAt == null
+                    && endsAt == null
+                    && locationName == null
+                    && locationAddress == null
+                    && capacity == null
+                    && crewMemberLimit == null
+                    && kusbfAssociated == null
+                    && visibilityType == null
+                    && joinPolicy == null
+                    && organizerGroupId == null;
+        }
+    }
 }

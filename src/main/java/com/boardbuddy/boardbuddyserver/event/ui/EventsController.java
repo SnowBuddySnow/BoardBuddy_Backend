@@ -358,20 +358,20 @@ public class EventsController {
     }
 
     public record UpdateEventRequest(
-            @NotBlank @Size(max = 100) String title,
+            @Size(max = 100) String title,
             String description,
             @Size(max = 50) String activityType,
             EventPlanningMode planningMode,
             LocalDateTime applicationStartsAt,
-            @NotNull LocalDateTime startsAt,
+            LocalDateTime startsAt,
             LocalDateTime endsAt,
             @Size(max = 200) String locationName,
             @Size(max = 500) String locationAddress,
-            @NotNull @Min(1) Integer capacity,
+            @Min(1) Integer capacity,
             @Min(1) Integer crewMemberLimit,
             Boolean kusbfAssociated,
-            @NotNull VisibilityType visibilityType,
-            @NotNull JoinPolicy joinPolicy,
+            VisibilityType visibilityType,
+            JoinPolicy joinPolicy,
             Long organizerGroupId,
             EventStatus status
     ) {
