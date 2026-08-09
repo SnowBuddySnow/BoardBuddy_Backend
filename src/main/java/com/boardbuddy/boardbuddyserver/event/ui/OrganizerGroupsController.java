@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
@@ -72,6 +73,36 @@ public class OrganizerGroupsController {
                 .map(MembershipResponse::from)
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Organizer group members retrieved successfully", response));
+    }
+
+    @GetMapping("/organizer-groups/{groupId}/direct-add-candidates")
+    public ResponseEntity<ApiResponse<List<DirectAddCandidateResponse>>> searchDirectAddCandidates(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @RequestParam(defaultValue = "") String query
+    ) {
+        List<DirectAddCandidateResponse> response = organizerGroupService
+                .searchDirectAddCandidates(accountId, groupId, query)
+                .stream()
+                .map(DirectAddCandidateResponse::from)
+                .toList();
+        return ResponseEntity.ok(ApiResponse.success(200, "Direct-add candidates retrieved", response));
+    }
+
+    @PostMapping("/organizer-groups/{groupId}/members")
+    public ResponseEntity<ApiResponse<MembershipResponse>> addMemberDirectly(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @Valid @RequestBody DirectAddMemberRequest request
+    ) {
+        EventOrganizerGroupMembership membership = organizerGroupService.addMemberDirectly(
+                accountId, groupId, request.accountId(), request.role()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
+                201,
+                "Organizer group member added directly",
+                MembershipResponse.from(membership)
+        ));
     }
 
     @DeleteMapping("/organizer-groups/{groupId}/members/{userId}")
@@ -222,6 +253,29 @@ public class OrganizerGroupsController {
             @Min(1) @Max(720) int expiresInHours,
             @Min(1) @Max(100) Integer maxUses
     ) {}
+
+    public record DirectAddMemberRequest(
+            @NotNull Long accountId,
+            @NotNull EventOrganizerGroupRole role
+    ) {}
+
+    public record DirectAddCandidateResponse(
+            Long accountId,
+            String displayName,
+            Long crewId,
+            String crewName,
+            String crewRole
+    ) {
+        static DirectAddCandidateResponse from(OrganizerGroupService.DirectAddCandidate candidate) {
+            return new DirectAddCandidateResponse(
+                    candidate.accountId(),
+                    candidate.displayName(),
+                    candidate.crewId(),
+                    candidate.crewName(),
+                    candidate.crewRole().name()
+            );
+        }
+    }
 
     public record GroupResponse(Long id, String groupCode, String name) {
         static GroupResponse from(EventOrganizerGroup group) {

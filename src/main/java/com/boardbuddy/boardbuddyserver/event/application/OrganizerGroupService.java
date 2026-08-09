@@ -1,12 +1,14 @@
 package com.boardbuddy.boardbuddyserver.event.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
@@ -21,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +41,7 @@ public class OrganizerGroupService {
     );
 
     private final AccountRepository accountRepository;
+    private final AccountProfileRepository accountProfileRepository;
     private final CrewMembershipRepository crewMembershipRepository;
     private final CrewEventManagerAssignmentRepository eventManagerAssignmentRepository;
     private final EventOrganizerGroupRepository groupRepository;
@@ -102,6 +106,74 @@ public class OrganizerGroupService {
     public List<EventOrganizerGroupMembership> listMembers(Long accountId, Long groupId) {
         getVisibleGroup(accountId, groupId);
         return membershipRepository.findByEventOrganizerGroupId(groupId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DirectAddCandidate> searchDirectAddCandidates(Long accountId, Long groupId, String query) {
+        Account account = requireAccount(accountId);
+        requireCertifiedRole(
+                account,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
+                "Only a certified event group owner can search direct-add candidates"
+        );
+        String normalizedQuery = query == null ? "" : query.trim();
+        if (normalizedQuery.length() < 2) {
+            return List.of();
+        }
+        return crewMembershipRepository.searchEligibleOrganizerCandidates(
+                        groupId,
+                        normalizedQuery,
+                        CrewMembershipStatus.ACTIVE,
+                        CrewStatus.ACTIVE,
+                        CrewRole.CREW_CAPTAIN,
+                        PageRequest.of(0, 20)
+                ).stream()
+                .map(membership -> new DirectAddCandidate(
+                        membership.getAccount().getId(),
+                        accountProfileRepository.findByAccount(membership.getAccount())
+                                .map(profile -> profile.getDisplayName())
+                                .orElse("User " + membership.getAccount().getId()),
+                        membership.getCrew().getId(),
+                        membership.getCrew().getName(),
+                        membership.getRole()
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public EventOrganizerGroupMembership addMemberDirectly(
+            Long accountId,
+            Long groupId,
+            Long targetAccountId,
+            EventOrganizerGroupRole role
+    ) {
+        Account actor = requireAccount(accountId);
+        requireCertifiedRole(
+                actor,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
+                "Only a certified event group owner can add members directly"
+        );
+        if (role == null || role == EventOrganizerGroupRole.EVENT_GROUP_OWNER) {
+            throw new IllegalArgumentException("Direct add may grant EVENT_GROUP_MANAGER or EVENT_GROUP_VIEWER only");
+        }
+        if (membershipRepository.existsByEventOrganizerGroupIdAndAccountId(groupId, targetAccountId)) {
+            throw new IllegalStateException("Manager already belongs to this organizer group");
+        }
+
+        Account target = requireAccount(targetAccountId);
+        CrewMembership targetCrewMembership = requireActiveEventManagerCrew(target);
+        EventOrganizerGroupMembership membership = membershipRepository.save(
+                EventOrganizerGroupMembership.builder()
+                        .eventOrganizerGroup(requireGroup(groupId))
+                        .account(target)
+                        .crew(targetCrewMembership.getCrew())
+                        .role(role)
+                        .build()
+        );
+        ensureGroupCrew(membership.getEventOrganizerGroup(), targetCrewMembership);
+        return membership;
     }
 
     @Transactional(readOnly = true)
@@ -318,4 +390,12 @@ public class OrganizerGroupService {
         return accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
     }
+
+    public record DirectAddCandidate(
+            Long accountId,
+            String displayName,
+            Long crewId,
+            String crewName,
+            CrewRole crewRole
+    ) {}
 }

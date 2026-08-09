@@ -805,6 +805,58 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
+    void ownerCanSearchAndAddEligibleManagerDirectly() throws Exception {
+        School ownerSchool = saveSchool();
+        School targetSchool = saveSchool();
+        CoreCrew ownerCrew = saveCrew(ownerSchool);
+        CoreCrew targetCrew = saveCrew(targetSchool);
+        Account owner = saveProfiledAccount(ownerSchool);
+        Account target = saveProfiledAccount(targetSchool);
+        makeCrewAdmin(owner, ownerCrew);
+        makeCrewAdmin(target, targetCrew);
+        String targetName = accountProfileRepository.findByAccount(target).orElseThrow().getDisplayName();
+
+        String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Direct Add Group"))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong();
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/direct-add-candidates", groupId)
+                        .header("Authorization", bearer(owner))
+                        .param("query", targetName))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].accountId").value(target.getId()))
+                .andExpect(jsonPath("$.data[0].displayName").value(targetName))
+                .andExpect(jsonPath("$.data[0].crewId").value(targetCrew.getId()));
+
+        mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/members", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "accountId", target.getId(),
+                                "role", "EVENT_GROUP_VIEWER"
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.userId").value(target.getId()))
+                .andExpect(jsonPath("$.data.crewId").value(targetCrew.getId()))
+                .andExpect(jsonPath("$.data.role").value("EVENT_GROUP_VIEWER"));
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/direct-add-candidates", groupId)
+                        .header("Authorization", bearer(owner))
+                        .param("query", targetName))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/direct-add-candidates", groupId)
+                        .header("Authorization", bearer(target))
+                        .param("query", targetName))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void captainCanGrantGeneralAdminAndEventManagerIndependently() throws Exception {
         CoreCrew crew = saveCrew(saveSchool());
         Account captain = saveAccount();
