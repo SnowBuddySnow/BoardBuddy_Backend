@@ -888,7 +888,6 @@ class EventPermissionIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "role", "EVENT_GROUP_VIEWER",
-                                "eligibilityPolicy", "ASSIGNED_EVENT_MANAGER_ONLY",
                                 "expiresInHours", 24,
                                 "maxUses", 1
                         ))))

@@ -105,7 +105,9 @@ public class OrganizerGroupsController {
                 accountId,
                 groupId,
                 request.role(),
-                request.eligibilityPolicy(),
+                request.eligibilityPolicy() == null
+                        ? OrganizerInviteEligibilityPolicy.ASSIGNED_EVENT_MANAGER_ONLY
+                        : request.eligibilityPolicy(),
                 request.expiresInHours(),
                 request.maxUses()
         );
@@ -216,7 +218,7 @@ public class OrganizerGroupsController {
 
     public record CreateInviteLinkRequest(
             @NotNull EventOrganizerGroupRole role,
-            @NotNull OrganizerInviteEligibilityPolicy eligibilityPolicy,
+            OrganizerInviteEligibilityPolicy eligibilityPolicy,
             @Min(1) @Max(720) int expiresInHours,
             @Min(1) @Max(100) Integer maxUses
     ) {}
