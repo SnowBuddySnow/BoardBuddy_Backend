@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess;
 import com.boardbuddy.boardbuddyserver.event.domain.OrganizerGroupInvitationStatus;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew;
@@ -48,6 +49,7 @@ public class OrganizerGroupService {
     private final EventOrganizerGroupMembershipRepository membershipRepository;
     private final EventOrganizerGroupCrewRepository groupCrewRepository;
     private final EventOrganizerGroupInvitationRepository invitationRepository;
+    private final SchoolManagementDeveloperAccess developerAccess;
 
     @Transactional
     public EventOrganizerGroup create(Long accountId, String name) {
@@ -110,13 +112,8 @@ public class OrganizerGroupService {
 
     @Transactional(readOnly = true)
     public List<DirectAddCandidate> searchDirectAddCandidates(Long accountId, Long groupId, String query) {
-        Account account = requireAccount(accountId);
-        requireCertifiedRole(
-                account,
-                groupId,
-                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
-                "Only a certified event group owner can search direct-add candidates"
-        );
+        requireDeveloperAccess(accountId);
+        requireGroup(groupId);
         String normalizedQuery = query == null ? "" : query.trim();
         if (normalizedQuery.length() < 2) {
             return List.of();
@@ -148,13 +145,7 @@ public class OrganizerGroupService {
             Long targetAccountId,
             EventOrganizerGroupRole role
     ) {
-        Account actor = requireAccount(accountId);
-        requireCertifiedRole(
-                actor,
-                groupId,
-                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
-                "Only a certified event group owner can add members directly"
-        );
+        requireDeveloperAccess(accountId);
         if (role == null || role == EventOrganizerGroupRole.EVENT_GROUP_OWNER) {
             throw new IllegalArgumentException("Direct add may grant EVENT_GROUP_MANAGER or EVENT_GROUP_VIEWER only");
         }
@@ -389,6 +380,13 @@ public class OrganizerGroupService {
     private Account requireAccount(Long accountId) {
         return accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
+    }
+
+    private void requireDeveloperAccess(Long accountId) {
+        requireAccount(accountId);
+        if (!developerAccess.isDeveloper(accountId)) {
+            throw new ForbiddenException("Developer access is required for direct organizer group additions");
+        }
     }
 
     public record DirectAddCandidate(

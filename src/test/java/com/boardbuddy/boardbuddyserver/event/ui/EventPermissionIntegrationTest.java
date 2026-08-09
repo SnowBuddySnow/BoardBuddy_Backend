@@ -15,6 +15,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus;
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
@@ -43,6 +44,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
@@ -57,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -110,6 +113,9 @@ class EventPermissionIntegrationTest {
 
     @Autowired
     private OrganizerGroupService organizerGroupService;
+
+    @MockitoBean
+    private SchoolManagementDeveloperAccess developerAccess;
 
     @Autowired
     private EventOrganizerGroupRepository organizerGroupRepository;
@@ -814,6 +820,7 @@ class EventPermissionIntegrationTest {
         Account target = saveProfiledAccount(targetSchool);
         makeCrewAdmin(owner, ownerCrew);
         makeCrewAdmin(target, targetCrew);
+        when(developerAccess.isDeveloper(owner.getId())).thenReturn(true);
         String targetName = accountProfileRepository.findByAccount(target).orElseThrow().getDisplayName();
 
         String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
@@ -850,8 +857,10 @@ class EventPermissionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").isEmpty());
 
+        Account ordinaryOwner = saveProfiledAccount(ownerSchool);
+        makeCrewAdmin(ordinaryOwner, ownerCrew);
         mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/direct-add-candidates", groupId)
-                        .header("Authorization", bearer(target))
+                        .header("Authorization", bearer(ordinaryOwner))
                         .param("query", targetName))
                 .andExpect(status().isForbidden());
     }
