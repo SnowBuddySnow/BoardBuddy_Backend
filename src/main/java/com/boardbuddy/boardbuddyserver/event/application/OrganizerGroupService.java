@@ -111,6 +111,13 @@ public class OrganizerGroupService {
     }
 
     @Transactional(readOnly = true)
+    public String getMemberDisplayName(EventOrganizerGroupMembership membership) {
+        return accountProfileRepository.findByAccount(membership.getAccount())
+                .map(profile -> profile.getDisplayName())
+                .orElse("Name unavailable");
+    }
+
+    @Transactional(readOnly = true)
     public List<DirectAddCandidate> searchDirectAddCandidates(Long accountId, Long groupId, String query) {
         requireDeveloperAccess(accountId);
         requireGroup(groupId);
@@ -300,6 +307,47 @@ public class OrganizerGroupService {
         if (crewId != null && !membershipRepository.existsByEventOrganizerGroupIdAndCrewId(groupId, crewId)) {
             groupCrewRepository.deleteByEventOrganizerGroupIdAndCrewId(groupId, crewId);
         }
+    }
+
+    @Transactional
+    public EventOrganizerGroupMembership transferOwnership(
+            Long accountId,
+            Long groupId,
+            Long targetAccountId
+    ) {
+        Account currentOwner = requireAccount(accountId);
+        requireCertifiedRole(
+                currentOwner,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER),
+                "Only a certified event group owner can transfer ownership"
+        );
+        if (accountId.equals(targetAccountId)) {
+            throw new IllegalArgumentException("Ownership must be transferred to another manager");
+        }
+
+        EventOrganizerGroupMembership ownerMembership = membershipRepository
+                .findByEventOrganizerGroupIdAndAccountId(groupId, accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Owner membership not found"));
+        EventOrganizerGroupMembership targetMembership = membershipRepository
+                .findByEventOrganizerGroupIdAndAccountId(groupId, targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Target manager membership not found"));
+        if (targetMembership.getRole() != EventOrganizerGroupRole.EVENT_GROUP_MANAGER) {
+            throw new IllegalArgumentException("Ownership can only be transferred to an event group manager");
+        }
+
+        Account targetManager = targetMembership.getAccount();
+        requireCertifiedRole(
+                targetManager,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_MANAGER),
+                "Ownership can only be transferred to an active certified event group manager"
+        );
+
+        targetMembership.setRole(EventOrganizerGroupRole.EVENT_GROUP_OWNER);
+        ownerMembership.setRole(EventOrganizerGroupRole.EVENT_GROUP_MANAGER);
+        membershipRepository.saveAll(List.of(targetMembership, ownerMembership));
+        return targetMembership;
     }
 
     @Transactional(readOnly = true)

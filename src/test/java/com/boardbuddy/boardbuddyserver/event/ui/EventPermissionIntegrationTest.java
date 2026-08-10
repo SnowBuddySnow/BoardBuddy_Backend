@@ -811,6 +811,73 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
+    void ownerCanTransferGroupOwnershipToAnotherManagerAndMemberListShowsNames() throws Exception {
+        School ownerSchool = saveSchool();
+        School targetSchool = saveSchool();
+        CoreCrew ownerCrew = saveCrew(ownerSchool);
+        CoreCrew targetCrew = saveCrew(targetSchool);
+        Account owner = saveProfiledAccount(ownerSchool);
+        Account targetManager = saveProfiledAccount(targetSchool);
+        makeCrewAdmin(owner, ownerCrew);
+        makeCrewAdmin(targetManager, targetCrew);
+        String ownerName = accountProfileRepository.findByAccount(owner).orElseThrow().getDisplayName();
+        String targetName = accountProfileRepository.findByAccount(targetManager).orElseThrow().getDisplayName();
+
+        String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("name", "Transferable Group"))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong();
+
+        String invitationResponse = mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/invitations", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "userCode", targetManager.getPublicCode(),
+                                "role", "EVENT_GROUP_MANAGER"
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long invitationId = objectMapper.readTree(invitationResponse).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/dashboard/organizer-group-invitations/{invitationId}/accept", invitationId)
+                        .header("Authorization", bearer(targetManager)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userName").value(targetName));
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/members", groupId)
+                        .header("Authorization", bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.userId == %d)].userName", owner.getId()).value(hasItem(ownerName)))
+                .andExpect(jsonPath("$.data[?(@.userId == %d)].userName", targetManager.getId()).value(hasItem(targetName)));
+
+        mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/ownership/transfer", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("targetAccountId", targetManager.getId()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").value(targetManager.getId()))
+                .andExpect(jsonPath("$.data.userName").value(targetName))
+                .andExpect(jsonPath("$.data.role").value("EVENT_GROUP_OWNER"));
+
+        mockMvc.perform(get("/api/dashboard/organizer-groups/{groupId}/members", groupId)
+                        .header("Authorization", bearer(targetManager)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[?(@.userId == %d)].role", owner.getId())
+                        .value(hasItem("EVENT_GROUP_MANAGER")))
+                .andExpect(jsonPath("$.data[?(@.userId == %d)].role", targetManager.getId())
+                        .value(hasItem("EVENT_GROUP_OWNER")));
+
+        mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/ownership/transfer", groupId)
+                        .header("Authorization", bearer(owner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("targetAccountId", targetManager.getId()))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void ownerCanSearchAndAddEligibleManagerDirectly() throws Exception {
         School ownerSchool = saveSchool();
         School targetSchool = saveSchool();

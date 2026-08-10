@@ -70,7 +70,10 @@ public class OrganizerGroupsController {
             @PathVariable Long groupId
     ) {
         List<MembershipResponse> response = organizerGroupService.listMembers(accountId, groupId).stream()
-                .map(MembershipResponse::from)
+                .map(membership -> MembershipResponse.from(
+                        membership,
+                        organizerGroupService.getMemberDisplayName(membership)
+                ))
                 .toList();
         return ResponseEntity.ok(ApiResponse.success(200, "Organizer group members retrieved successfully", response));
     }
@@ -101,7 +104,7 @@ public class OrganizerGroupsController {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
                 201,
                 "Organizer group member added directly",
-                MembershipResponse.from(membership)
+                MembershipResponse.from(membership, organizerGroupService.getMemberDisplayName(membership))
         ));
     }
 
@@ -113,6 +116,24 @@ public class OrganizerGroupsController {
     ) {
         organizerGroupService.removeMember(accountId, groupId, userId);
         return ResponseEntity.ok(ApiResponse.success(200, "Member removed successfully"));
+    }
+
+    @PostMapping("/organizer-groups/{groupId}/ownership/transfer")
+    public ResponseEntity<ApiResponse<MembershipResponse>> transferOwnership(
+            @CurrentAccount Long accountId,
+            @PathVariable Long groupId,
+            @Valid @RequestBody TransferOwnershipRequest request
+    ) {
+        EventOrganizerGroupMembership newOwner = organizerGroupService.transferOwnership(
+                accountId,
+                groupId,
+                request.targetAccountId()
+        );
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Organizer group ownership transferred successfully",
+                MembershipResponse.from(newOwner, organizerGroupService.getMemberDisplayName(newOwner))
+        ));
     }
 
     @GetMapping("/organizer-groups/{groupId}/crews")
@@ -228,7 +249,11 @@ public class OrganizerGroupsController {
             @PathVariable Long invitationId
     ) {
         EventOrganizerGroupMembership membership = organizerGroupService.acceptInvitation(accountId, invitationId);
-        return ResponseEntity.ok(ApiResponse.success(200, "Organizer group invitation accepted", MembershipResponse.from(membership)));
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Organizer group invitation accepted",
+                MembershipResponse.from(membership, organizerGroupService.getMemberDisplayName(membership))
+        ));
     }
 
     @PostMapping("/organizer-group-invitations/{invitationId}/decline")
@@ -259,6 +284,8 @@ public class OrganizerGroupsController {
             @NotNull EventOrganizerGroupRole role
     ) {}
 
+    public record TransferOwnershipRequest(@NotNull Long targetAccountId) {}
+
     public record DirectAddCandidateResponse(
             Long accountId,
             String displayName,
@@ -284,13 +311,20 @@ public class OrganizerGroupsController {
     }
 
     public record MembershipResponse(
-            Long id, Long groupId, Long userId, Long crewId, String crewName, EventOrganizerGroupRole role
+            Long id,
+            Long groupId,
+            Long userId,
+            String userName,
+            Long crewId,
+            String crewName,
+            EventOrganizerGroupRole role
     ) {
-        static MembershipResponse from(EventOrganizerGroupMembership membership) {
+        static MembershipResponse from(EventOrganizerGroupMembership membership, String userName) {
             return new MembershipResponse(
                     membership.getId(),
                     membership.getEventOrganizerGroup().getId(),
                     membership.getAccount().getId(),
+                    userName,
                     membership.getCrew() == null ? null : membership.getCrew().getId(),
                     membership.getCrew() == null ? null : membership.getCrew().getName(),
                     membership.getRole()
