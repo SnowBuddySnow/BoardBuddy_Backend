@@ -5,8 +5,10 @@ Event consent is a two-phase registration flow:
 1. `POST /api/events/{eventId}/join` reserves a capacity slot and returns
    `CONSENT_PENDING` when the event has consent items.
 2. The participant reads `GET /api/events/{eventId}/consents` and submits one
-   answer for every item to `POST /api/events/{eventId}/consents/responses`.
-3. Required items must be accepted. Optional items may be declined.
+   atomic response sheet to `POST /api/events/{eventId}/consents/responses`.
+3. Each item has an independent response type. Required checkboxes must be
+   accepted, required text fields must be completed, optional fields may be
+   empty, and information items need no answer.
 4. A successful submission moves the participant to the event's original
    target status (`JOINED` or `PENDING`).
 5. The application is changed to `CANCELLED` after the deadline, releasing the
@@ -24,6 +26,7 @@ Event consent is a two-phase registration flow:
       "category": "RISK_ACKNOWLEDGEMENT",
       "title": "Activity risk acknowledgement",
       "content": "Full document text shown to the participant.",
+      "responseType": "CHECKBOX",
       "required": true,
       "displayOrder": 0
     },
@@ -31,8 +34,25 @@ Event consent is a two-phase registration flow:
       "category": "PHOTO_VIDEO_USE",
       "title": "Photo and video use",
       "content": "Purpose, scope, retention period, and refusal notice.",
+      "responseType": "CHECKBOX",
       "required": false,
       "displayOrder": 1
+    },
+    {
+      "category": "EMERGENCY_CONTACT",
+      "title": "Emergency contact",
+      "content": "Enter a name, relationship, and phone number.",
+      "responseType": "TEXT",
+      "required": true,
+      "displayOrder": 2
+    },
+    {
+      "category": "MEDICATION_INFORMATION",
+      "title": "Medication and health notes",
+      "content": "Tell organizers what they need to know for your safety.",
+      "responseType": "TEXTAREA",
+      "required": false,
+      "displayOrder": 3
     }
   ]
 }
@@ -48,9 +68,28 @@ Supported categories:
 - `PERSONAL_INFORMATION_COLLECTION_USE`
 - `PERSONAL_INFORMATION_THIRD_PARTY_PROVISION`
 - `SENSITIVE_INFORMATION`
+- `EMERGENCY_CONTACT`
+- `MEDICATION_INFORMATION`
+- `DIETARY_ACCESSIBILITY`
 - `MARKETING`
 - `PHOTO_VIDEO_USE`
 - `OTHER`
+
+Supported response types:
+
+- `CHECKBOX`: stores an independent boolean choice. A required checkbox must
+  be `true`; an optional checkbox may be `false`.
+- `TEXT`: stores a short participant entry.
+- `TEXTAREA`: stores a longer participant entry, up to 5,000 characters.
+- `INFORMATION`: displays organizer-authored information and stores no answer.
+
+The schema remains normalized: item definitions live once in
+`event_consent_items`, while each participant answer lives once in
+`event_participant_consents` under the unique `(event_participant_id,
+consent_item_id)` key. Boolean and text answer columns are nullable because the
+item's `response_type` determines which value is valid. The service validates
+that exactly one value shape is used for every item and saves the entire sheet
+in one transaction.
 
 ## Participant submission
 
@@ -64,13 +103,22 @@ the read API. The server rejects stale documents.
       "consentItemId": 101,
       "documentVersion": 1,
       "contentHash": "64-character SHA-256 value",
-      "agreed": true
+      "agreed": true,
+      "responseText": null
     },
     {
       "consentItemId": 102,
       "documentVersion": 1,
       "contentHash": "64-character SHA-256 value",
-      "agreed": false
+      "agreed": false,
+      "responseText": null
+    },
+    {
+      "consentItemId": 103,
+      "documentVersion": 1,
+      "contentHash": "64-character SHA-256 value",
+      "agreed": null,
+      "responseText": "Kim Parent · mother · 010-0000-0000"
     }
   ]
 }

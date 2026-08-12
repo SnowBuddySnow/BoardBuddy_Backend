@@ -5,6 +5,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
+import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType;
 import com.boardbuddy.boardbuddyserver.event.domain.Event;
 import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant;
@@ -36,6 +37,7 @@ import java.util.Set;
 public class EventConsentService {
 
     private static final int MAX_CONSENT_WINDOW_MINUTES = 1_440;
+    private static final int MAX_RESPONSE_TEXT_LENGTH = 5_000;
 
     private final Clock clock;
     private final AccountRepository accountRepository;
@@ -80,6 +82,12 @@ public class EventConsentService {
             if (command.category() == null) {
                 throw new IllegalArgumentException("Consent category is required");
             }
+            if (command.responseType() == null) {
+                throw new IllegalArgumentException("Consent response type is required");
+            }
+            if (command.responseType() == ConsentResponseType.INFORMATION && command.required()) {
+                throw new IllegalArgumentException("Information-only items cannot be required");
+            }
             if (command.title() == null || command.title().isBlank()) {
                 throw new IllegalArgumentException("Consent title is required");
             }
@@ -103,6 +111,7 @@ public class EventConsentService {
                             .title(normalizedTitle)
                             .content(normalizedContent)
                             .contentHash(sha256(normalizedContent))
+                            .responseType(command.responseType())
                             .required(command.required())
                             .displayOrder(command.displayOrder())
                             .documentVersion(1)
@@ -222,9 +231,7 @@ public class EventConsentService {
                     || !item.getContentHash().equals(response.contentHash())) {
                 throw new IllegalStateException("Consent document changed; reload the current version");
             }
-            if (item.isRequired() && !response.agreed()) {
-                throw new IllegalArgumentException("Required consent items must be accepted");
-            }
+            validateResponse(item, response);
         }
 
         String safeIpAddress = truncate(ipAddress, 45);
@@ -235,6 +242,7 @@ public class EventConsentService {
                     .participant(participant)
                     .consentItem(item)
                     .agreed(response.agreed())
+                    .responseText(normalizeResponseText(response.responseText()))
                     .documentVersion(item.getDocumentVersion())
                     .titleSnapshot(item.getTitle())
                     .contentSnapshot(item.getContent())
@@ -310,10 +318,49 @@ public class EventConsentService {
         return trimmed.length() <= maxLength ? trimmed : trimmed.substring(0, maxLength);
     }
 
+    private void validateResponse(EventConsentItem item, ConsentResponseCommand response) {
+        String responseText = normalizeResponseText(response.responseText());
+        if (responseText != null && responseText.length() > MAX_RESPONSE_TEXT_LENGTH) {
+            throw new IllegalArgumentException("Text responses must be 5000 characters or fewer");
+        }
+
+        switch (item.getResponseType()) {
+            case CHECKBOX -> {
+                if (response.agreed() == null || responseText != null) {
+                    throw new IllegalArgumentException("Checkbox items require one boolean answer");
+                }
+                if (item.isRequired() && !response.agreed()) {
+                    throw new IllegalArgumentException("Required consent items must be accepted");
+                }
+            }
+            case TEXT, TEXTAREA -> {
+                if (response.agreed() != null) {
+                    throw new IllegalArgumentException("Text items accept text only");
+                }
+                if (item.isRequired() && responseText == null) {
+                    throw new IllegalArgumentException("Required text items must be completed");
+                }
+            }
+            case INFORMATION -> {
+                if (response.agreed() != null || responseText != null) {
+                    throw new IllegalArgumentException("Information items do not accept an answer");
+                }
+            }
+        }
+    }
+
+    private String normalizeResponseText(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
     public record ConsentItemCommand(
             ConsentCategory category,
             String title,
             String content,
+            ConsentResponseType responseType,
             boolean required,
             int displayOrder
     ) {}
@@ -322,7 +369,8 @@ public class EventConsentService {
             Long consentItemId,
             int documentVersion,
             String contentHash,
-            boolean agreed
+            Boolean agreed,
+            String responseText
     ) {}
 
     public record ConsentConfiguration(

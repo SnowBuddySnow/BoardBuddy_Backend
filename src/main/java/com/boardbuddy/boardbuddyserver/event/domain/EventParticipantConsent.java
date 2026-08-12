@@ -37,8 +37,11 @@ public class EventParticipantConsent {
     @JoinColumn(name = "consent_item_id", nullable = false)
     private EventConsentItem consentItem;
 
-    @Column(nullable = false)
-    private boolean agreed;
+    @Column
+    private Boolean agreed;
+
+    @Column(name = "response_text", columnDefinition = "TEXT")
+    private String responseText;
 
     @Column(name = "document_version", nullable = false)
     private int documentVersion;

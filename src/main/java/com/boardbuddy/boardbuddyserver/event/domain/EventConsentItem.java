@@ -50,6 +50,10 @@ public class EventConsentItem extends com.boardbuddy.boardbuddyserver.common.mod
     @Column(name = "content_hash", nullable = false, length = 64)
     private String contentHash;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "response_type", nullable = false, length = 30)
+    private ConsentResponseType responseType;
+
     @Column(name = "is_required", nullable = false)
     private boolean required;
 

@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.event.application.EventService;
 import com.boardbuddy.boardbuddyserver.event.application.EventConsentService;
 import com.boardbuddy.boardbuddyserver.event.application.EventPaymentService;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
+import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType;
 import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsent;
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy;
@@ -408,6 +409,7 @@ public class EventsController {
             @NotNull ConsentCategory category,
             @NotBlank @Size(max = 200) String title,
             @NotBlank @Size(max = 20000) String content,
+            ConsentResponseType responseType,
             boolean required,
             @Min(0) int displayOrder
     ) {
@@ -416,6 +418,7 @@ public class EventsController {
                     category,
                     title,
                     content,
+                    responseType == null ? ConsentResponseType.CHECKBOX : responseType,
                     required,
                     displayOrder
             );
@@ -456,14 +459,16 @@ public class EventsController {
             @NotNull Long consentItemId,
             @Min(1) int documentVersion,
             @NotBlank @Size(min = 64, max = 64) String contentHash,
-            boolean agreed
+            Boolean agreed,
+            @Size(max = 5000) String responseText
     ) {
         EventConsentService.ConsentResponseCommand toCommand() {
             return new EventConsentService.ConsentResponseCommand(
                     consentItemId,
                     documentVersion,
                     contentHash,
-                    agreed
+                    agreed,
+                    responseText
             );
         }
     }
@@ -583,6 +588,7 @@ public class EventsController {
             String title,
             String content,
             String contentHash,
+            ConsentResponseType responseType,
             boolean required,
             int displayOrder,
             int documentVersion
@@ -595,6 +601,7 @@ public class EventsController {
                     item.getTitle(),
                     item.getContent(),
                     item.getContentHash(),
+                    item.getResponseType(),
                     item.isRequired(),
                     item.getDisplayOrder(),
                     item.getDocumentVersion()
@@ -604,7 +611,8 @@ public class EventsController {
 
     public record ConsentAnswerResponse(
             Long consentItemId,
-            boolean agreed,
+            Boolean agreed,
+            String responseText,
             int documentVersion,
             String contentHash,
             LocalDateTime respondedAt
@@ -612,7 +620,8 @@ public class EventsController {
         static ConsentAnswerResponse from(EventParticipantConsent response) {
             return new ConsentAnswerResponse(
                     response.getConsentItem().getId(),
-                    response.isAgreed(),
+                    response.getAgreed(),
+                    response.getResponseText(),
                     response.getDocumentVersion(),
                     response.getContentHash(),
                     response.getRespondedAt()

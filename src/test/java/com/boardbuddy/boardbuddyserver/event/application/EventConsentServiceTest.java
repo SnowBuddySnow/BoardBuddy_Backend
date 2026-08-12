@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.event.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
+import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType;
 import com.boardbuddy.boardbuddyserver.event.domain.Event;
 import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant;
@@ -106,8 +107,8 @@ class EventConsentServiceTest {
                 20L,
                 10L,
                 List.of(
-                        new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), true),
-                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), false)
+                        new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), true, null),
+                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), false, null)
                 ),
                 "127.0.0.1",
                 "test-agent"
@@ -119,7 +120,7 @@ class EventConsentServiceTest {
                 ArgumentCaptor.forClass(EventParticipantConsent.class);
         verify(participantConsentRepository, org.mockito.Mockito.times(2)).save(responseCaptor.capture());
         assertThat(responseCaptor.getAllValues())
-                .extracting(EventParticipantConsent::isAgreed)
+                .extracting(EventParticipantConsent::getAgreed)
                 .containsExactly(true, false);
     }
 
@@ -146,7 +147,7 @@ class EventConsentServiceTest {
         assertThatThrownBy(() -> service.submitResponses(
                 20L,
                 10L,
-                List.of(new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), false)),
+                List.of(new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), false, null)),
                 null,
                 null
         ))
@@ -179,13 +180,68 @@ class EventConsentServiceTest {
         verify(participantRepository).save(participant);
     }
 
+    @Test
+    void independentTextAndInformationItemsSubmitInOneTransaction() {
+        Account account = Account.builder().id(20L).build();
+        Event event = Event.builder().id(10L).build();
+        EventParticipant participant = EventParticipant.builder()
+                .id(30L)
+                .event(event)
+                .account(account)
+                .status(ParticipantStatus.JOINED)
+                .build();
+        participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10));
+        EventConsentItem emergencyContact = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.TEXT);
+        EventConsentItem medication = consentItem(2L, false, 1, "b".repeat(64), ConsentResponseType.TEXTAREA);
+        EventConsentItem notice = consentItem(3L, false, 2, "c".repeat(64), ConsentResponseType.INFORMATION);
+
+        when(accountRepository.findById(20L)).thenReturn(Optional.of(account));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L))
+                .thenReturn(Optional.of(participant));
+        when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
+                .thenReturn(List.of(emergencyContact, medication, notice));
+        when(participantConsentRepository.findByParticipantIdOrderByConsentItemDisplayOrderAsc(30L))
+                .thenReturn(List.of());
+
+        service.submitResponses(
+                20L,
+                10L,
+                List.of(
+                        new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), null, " 010-1234-5678 "),
+                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), null, null),
+                        new EventConsentService.ConsentResponseCommand(3L, 1, "c".repeat(64), null, null)
+                ),
+                null,
+                null
+        );
+
+        ArgumentCaptor<EventParticipantConsent> responseCaptor =
+                ArgumentCaptor.forClass(EventParticipantConsent.class);
+        verify(participantConsentRepository, org.mockito.Mockito.times(3)).save(responseCaptor.capture());
+        assertThat(responseCaptor.getAllValues())
+                .extracting(EventParticipantConsent::getResponseText)
+                .containsExactly("010-1234-5678", null, null);
+    }
+
     private EventConsentItem consentItem(Long id, boolean required, int displayOrder, String hash) {
+        return consentItem(id, required, displayOrder, hash, ConsentResponseType.CHECKBOX);
+    }
+
+    private EventConsentItem consentItem(
+            Long id,
+            boolean required,
+            int displayOrder,
+            String hash,
+            ConsentResponseType responseType
+    ) {
         return EventConsentItem.builder()
                 .id(id)
                 .category(ConsentCategory.OTHER)
                 .title("Consent " + id)
                 .content("Content " + id)
                 .contentHash(hash)
+                .responseType(responseType)
                 .required(required)
                 .displayOrder(displayOrder)
                 .documentVersion(1)
