@@ -1,18 +1,24 @@
 package com.boardbuddy.boardbuddyserver.event.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType;
 import com.boardbuddy.boardbuddyserver.event.domain.Event;
 import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsent;
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsentDraft;
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository;
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentDraftRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository;
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository;
+import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -43,11 +49,15 @@ class EventConsentServiceTest {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 7, 23, 21, 0);
 
     @Mock AccountRepository accountRepository;
+    @Mock AccountProfileRepository accountProfileRepository;
     @Mock EventRepository eventRepository;
     @Mock EventParticipantRepository participantRepository;
     @Mock EventConsentItemRepository consentItemRepository;
     @Mock EventParticipantConsentRepository participantConsentRepository;
+    @Mock EventParticipantConsentDraftRepository participantConsentDraftRepository;
+    @Mock ManagerActionLogRepository managerActionLogRepository;
     @Mock OrganizerGroupService organizerGroupService;
+    @Mock SimpleXlsxWriter xlsxWriter;
 
     private EventConsentService service;
 
@@ -56,11 +66,15 @@ class EventConsentServiceTest {
         service = new EventConsentService(
                 CLOCK,
                 accountRepository,
+                accountProfileRepository,
                 eventRepository,
                 participantRepository,
                 consentItemRepository,
                 participantConsentRepository,
-                organizerGroupService
+                participantConsentDraftRepository,
+                managerActionLogRepository,
+                organizerGroupService,
+                xlsxWriter
         );
     }
 
@@ -78,6 +92,106 @@ class EventConsentServiceTest {
         assertThat(participant.getStatus()).isEqualTo(ParticipantStatus.CONSENT_PENDING);
         assertThat(participant.getConsentTargetStatus()).isEqualTo(ParticipantStatus.JOINED);
         assertThat(participant.getConsentDueAt()).isEqualTo(NOW.plusMinutes(7));
+    }
+
+    @Test
+    void participantDraftCanBeSavedAndRestoredBeforeFinalSubmission() {
+        Account account = Account.builder().id(20L).build();
+        Event event = Event.builder().id(10L).build();
+        EventParticipant participant = EventParticipant.builder()
+                .id(30L)
+                .event(event)
+                .account(account)
+                .status(ParticipantStatus.JOINED)
+                .build();
+        participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10));
+        EventConsentItem phone = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.PHONE);
+
+        when(accountRepository.findById(20L)).thenReturn(Optional.of(account));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L))
+                .thenReturn(Optional.of(participant));
+        when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
+                .thenReturn(List.of(phone));
+
+        EventConsentService.ParticipantConsentState result = service.saveDraft(
+                20L,
+                10L,
+                List.of(new EventConsentService.ConsentResponseCommand(
+                        1L,
+                        1,
+                        "a".repeat(64),
+                        null,
+                        "010-1234-5678"
+                ))
+        );
+
+        assertThat(result.responses()).isEmpty();
+        assertThat(result.drafts())
+                .extracting(EventParticipantConsentDraft::getResponseText)
+                .containsExactly("010-1234-5678");
+        verify(participantConsentDraftRepository).deleteByParticipantId(30L);
+        verify(participantConsentDraftRepository).flush();
+        verify(participantConsentDraftRepository).saveAll(result.drafts());
+    }
+
+    @Test
+    void managerResponseSheetMasksPrivateValuesByDefault() {
+        Account manager = Account.builder().id(20L).build();
+        Account participantAccount = Account.builder().id(21L).build();
+        EventOrganizerGroup group = EventOrganizerGroup.builder().id(40L).name("Organizer").build();
+        Event event = Event.builder()
+                .id(10L)
+                .title("Safety day")
+                .createdByUserId(20L)
+                .organizerGroup(group)
+                .build();
+        EventParticipant participant = EventParticipant.builder()
+                .id(30L)
+                .event(event)
+                .account(participantAccount)
+                .status(ParticipantStatus.JOINED)
+                .joinedAt(NOW.minusHours(1))
+                .consentCompletedAt(NOW.minusMinutes(30))
+                .build();
+        EventConsentItem phone = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.PHONE);
+        EventParticipantConsent answer = EventParticipantConsent.builder()
+                .participant(participant)
+                .consentItem(phone)
+                .responseText("010-1234-5678")
+                .respondedAt(NOW.minusMinutes(30))
+                .documentVersion(1)
+                .contentHash("a".repeat(64))
+                .titleSnapshot(phone.getTitle())
+                .contentSnapshot(phone.getContent())
+                .build();
+        AccountProfile profile = AccountProfile.builder()
+                .accountId(21L)
+                .account(participantAccount)
+                .displayName("Participant Kim")
+                .build();
+
+        when(accountRepository.findById(20L)).thenReturn(Optional.of(manager));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(organizerGroupService.canManageParties(manager, 40L)).thenReturn(true);
+        when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L)).thenReturn(List.of(phone));
+        when(participantRepository.findByEventId(10L)).thenReturn(List.of(participant));
+        when(accountProfileRepository.findByAccountIdIn(any())).thenReturn(List.of(profile));
+        when(participantConsentRepository.findByParticipantEventIdOrderByParticipantIdAscConsentItemDisplayOrderAsc(10L))
+                .thenReturn(List.of(answer));
+
+        EventConsentService.ManagerResponseSheet sheet = service.getManagerResponseSheet(20L, 10L);
+
+        assertThat(sheet.canRevealSensitive()).isTrue();
+        assertThat(sheet.privateValuesRevealed()).isFalse();
+        assertThat(sheet.items()).extracting(EventConsentService.ManagerResponseItem::privacyLevel)
+                .containsExactly(EventConsentService.PrivacyLevel.PERSONAL);
+        assertThat(sheet.participants().getFirst().displayName()).isEqualTo("Participant Kim");
+        assertThat(sheet.participants().getFirst().answers().getFirst())
+                .satisfies(maskedAnswer -> {
+                    assertThat(maskedAnswer.masked()).isTrue();
+                    assertThat(maskedAnswer.responseText()).isEqualTo("•••-••••-5678");
+                });
     }
 
     @Test
@@ -261,6 +375,62 @@ class EventConsentServiceTest {
         ))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("email address");
+        assertThat(participant.getStatus()).isEqualTo(ParticipantStatus.CONSENT_PENDING);
+    }
+
+    @Test
+    void healthInformationRequiresSeparateSensitiveInformationConsent() {
+        Account account = Account.builder().id(20L).build();
+        Event event = Event.builder().id(10L).build();
+        EventParticipant participant = EventParticipant.builder()
+                .id(30L)
+                .event(event)
+                .account(account)
+                .status(ParticipantStatus.JOINED)
+                .build();
+        participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10));
+        EventConsentItem sensitiveConsent = EventConsentItem.builder()
+                .id(1L)
+                .category(ConsentCategory.SENSITIVE_INFORMATION)
+                .title("Sensitive information consent")
+                .content("Purpose and retention")
+                .contentHash("a".repeat(64))
+                .responseType(ConsentResponseType.CHECKBOX)
+                .required(false)
+                .displayOrder(0)
+                .documentVersion(1)
+                .build();
+        EventConsentItem medication = EventConsentItem.builder()
+                .id(2L)
+                .category(ConsentCategory.MEDICATION_INFORMATION)
+                .title("Medication")
+                .content("Medication details")
+                .contentHash("b".repeat(64))
+                .responseType(ConsentResponseType.TEXTAREA)
+                .required(false)
+                .displayOrder(1)
+                .documentVersion(1)
+                .build();
+
+        when(accountRepository.findById(20L)).thenReturn(Optional.of(account));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L))
+                .thenReturn(Optional.of(participant));
+        when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
+                .thenReturn(List.of(sensitiveConsent, medication));
+
+        assertThatThrownBy(() -> service.submitResponses(
+                20L,
+                10L,
+                List.of(
+                        new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), false, null),
+                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), null, "Carries an EpiPen")
+                ),
+                null,
+                null
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Sensitive-information consent");
         assertThat(participant.getStatus()).isEqualTo(ParticipantStatus.CONSENT_PENDING);
     }
 

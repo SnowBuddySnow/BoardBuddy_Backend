@@ -291,6 +291,7 @@ public class EventService {
         }
 
         participant.cancel();
+        consentService.discardDrafts(participant.getId());
         return participantRepository.save(participant);
     }
 

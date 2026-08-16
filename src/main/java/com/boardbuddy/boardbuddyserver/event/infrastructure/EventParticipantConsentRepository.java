@@ -7,5 +7,6 @@ import java.util.List;
 
 public interface EventParticipantConsentRepository extends JpaRepository<EventParticipantConsent, Long> {
     List<EventParticipantConsent> findByParticipantIdOrderByConsentItemDisplayOrderAsc(Long participantId);
+    List<EventParticipantConsent> findByParticipantEventIdOrderByParticipantIdAscConsentItemDisplayOrderAsc(Long eventId);
     boolean existsByConsentItemEventId(Long eventId);
 }

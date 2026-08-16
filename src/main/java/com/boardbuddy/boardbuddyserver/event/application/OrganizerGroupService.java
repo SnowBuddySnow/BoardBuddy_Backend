@@ -362,6 +362,15 @@ public class OrganizerGroupService {
     }
 
     @Transactional(readOnly = true)
+    public boolean canManageSensitiveResponses(Account account, Long groupId) {
+        return account.isPlatformAdmin() || hasCertifiedRole(
+                account,
+                groupId,
+                List.of(EventOrganizerGroupRole.EVENT_GROUP_OWNER)
+        );
+    }
+
+    @Transactional(readOnly = true)
     public boolean isMember(Account account, Long groupId) {
         return membershipRepository.existsByEventOrganizerGroupIdAndAccountId(groupId, account.getId());
     }

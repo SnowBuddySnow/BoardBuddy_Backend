@@ -10,6 +10,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory;
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType;
 import com.boardbuddy.boardbuddyserver.event.domain.EventConsentItem;
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsent;
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsentDraft;
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy;
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus;
 import com.boardbuddy.boardbuddyserver.event.domain.EventPlanningMode;
@@ -28,6 +29,8 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -131,6 +134,22 @@ public class EventsController {
                 )
         );
         return ResponseEntity.ok(ApiResponse.success(200, "Event consents submitted successfully", response));
+    }
+
+    @PutMapping("/api/events/{eventId}/consents/draft")
+    public ResponseEntity<ApiResponse<ParticipantConsentResponse>> saveParticipantConsentDraft(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody SubmitConsentResponsesRequest request
+    ) {
+        ParticipantConsentResponse response = ParticipantConsentResponse.from(
+                eventConsentService.saveDraft(
+                        accountId,
+                        eventId,
+                        request.responses().stream().map(ConsentResponseRequest::toCommand).toList()
+                )
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event consent draft saved successfully", response));
     }
 
     @GetMapping("/api/events/{eventId}/payment-info")
@@ -294,6 +313,53 @@ public class EventsController {
         return ResponseEntity.ok(ApiResponse.success(200, "Participants retrieved successfully", response));
     }
 
+    @GetMapping("/api/dashboard/events/{eventId}/consent-responses")
+    public ResponseEntity<ApiResponse<EventConsentService.ManagerResponseSheet>> getManagerConsentResponses(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event consent responses retrieved successfully",
+                eventConsentService.getManagerResponseSheet(accountId, eventId)
+        ));
+    }
+
+    @PostMapping("/api/dashboard/events/{eventId}/consent-responses/reveal")
+    public ResponseEntity<ApiResponse<EventConsentService.ManagerResponseSheet>> revealManagerConsentResponses(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody PrivacyAccessRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Private consent responses revealed successfully",
+                eventConsentService.revealManagerResponseSheet(accountId, eventId, request.reason())
+        ));
+    }
+
+    @PostMapping("/api/dashboard/events/{eventId}/consent-responses/export")
+    public ResponseEntity<byte[]> exportManagerConsentResponses(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody ConsentExportRequest request
+    ) {
+        EventConsentService.ConsentExport export = eventConsentService.exportManagerResponseSheet(
+                accountId,
+                eventId,
+                request.reason(),
+                request.includeSensitive(),
+                request.itemIds()
+        );
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + export.filename() + "\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                ))
+                .contentLength(export.content().length)
+                .body(export.content());
+    }
+
     @PatchMapping("/api/dashboard/events/{eventId}/participants/{userId}")
     public ResponseEntity<ApiResponse<ParticipantResponse>> updateParticipantStatus(
             @CurrentAccount Long accountId,
@@ -427,6 +493,16 @@ public class EventsController {
 
     public record SubmitConsentResponsesRequest(
             @NotNull @Size(max = 30) List<@Valid ConsentResponseRequest> responses
+    ) {}
+
+    public record PrivacyAccessRequest(
+            @NotBlank @Size(min = 5, max = 300) String reason
+    ) {}
+
+    public record ConsentExportRequest(
+            @NotBlank @Size(min = 5, max = 300) String reason,
+            boolean includeSensitive,
+            @Size(max = 30) List<@NotNull Long> itemIds
     ) {}
 
     public record PaymentPolicyRequest(
@@ -629,6 +705,26 @@ public class EventsController {
         }
     }
 
+    public record ConsentDraftResponse(
+            Long consentItemId,
+            Boolean agreed,
+            String responseText,
+            int documentVersion,
+            String contentHash,
+            LocalDateTime updatedAt
+    ) {
+        static ConsentDraftResponse from(EventParticipantConsentDraft draft) {
+            return new ConsentDraftResponse(
+                    draft.getConsentItem().getId(),
+                    draft.getAgreed(),
+                    draft.getResponseText(),
+                    draft.getDocumentVersion(),
+                    draft.getContentHash(),
+                    draft.getUpdatedAt()
+            );
+        }
+    }
+
     public record PaymentPolicyResponse(
             boolean paymentRequired,
             BigDecimal participationFee,
@@ -660,7 +756,8 @@ public class EventsController {
             LocalDateTime consentDueAt,
             LocalDateTime consentCompletedAt,
             List<ConsentItemResponse> items,
-            List<ConsentAnswerResponse> responses
+            List<ConsentAnswerResponse> responses,
+            List<ConsentDraftResponse> drafts
     ) {
         static ParticipantConsentResponse from(EventConsentService.ParticipantConsentState state) {
             return new ParticipantConsentResponse(
@@ -668,7 +765,8 @@ public class EventsController {
                     state.participant().getConsentDueAt(),
                     state.participant().getConsentCompletedAt(),
                     state.items().stream().map(ConsentItemResponse::from).toList(),
-                    state.responses().stream().map(ConsentAnswerResponse::from).toList()
+                    state.responses().stream().map(ConsentAnswerResponse::from).toList(),
+                    state.drafts().stream().map(ConsentDraftResponse::from).toList()
             );
         }
     }
