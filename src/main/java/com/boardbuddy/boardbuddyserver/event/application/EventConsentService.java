@@ -20,17 +20,24 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -38,6 +45,8 @@ public class EventConsentService {
 
     private static final int MAX_CONSENT_WINDOW_MINUTES = 1_440;
     private static final int MAX_RESPONSE_TEXT_LENGTH = 5_000;
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^[0-9+() .-]+$");
 
     private final Clock clock;
     private final AccountRepository accountRepository;
@@ -333,19 +342,82 @@ public class EventConsentService {
                     throw new IllegalArgumentException("Required consent items must be accepted");
                 }
             }
-            case TEXT, TEXTAREA -> {
+            case TEXT, TEXTAREA, EMAIL, PHONE, NUMBER, DATE, TIME, URL -> {
                 if (response.agreed() != null) {
                     throw new IllegalArgumentException("Text items accept text only");
                 }
                 if (item.isRequired() && responseText == null) {
                     throw new IllegalArgumentException("Required text items must be completed");
                 }
+                validateResponseTextFormat(item.getResponseType(), responseText);
             }
             case INFORMATION -> {
                 if (response.agreed() != null || responseText != null) {
                     throw new IllegalArgumentException("Information items do not accept an answer");
                 }
             }
+        }
+    }
+
+    private void validateResponseTextFormat(ConsentResponseType responseType, String value) {
+        if (value == null) {
+            return;
+        }
+        switch (responseType) {
+            case EMAIL -> {
+                if (value.length() > 254 || !EMAIL_PATTERN.matcher(value).matches()) {
+                    throw new IllegalArgumentException("A valid email address is required");
+                }
+            }
+            case PHONE -> {
+                long digitCount = value.chars().filter(Character::isDigit).count();
+                if (value.length() > 50 || digitCount < 7 || digitCount > 15
+                        || !PHONE_PATTERN.matcher(value).matches()) {
+                    throw new IllegalArgumentException("A valid phone number is required");
+                }
+            }
+            case NUMBER -> {
+                try {
+                    new BigDecimal(value);
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException("A valid number is required");
+                }
+            }
+            case DATE -> parseDate(value);
+            case TIME -> parseTime(value);
+            case URL -> validateUrl(value);
+            default -> {
+                // General text response types need no additional format validation.
+            }
+        }
+    }
+
+    private void parseDate(String value) {
+        try {
+            LocalDate.parse(value);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException("A valid ISO date is required");
+        }
+    }
+
+    private void parseTime(String value) {
+        try {
+            LocalTime.parse(value);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException("A valid ISO time is required");
+        }
+    }
+
+    private void validateUrl(String value) {
+        try {
+            URI uri = new URI(value);
+            if (value.length() > 2_000
+                    || uri.getHost() == null
+                    || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))) {
+                throw new IllegalArgumentException("A valid HTTP or HTTPS URL is required");
+            }
+        } catch (URISyntaxException exception) {
+            throw new IllegalArgumentException("A valid HTTP or HTTPS URL is required");
         }
     }
 

@@ -41,8 +41,8 @@ Event consent is a two-phase registration flow:
     {
       "category": "EMERGENCY_CONTACT",
       "title": "Emergency contact",
-      "content": "Enter a name, relationship, and phone number.",
-      "responseType": "TEXT",
+      "content": "Enter an emergency phone number.",
+      "responseType": "PHONE",
       "required": true,
       "displayOrder": 2
     },
@@ -81,6 +81,14 @@ Supported response types:
   be `true`; an optional checkbox may be `false`.
 - `TEXT`: stores a short participant entry.
 - `TEXTAREA`: stores a longer participant entry, up to 5,000 characters.
+- `EMAIL`: stores a validated email address, up to 254 characters.
+- `PHONE`: stores a validated international or local phone number containing
+  7–15 digits and common formatting characters.
+- `NUMBER`: stores a validated decimal number as text so the original entered
+  value is preserved in the evidence record.
+- `DATE`: stores an ISO date (`YYYY-MM-DD`).
+- `TIME`: stores an ISO local time (`HH:mm` or `HH:mm:ss`).
+- `URL`: stores a validated HTTP or HTTPS URL.
 - `INFORMATION`: displays organizer-authored information and stores no answer.
 
 The schema remains normalized: item definitions live once in

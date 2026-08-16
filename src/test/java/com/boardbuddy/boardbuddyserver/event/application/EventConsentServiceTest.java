@@ -191,16 +191,17 @@ class EventConsentServiceTest {
                 .status(ParticipantStatus.JOINED)
                 .build();
         participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10));
-        EventConsentItem emergencyContact = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.TEXT);
-        EventConsentItem medication = consentItem(2L, false, 1, "b".repeat(64), ConsentResponseType.TEXTAREA);
-        EventConsentItem notice = consentItem(3L, false, 2, "c".repeat(64), ConsentResponseType.INFORMATION);
+        EventConsentItem emergencyContact = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.PHONE);
+        EventConsentItem email = consentItem(2L, true, 1, "b".repeat(64), ConsentResponseType.EMAIL);
+        EventConsentItem medication = consentItem(3L, false, 2, "c".repeat(64), ConsentResponseType.TEXTAREA);
+        EventConsentItem notice = consentItem(4L, false, 3, "d".repeat(64), ConsentResponseType.INFORMATION);
 
         when(accountRepository.findById(20L)).thenReturn(Optional.of(account));
         when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
         when(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L))
                 .thenReturn(Optional.of(participant));
         when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
-                .thenReturn(List.of(emergencyContact, medication, notice));
+                .thenReturn(List.of(emergencyContact, email, medication, notice));
         when(participantConsentRepository.findByParticipantIdOrderByConsentItemDisplayOrderAsc(30L))
                 .thenReturn(List.of());
 
@@ -209,8 +210,9 @@ class EventConsentServiceTest {
                 10L,
                 List.of(
                         new EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), null, " 010-1234-5678 "),
-                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), null, null),
-                        new EventConsentService.ConsentResponseCommand(3L, 1, "c".repeat(64), null, null)
+                        new EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), null, "person@example.com"),
+                        new EventConsentService.ConsentResponseCommand(3L, 1, "c".repeat(64), null, null),
+                        new EventConsentService.ConsentResponseCommand(4L, 1, "d".repeat(64), null, null)
                 ),
                 null,
                 null
@@ -218,10 +220,48 @@ class EventConsentServiceTest {
 
         ArgumentCaptor<EventParticipantConsent> responseCaptor =
                 ArgumentCaptor.forClass(EventParticipantConsent.class);
-        verify(participantConsentRepository, org.mockito.Mockito.times(3)).save(responseCaptor.capture());
+        verify(participantConsentRepository, org.mockito.Mockito.times(4)).save(responseCaptor.capture());
         assertThat(responseCaptor.getAllValues())
                 .extracting(EventParticipantConsent::getResponseText)
-                .containsExactly("010-1234-5678", null, null);
+                .containsExactly("010-1234-5678", "person@example.com", null, null);
+    }
+
+    @Test
+    void malformedValidatedFieldDoesNotCompleteRegistration() {
+        Account account = Account.builder().id(20L).build();
+        Event event = Event.builder().id(10L).build();
+        EventParticipant participant = EventParticipant.builder()
+                .id(30L)
+                .event(event)
+                .account(account)
+                .status(ParticipantStatus.JOINED)
+                .build();
+        participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10));
+        EventConsentItem email = consentItem(1L, true, 0, "a".repeat(64), ConsentResponseType.EMAIL);
+
+        when(accountRepository.findById(20L)).thenReturn(Optional.of(account));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L))
+                .thenReturn(Optional.of(participant));
+        when(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
+                .thenReturn(List.of(email));
+
+        assertThatThrownBy(() -> service.submitResponses(
+                20L,
+                10L,
+                List.of(new EventConsentService.ConsentResponseCommand(
+                        1L,
+                        1,
+                        "a".repeat(64),
+                        null,
+                        "not-an-email"
+                )),
+                null,
+                null
+        ))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("email address");
+        assertThat(participant.getStatus()).isEqualTo(ParticipantStatus.CONSENT_PENDING);
     }
 
     private EventConsentItem consentItem(Long id, boolean required, int displayOrder, String hash) {

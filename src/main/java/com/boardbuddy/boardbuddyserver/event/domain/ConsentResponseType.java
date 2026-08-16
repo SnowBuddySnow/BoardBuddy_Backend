@@ -4,5 +4,11 @@ public enum ConsentResponseType {
     CHECKBOX,
     TEXT,
     TEXTAREA,
+    EMAIL,
+    PHONE,
+    NUMBER,
+    DATE,
+    TIME,
+    URL,
     INFORMATION
 }
