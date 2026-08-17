@@ -6,7 +6,6 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup;
@@ -163,22 +162,19 @@ public class OrganizerGroupInviteLinkService {
             return new Eligibility(false, "The crew is not active");
         }
 
-        if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
-            return new Eligibility(true, "Eligible as a crew captain");
-        }
         if (eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
             return new Eligibility(true, "Eligible as an assigned event manager");
         }
-        boolean crewLeader = membership.getRole() == CrewRole.CREW_MANAGER;
+        boolean crewLeader = membership.hasManagerAccess();
         if (link.getEligibilityPolicy() == OrganizerInviteEligibilityPolicy.CREW_LEADERS_OR_EVENT_MANAGERS
                 && crewLeader) {
-            return new Eligibility(true, "Eligible as a crew manager or captain");
+            return new Eligibility(true, "Eligible as a crew manager");
         }
         return new Eligibility(
                 false,
                 link.getEligibilityPolicy() == OrganizerInviteEligibilityPolicy.ASSIGNED_EVENT_MANAGER_ONLY
-                        ? "This link requires a crew captain or assigned event manager"
-                        : "This link requires a crew manager, captain, or assigned event manager"
+                        ? "This link requires an assigned event manager"
+                        : "This link requires a crew manager or assigned event manager"
         );
     }
 

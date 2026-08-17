@@ -130,7 +130,6 @@ public class OrganizerGroupService {
                         normalizedQuery,
                         CrewMembershipStatus.ACTIVE,
                         CrewStatus.ACTIVE,
-                        CrewRole.CREW_CAPTAIN,
                         PageRequest.of(0, 20)
                 ).stream()
                 .map(membership -> new DirectAddCandidate(
@@ -411,9 +410,7 @@ public class OrganizerGroupService {
                 || !isEligibleOrganizerRepresentative(activeCrewMembership, account)) {
             return false;
         }
-        return roles.contains(organizerMembership.getRole())
-                || (activeCrewMembership.getRole() == CrewRole.CREW_CAPTAIN
-                && roles.contains(EventOrganizerGroupRole.EVENT_GROUP_MANAGER));
+        return roles.contains(organizerMembership.getRole());
     }
 
     private CrewMembership requireActiveEventManagerCrew(Account account) {
@@ -421,16 +418,14 @@ public class OrganizerGroupService {
                 .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
                 .orElseThrow(() -> new ForbiddenException("An active event manager crew membership is required"));
         if (!membership.getCrew().isActive()
-                || (membership.getRole() != CrewRole.CREW_CAPTAIN
-                && !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account))) {
-            throw new ForbiddenException("A crew captain role or active EVENT_MANAGER assignment is required");
+                || !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account)) {
+            throw new ForbiddenException("An active EVENT_MANAGER assignment is required");
         }
         return membership;
     }
 
     private boolean isEligibleOrganizerRepresentative(CrewMembership membership, Account account) {
-        return membership.getRole() == CrewRole.CREW_MANAGER
-                || membership.getRole() == CrewRole.CREW_CAPTAIN
+        return membership.hasManagerAccess()
                 || eventManagerAssignmentRepository.existsByCrewAndAccount(membership.getCrew(), account);
     }
 

@@ -81,7 +81,7 @@ public class CrewService {
         );
         if (managersOnly) {
             memberships = memberships.stream()
-                    .filter(membership -> membership.getRole() != CrewRole.CREW_MEMBER)
+                    .filter(CrewMembership::hasManagerAccess)
                     .toList();
         }
         Map<Long, AccountProfile> profiles = profiles(memberships);
@@ -225,13 +225,16 @@ public class CrewService {
     @Transactional
     public void promote(Long accountId, Long crewId, Long targetAccountId) {
         requireCaptain(accountId, crewId);
-        membershipRepository.findByAccountAndCrewAndStatus(
+        CrewMembership target = membershipRepository.findByAccountAndCrewAndStatus(
                         requireAccount(targetAccountId),
                         requireCrew(crewId),
                         CrewMembershipStatus.ACTIVE
                 )
-                .orElseThrow(() -> new ResourceNotFoundException("Crew member not found"))
-                .changeRole(CrewRole.CREW_MANAGER);
+                .orElseThrow(() -> new ResourceNotFoundException("Crew member not found"));
+        target.setManagerAccess(true);
+        if (target.getRole() != CrewRole.CREW_CAPTAIN) {
+            target.changeRole(CrewRole.CREW_MANAGER);
+        }
     }
 
     @Transactional
@@ -244,8 +247,10 @@ public class CrewService {
                 )
                 .orElseThrow(() -> new ResourceNotFoundException("Crew manager not found"));
         if (target.getRole() == CrewRole.CREW_CAPTAIN) {
-            throw new IllegalStateException("Crew captain cannot be demoted");
+            target.setManagerAccess(false);
+            return;
         }
+        target.setManagerAccess(false);
         target.changeRole(CrewRole.CREW_MEMBER);
     }
 
@@ -357,14 +362,19 @@ public class CrewService {
                         CrewMembershipStatus.ACTIVE
                 )
                 .orElseThrow(() -> new ForbiddenException("Crew manager membership required"));
-        if (membership.getRole() == CrewRole.CREW_MEMBER) {
+        if (!membership.hasManagerAccess()) {
             throw new ForbiddenException("Crew manager membership required");
         }
         return membership;
     }
 
     private CrewMembership requireCaptain(Long accountId, Long crewId) {
-        CrewMembership membership = requireManagedMembership(accountId, crewId);
+        CrewMembership membership = membershipRepository.findByAccountAndCrewAndStatus(
+                        requireAccount(accountId),
+                        requireCrew(crewId),
+                        CrewMembershipStatus.ACTIVE
+                )
+                .orElseThrow(() -> new ForbiddenException("Crew captain membership required"));
         if (membership.getRole() != CrewRole.CREW_CAPTAIN) {
             throw new ForbiddenException("Crew captain membership required");
         }

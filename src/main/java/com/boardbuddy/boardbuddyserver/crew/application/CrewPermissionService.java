@@ -38,7 +38,7 @@ public class CrewPermissionService {
     @Transactional(readOnly = true)
     public boolean canManageReservations(Account account, CoreCrew crew) {
         return account.isPlatformAdmin() || activeMembership(account, crew)
-                .map(membership -> membership.getRole() == CrewRole.CREW_MANAGER || membership.getRole() == CrewRole.CREW_CAPTAIN)
+                .map(CrewMembership::hasManagerAccess)
                 .orElse(false);
     }
 
@@ -48,8 +48,7 @@ public class CrewPermissionService {
             return true;
         }
         return crew.isActive() && activeMembership(account, crew)
-                .map(membership -> membership.getRole() == CrewRole.CREW_CAPTAIN
-                        || eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account))
+                .map(membership -> eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account))
                 .orElse(false);
     }
 
@@ -107,10 +106,7 @@ public class CrewPermissionService {
                                 .map(profile -> profile.getDisplayName())
                                 .orElse(null),
                         membership.getRole(),
-                        membership.getRole() == CrewRole.CREW_CAPTAIN
-                                || eventManagerAssignmentRepository.existsByCrewAndAccount(
-                                        crew, membership.getAccount()
-                                )
+                        eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.getAccount())
                 ))
                 .toList();
     }
@@ -124,16 +120,12 @@ public class CrewPermissionService {
         List<CrewMembership> memberships = membershipRepository.findAllByAccount_IdAndStatus(account.getId(), CrewMembershipStatus.ACTIVE);
         for (CrewMembership membership : memberships) {
             if (!membership.getCrew().isActive()) continue;
-            if (membership.getRole() == CrewRole.CREW_MANAGER || membership.getRole() == CrewRole.CREW_CAPTAIN) {
+            if (membership.hasManagerAccess()) {
                 permissions.add(OperationPermission.RESERVATIONS_MANAGE);
             }
             if (membership.getRole() == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.CREW_MEMBERS_MANAGE);
                 permissions.add(OperationPermission.CREW_EVENT_MANAGERS_ASSIGN);
-                permissions.add(OperationPermission.PARTIES_CREATE);
-                permissions.add(OperationPermission.PARTIES_MANAGE);
-                permissions.add(OperationPermission.EVENT_GROUPS_CREATE);
-                permissions.add(OperationPermission.EVENT_GROUPS_MANAGE);
             }
         }
         for (CrewEventManagerAssignment assignment : eventManagerAssignmentRepository.findByAccountId(account.getId())) {

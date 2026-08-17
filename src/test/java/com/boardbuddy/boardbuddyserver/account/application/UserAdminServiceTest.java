@@ -154,6 +154,7 @@ class UserAdminServiceTest {
         CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
         CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER);
         CrewMembership currentCaptain = activeMembership(101L, currentCaptainAccount, crew, CrewRole.CREW_CAPTAIN);
+        currentCaptain.setManagerAccess(true);
         when(developerAccess.isDeveloper(99L)).thenReturn(true);
         when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
         when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
@@ -215,6 +216,59 @@ class UserAdminServiceTest {
             assertThat(summary.eventManager()).isTrue();
         });
         verify(eventManagerAssignmentRepository).save(any(CrewEventManagerAssignment.class));
+    }
+
+    @Test
+    void captainCanLoseManagerAccessWithoutLosingCaptainDesignation() {
+        Account user = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN);
+        membership.setManagerAccess(true);
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(profileRepository.findByAccount(user)).thenReturn(Optional.empty());
+
+        UserAdminService.UserAdminSummary updated = service.updateCrewManager(99L, 12L, 5L, false);
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+        assertThat(updated.crewMemberships()).singleElement().satisfies(summary -> {
+            assertThat(summary.role()).isEqualTo(CrewRole.CREW_CAPTAIN);
+            assertThat(summary.crewManager()).isFalse();
+        });
+    }
+
+    @Test
+    void captainCanLoseEventManagerAccessWithoutLosingCaptainDesignation() {
+        Account developer = activeAccount(99L);
+        Account user = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN);
+        CrewEventManagerAssignment assignment = CrewEventManagerAssignment.builder()
+                .id(200L)
+                .crew(crew)
+                .account(user)
+                .grantedByAccount(developer)
+                .build();
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(eventManagerAssignmentRepository.findByCrewAndAccount(crew, user))
+                .thenReturn(Optional.of(assignment));
+        when(eventManagerAssignmentRepository.findByAccountId(12L)).thenReturn(List.of());
+        when(profileRepository.findByAccount(user)).thenReturn(Optional.empty());
+
+        UserAdminService.UserAdminSummary updated = service.updateEventManager(99L, 12L, 5L, false);
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+        assertThat(updated.crewMemberships()).singleElement().satisfies(summary -> {
+            assertThat(summary.role()).isEqualTo(CrewRole.CREW_CAPTAIN);
+            assertThat(summary.eventManager()).isFalse();
+        });
+        verify(eventManagerAssignmentRepository).delete(assignment);
     }
 
     private Account activeAccount(Long id) {

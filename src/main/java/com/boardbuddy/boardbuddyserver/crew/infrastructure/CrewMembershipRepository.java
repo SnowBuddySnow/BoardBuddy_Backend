@@ -50,14 +50,11 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
             FROM CrewMembership membership
             WHERE membership.status = :membershipStatus
               AND membership.crew.status = :crewStatus
-              AND (
-                    membership.role = :inheritedRole
-                    OR EXISTS (
-                        SELECT assignment.id
-                        FROM CrewEventManagerAssignment assignment
-                        WHERE assignment.crew = membership.crew
-                          AND assignment.account = membership.account
-                    )
+              AND EXISTS (
+                    SELECT assignment.id
+                    FROM CrewEventManagerAssignment assignment
+                    WHERE assignment.crew = membership.crew
+                      AND assignment.account = membership.account
               )
               AND NOT EXISTS (
                     SELECT groupMembership.id
@@ -81,7 +78,6 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
             @Param("query") String query,
             @Param("membershipStatus") CrewMembershipStatus membershipStatus,
             @Param("crewStatus") CrewStatus crewStatus,
-            @Param("inheritedRole") CrewRole inheritedRole,
             Pageable pageable
     );
 

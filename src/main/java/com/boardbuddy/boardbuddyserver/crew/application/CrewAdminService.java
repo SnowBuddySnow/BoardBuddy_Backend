@@ -155,6 +155,7 @@ public class CrewAdminService {
                     .account(requester)
                     .crew(crew)
                     .role(CrewRole.CREW_CAPTAIN)
+                    .managerAccess(true)
                     .status(CrewMembershipStatus.ACTIVE)
                     .joinedAt(LocalDateTime.now())
                     .build());

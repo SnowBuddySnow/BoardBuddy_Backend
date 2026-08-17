@@ -113,10 +113,36 @@ public class UserAdminService {
                     CrewRole.CREW_CAPTAIN
             ).stream()
                     .filter(currentCaptain -> !Objects.equals(currentCaptain.getId(), membership.getId()))
-                    .forEach(currentCaptain -> currentCaptain.changeRole(CrewRole.CREW_MANAGER));
+                    .forEach(currentCaptain -> currentCaptain.changeRole(
+                            currentCaptain.hasManagerAccess() ? CrewRole.CREW_MANAGER : CrewRole.CREW_MEMBER
+                    ));
         }
 
         membership.changeRole(role);
+        if (role == CrewRole.CREW_MANAGER) {
+            membership.setManagerAccess(true);
+        } else if (role == CrewRole.CREW_MEMBER) {
+            membership.setManagerAccess(false);
+        }
+        return summary(target);
+    }
+
+    @Transactional
+    public UserAdminSummary updateCrewManager(
+            Long developerAccountId,
+            Long targetAccountId,
+            Long crewId,
+            boolean crewManager
+    ) {
+        requireDeveloper(developerAccountId);
+        Account target = accountRepository.findById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        CrewMembership membership = activeMembership(targetAccountId, crewId);
+
+        membership.setManagerAccess(crewManager);
+        if (membership.getRole() != CrewRole.CREW_CAPTAIN) {
+            membership.changeRole(crewManager ? CrewRole.CREW_MANAGER : CrewRole.CREW_MEMBER);
+        }
         return summary(target);
     }
 
@@ -133,10 +159,6 @@ public class UserAdminService {
         Account target = accountRepository.findById(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
         CrewMembership membership = activeMembership(targetAccountId, crewId);
-
-        if (membership.getRole() == CrewRole.CREW_CAPTAIN && !eventManager) {
-            throw new IllegalStateException("Crew captains always have event manager access");
-        }
 
         java.util.Optional<CrewEventManagerAssignment> assignment =
                 eventManagerAssignmentRepository.findByCrewAndAccount(membership.getCrew(), target);
@@ -259,6 +281,7 @@ public class UserAdminService {
             String crewCode,
             String crewName,
             CrewRole role,
+            boolean crewManager,
             boolean eventManager
     ) {
         static CrewMembershipSummary from(CrewMembership membership, boolean eventManager) {
@@ -267,7 +290,8 @@ public class UserAdminService {
                     membership.getCrew().getPublicCode(),
                     membership.getCrew().getName(),
                     membership.getRole(),
-                    eventManager || membership.getRole() == CrewRole.CREW_CAPTAIN
+                    membership.hasManagerAccess(),
+                    eventManager
             );
         }
     }

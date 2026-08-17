@@ -46,6 +46,10 @@ public class CrewMembership {
     @Column(nullable = false, length = 20)
     private CrewRole role;
 
+    @Column(name = "manager_access", nullable = false)
+    @Builder.Default
+    private boolean managerAccess = false;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private CrewMembershipStatus status;
@@ -69,5 +73,16 @@ public class CrewMembership {
             throw new IllegalStateException("Only active memberships can change role");
         }
         this.role = role;
+    }
+
+    public void setManagerAccess(boolean managerAccess) {
+        if (this.status != CrewMembershipStatus.ACTIVE) {
+            throw new IllegalStateException("Only active memberships can change access");
+        }
+        this.managerAccess = managerAccess;
+    }
+
+    public boolean hasManagerAccess() {
+        return managerAccess || role == CrewRole.CREW_MANAGER;
     }
 }

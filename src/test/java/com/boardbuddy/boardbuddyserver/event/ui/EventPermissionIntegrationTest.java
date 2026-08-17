@@ -1001,6 +1001,11 @@ class EventPermissionIntegrationTest {
                 CrewRole.CREW_MANAGER
         );
         makeCrewRoleWithoutEventManagerAssignment(captain, captainCrew, CrewRole.CREW_CAPTAIN);
+        eventManagerAssignmentRepository.saveAndFlush(CrewEventManagerAssignment.builder()
+                .crew(captainCrew)
+                .account(captain)
+                .grantedByAccount(captain)
+                .build());
 
         String groupResponse = mockMvc.perform(post("/api/dashboard/organizer-groups")
                         .header("Authorization", bearer(owner))
@@ -1031,7 +1036,7 @@ class EventPermissionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.eligible").value(false))
                 .andExpect(jsonPath("$.data.eligibilityReason")
-                        .value("This link requires a crew captain or assigned event manager"));
+                        .value("This link requires an assigned event manager"));
 
         mockMvc.perform(post("/api/organizer-group-invite-links/accept")
                         .header("Authorization", bearer(invitedManager))
@@ -1063,7 +1068,7 @@ class EventPermissionIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("token", strictToken))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.eligible").value(true))
-                .andExpect(jsonPath("$.data.eligibilityReason").value("Eligible as a crew captain"));
+                .andExpect(jsonPath("$.data.eligibilityReason").value("Eligible as an assigned event manager"));
 
         mockMvc.perform(post("/api/organizer-group-invite-links/accept")
                         .header("Authorization", bearer(captain))
@@ -1074,7 +1079,7 @@ class EventPermissionIntegrationTest {
                 .andExpect(jsonPath("$.data.crewId").value(captainCrew.getId()))
                 .andExpect(jsonPath("$.data.role").value("EVENT_GROUP_VIEWER"));
 
-        assertThat(organizerGroupService.canManageParties(captain, groupId)).isTrue();
+        assertThat(organizerGroupService.canManageParties(captain, groupId)).isFalse();
         mockMvc.perform(post("/api/dashboard/organizer-groups/{groupId}/invite-links", groupId)
                         .header("Authorization", bearer(captain))
                         .contentType(MediaType.APPLICATION_JSON)
