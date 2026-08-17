@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -40,6 +41,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class EventService {
 
+    private final Clock clock;
     private final AccountRepository accountRepository;
     private final CrewMembershipRepository crewMembershipRepository;
     private final OrganizerGroupService organizerGroupService;
@@ -263,7 +265,7 @@ public class EventService {
                 .event(event)
                 .account(user)
                 .status(targetStatus)
-                .joinedAt(LocalDateTime.now())
+                .joinedAt(LocalDateTime.now(clock))
                 .build();
 
         boolean awaitingConsent = consentService.prepareForConsent(event, participant, targetStatus);
@@ -514,7 +516,7 @@ public class EventService {
             participant.initializePaymentStatus(event.isPaymentRequired());
         }
         if (newStatus == ParticipantStatus.CANCELLED) {
-            participant.setCancelledAt(LocalDateTime.now());
+            participant.setCancelledAt(LocalDateTime.now(clock));
         } else {
             participant.setCancelledAt(null);
         }
@@ -626,13 +628,13 @@ public class EventService {
 
     private boolean isBeforeApplicationStart(Event event) {
         return event.getApplicationStartsAt() != null
-                && LocalDateTime.now().isBefore(event.getApplicationStartsAt());
+                && LocalDateTime.now(clock).isBefore(event.getApplicationStartsAt());
     }
 
     private boolean isAfterPaymentDeadline(Event event) {
         return event.isPaymentRequired()
                 && event.getPaymentDeadlineAt() != null
-                && !LocalDateTime.now().isBefore(event.getPaymentDeadlineAt());
+                && !LocalDateTime.now(clock).isBefore(event.getPaymentDeadlineAt());
     }
 
     private LocalDateTime validateApplicationStartsAt(LocalDateTime applicationStartsAt, LocalDateTime startsAt) {
