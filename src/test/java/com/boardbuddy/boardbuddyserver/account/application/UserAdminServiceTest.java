@@ -171,6 +171,36 @@ class UserAdminServiceTest {
     }
 
     @Test
+    void soleCrewCreatorCanBeAssignedCaptainWhenCrewHasNoCaptain() {
+        Account creator = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder()
+                .id(5L)
+                .name("Creator Crew")
+                .requestedBy(creator)
+                .build();
+        CrewMembership membership = activeMembership(100L, creator, crew, CrewRole.CREW_MANAGER);
+        membership.setManagerAccess(true);
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(creator));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(membershipRepository.findAllByCrewAndStatusAndRole(
+                crew, CrewMembershipStatus.ACTIVE, CrewRole.CREW_CAPTAIN
+        )).thenReturn(List.of());
+        when(profileRepository.findByAccount(creator)).thenReturn(Optional.empty());
+
+        UserAdminService.UserAdminSummary updated = service.updateCrewRole(
+                99L, 12L, 5L, CrewRole.CREW_CAPTAIN
+        );
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+        assertThat(updated.crewMemberships()).singleElement().satisfies(summary -> {
+            assertThat(summary.role()).isEqualTo(CrewRole.CREW_CAPTAIN);
+            assertThat(summary.crewManager()).isTrue();
+        });
+    }
+
+    @Test
     void currentCaptainMustBeReplacedInsteadOfDirectlyDemoted() {
         Account user = activeAccount(12L);
         CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
