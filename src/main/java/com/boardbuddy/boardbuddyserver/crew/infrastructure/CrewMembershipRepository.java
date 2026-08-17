@@ -31,6 +31,14 @@ public interface CrewMembershipRepository extends JpaRepository<CrewMembership, 
 
     List<CrewMembership> findAllByAccount_IdAndStatus(Long accountId, CrewMembershipStatus status);
 
+    List<CrewMembership> findAllByAccount_IdInAndStatus(
+            Collection<Long> accountIds, CrewMembershipStatus status
+    );
+
+    List<CrewMembership> findAllByCrewAndStatusAndRole(
+            CoreCrew crew, CrewMembershipStatus status, CrewRole role
+    );
+
     List<CrewMembership> findAllByCrew_IdAndAccount_IdInAndStatus(
             Long crewId, Collection<Long> accountIds, CrewMembershipStatus status
     );

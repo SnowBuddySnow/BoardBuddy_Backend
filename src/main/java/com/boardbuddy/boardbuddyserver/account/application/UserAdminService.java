@@ -10,6 +10,10 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException;
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -19,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -31,6 +36,7 @@ public class UserAdminService {
 
     private final AccountRepository accountRepository;
     private final AccountProfileRepository profileRepository;
+    private final CrewMembershipRepository membershipRepository;
     private final SchoolManagementDeveloperAccess developerAccess;
 
     @Transactional(readOnly = true)
@@ -54,9 +60,14 @@ public class UserAdminService {
                         accounts.stream().map(Account::getId).toList()
                 ).stream()
                 .collect(Collectors.toMap(AccountProfile::getAccountId, Function.identity()));
+        Map<Long, List<CrewMembership>> memberships = membershipsByAccount(accounts);
 
         return accounts.stream()
-                .map(account -> UserAdminSummary.from(account, profiles.get(account.getId())))
+                .map(account -> UserAdminSummary.from(
+                        account,
+                        profiles.get(account.getId()),
+                        memberships.getOrDefault(account.getId(), List.of())
+                ))
                 .toList();
     }
 
@@ -70,8 +81,43 @@ public class UserAdminService {
         }
 
         target.setPlatformAdmin(platformAdmin);
-        AccountProfile profile = profileRepository.findByAccount(target).orElse(null);
-        return UserAdminSummary.from(target, profile);
+        return summary(target);
+    }
+
+    @Transactional
+    public UserAdminSummary updateCrewRole(
+            Long developerAccountId,
+            Long targetAccountId,
+            Long crewId,
+            CrewRole role
+    ) {
+        requireDeveloper(developerAccountId);
+        Account target = accountRepository.findById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        CrewMembership membership = membershipRepository.findAllByAccount_IdAndStatus(
+                        targetAccountId,
+                        CrewMembershipStatus.ACTIVE
+                ).stream()
+                .filter(candidate -> candidate.getCrew().getId().equals(crewId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Active crew membership not found"));
+
+        if (membership.getRole() == CrewRole.CREW_CAPTAIN && role != CrewRole.CREW_CAPTAIN) {
+            throw new IllegalStateException("Assign another crew captain to transfer the captain role");
+        }
+
+        if (role == CrewRole.CREW_CAPTAIN) {
+            membershipRepository.findAllByCrewAndStatusAndRole(
+                    membership.getCrew(),
+                    CrewMembershipStatus.ACTIVE,
+                    CrewRole.CREW_CAPTAIN
+            ).stream()
+                    .filter(currentCaptain -> !Objects.equals(currentCaptain.getId(), membership.getId()))
+                    .forEach(currentCaptain -> currentCaptain.changeRole(CrewRole.CREW_MANAGER));
+        }
+
+        membership.changeRole(role);
+        return summary(target);
     }
 
     private void requireDeveloper(Long accountId) {
@@ -91,6 +137,26 @@ public class UserAdminService {
         }
     }
 
+    private UserAdminSummary summary(Account account) {
+        AccountProfile profile = profileRepository.findByAccount(account).orElse(null);
+        List<CrewMembership> memberships = membershipRepository.findAllByAccount_IdAndStatus(
+                account.getId(),
+                CrewMembershipStatus.ACTIVE
+        );
+        return UserAdminSummary.from(account, profile, memberships);
+    }
+
+    private Map<Long, List<CrewMembership>> membershipsByAccount(List<Account> accounts) {
+        if (accounts.isEmpty()) {
+            return Map.of();
+        }
+        return membershipRepository.findAllByAccount_IdInAndStatus(
+                        accounts.stream().map(Account::getId).toList(),
+                        CrewMembershipStatus.ACTIVE
+                ).stream()
+                .collect(Collectors.groupingBy(membership -> membership.getAccount().getId()));
+    }
+
     public record UserAdminSummary(
             Long accountId,
             String userCode,
@@ -99,9 +165,14 @@ public class UserAdminService {
             AccountType userType,
             UniversityVerificationStatus universityVerificationStatus,
             boolean platformAdmin,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            List<CrewMembershipSummary> crewMemberships
     ) {
-        static UserAdminSummary from(Account account, AccountProfile profile) {
+        static UserAdminSummary from(
+                Account account,
+                AccountProfile profile,
+                List<CrewMembership> memberships
+        ) {
             return new UserAdminSummary(
                     account.getId(),
                     account.getPublicCode(),
@@ -110,7 +181,24 @@ public class UserAdminService {
                     account.getUserType(),
                     account.getUniversityVerificationStatus(),
                     account.isPlatformAdmin(),
-                    account.getCreatedAt()
+                    account.getCreatedAt(),
+                    memberships.stream().map(CrewMembershipSummary::from).toList()
+            );
+        }
+    }
+
+    public record CrewMembershipSummary(
+            Long crewId,
+            String crewCode,
+            String crewName,
+            CrewRole role
+    ) {
+        static CrewMembershipSummary from(CrewMembership membership) {
+            return new CrewMembershipSummary(
+                    membership.getCrew().getId(),
+                    membership.getCrew().getPublicCode(),
+                    membership.getCrew().getName(),
+                    membership.getRole()
             );
         }
     }

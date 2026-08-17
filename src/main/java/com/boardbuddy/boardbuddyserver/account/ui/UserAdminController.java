@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.ui;
 
 import com.boardbuddy.boardbuddyserver.account.application.UserAdminService;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -50,5 +51,23 @@ public class UserAdminController {
         return ResponseEntity.ok(ApiResponse.success(200, "Platform admin access updated", user));
     }
 
+    @PatchMapping("/{targetAccountId}/crews/{crewId}/role")
+    public ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> updateCrewRole(
+            @CurrentAccount Long accountId,
+            @PathVariable Long targetAccountId,
+            @PathVariable Long crewId,
+            @Valid @RequestBody CrewRoleRequest request
+    ) {
+        UserAdminService.UserAdminSummary user = userAdminService.updateCrewRole(
+                accountId,
+                targetAccountId,
+                crewId,
+                request.role()
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Crew role updated", user));
+    }
+
     public record PlatformAdminRequest(@NotNull Boolean platformAdmin) { }
+
+    public record CrewRoleRequest(@NotNull CrewRole role) { }
 }

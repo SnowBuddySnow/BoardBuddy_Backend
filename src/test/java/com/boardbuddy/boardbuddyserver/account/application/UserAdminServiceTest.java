@@ -8,6 +8,11 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepo
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess;
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -30,6 +35,7 @@ class UserAdminServiceTest {
 
     @Mock AccountRepository accountRepository;
     @Mock AccountProfileRepository profileRepository;
+    @Mock CrewMembershipRepository membershipRepository;
     @Mock SchoolManagementDeveloperAccess developerAccess;
     @InjectMocks UserAdminService service;
 
@@ -42,10 +48,15 @@ class UserAdminServiceTest {
                 .displayName("김보드")
                 .gender(ProfileGender.MALE)
                 .build();
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Searchable Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_MANAGER);
         when(developerAccess.isDeveloper(99L)).thenReturn(true);
         when(accountRepository.searchForAdministration(org.mockito.ArgumentMatchers.eq("김보드"), any(Pageable.class)))
                 .thenReturn(List.of(user));
         when(profileRepository.findByAccountIdIn(List.of(12L))).thenReturn(List.of(profile));
+        when(membershipRepository.findAllByAccount_IdInAndStatus(
+                List.of(12L), CrewMembershipStatus.ACTIVE
+        )).thenReturn(List.of(membership));
 
         List<UserAdminService.UserAdminSummary> result = service.search(99L, " 김보드 ", 25);
 
@@ -53,6 +64,9 @@ class UserAdminServiceTest {
             assertThat(summary.accountId()).isEqualTo(12L);
             assertThat(summary.name()).isEqualTo("김보드");
             assertThat(summary.accountStatus()).isEqualTo(AccountStatus.ACTIVE);
+            assertThat(summary.crewMemberships()).singleElement()
+                    .extracting(UserAdminService.CrewMembershipSummary::role)
+                    .isEqualTo(CrewRole.CREW_MANAGER);
         });
     }
 
@@ -109,7 +123,82 @@ class UserAdminServiceTest {
         assertThat(user.isPlatformAdmin()).isFalse();
     }
 
+    @Test
+    void developerCanChangeMemberAndManagerRoles() {
+        Account user = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER);
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(profileRepository.findByAccount(user)).thenReturn(Optional.empty());
+
+        UserAdminService.UserAdminSummary updated = service.updateCrewRole(
+                99L, 12L, 5L, CrewRole.CREW_MANAGER
+        );
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_MANAGER);
+        assertThat(updated.crewMemberships()).singleElement()
+                .extracting(UserAdminService.CrewMembershipSummary::role)
+                .isEqualTo(CrewRole.CREW_MANAGER);
+    }
+
+    @Test
+    void assigningCaptainTransfersExistingCaptainToManager() {
+        Account user = activeAccount(12L);
+        Account currentCaptainAccount = activeAccount(13L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER);
+        CrewMembership currentCaptain = activeMembership(101L, currentCaptainAccount, crew, CrewRole.CREW_CAPTAIN);
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(membershipRepository.findAllByCrewAndStatusAndRole(
+                crew, CrewMembershipStatus.ACTIVE, CrewRole.CREW_CAPTAIN
+        )).thenReturn(List.of(currentCaptain));
+        when(profileRepository.findByAccount(user)).thenReturn(Optional.empty());
+
+        service.updateCrewRole(99L, 12L, 5L, CrewRole.CREW_CAPTAIN);
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+        assertThat(currentCaptain.getRole()).isEqualTo(CrewRole.CREW_MANAGER);
+    }
+
+    @Test
+    void currentCaptainMustBeReplacedInsteadOfDirectlyDemoted() {
+        Account user = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN);
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+
+        assertThatThrownBy(() -> service.updateCrewRole(99L, 12L, 5L, CrewRole.CREW_MEMBER))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("transfer");
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+    }
+
     private Account activeAccount(Long id) {
         return Account.builder().id(id).status(AccountStatus.ACTIVE).build();
+    }
+
+    private CrewMembership activeMembership(
+            Long id,
+            Account account,
+            CoreCrew crew,
+            CrewRole role
+    ) {
+        return CrewMembership.builder()
+                .id(id)
+                .account(account)
+                .crew(crew)
+                .role(role)
+                .status(CrewMembershipStatus.ACTIVE)
+                .joinedAt(java.time.LocalDateTime.now())
+                .build();
     }
 }
