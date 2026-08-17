@@ -1,0 +1,54 @@
+package com.boardbuddy.boardbuddyserver.account.ui;
+
+import com.boardbuddy.boardbuddyserver.account.application.UserAdminService;
+import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/admin/users")
+@RequiredArgsConstructor
+public class UserAdminController {
+
+    private final UserAdminService userAdminService;
+
+    @GetMapping
+    public ResponseEntity<ApiResponse<List<UserAdminService.UserAdminSummary>>> search(
+            @CurrentAccount Long accountId,
+            @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "25") Integer limit
+    ) {
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Users retrieved",
+                userAdminService.search(accountId, query, limit)
+        ));
+    }
+
+    @PatchMapping("/{targetAccountId}/platform-admin")
+    public ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> updatePlatformAdmin(
+            @CurrentAccount Long accountId,
+            @PathVariable Long targetAccountId,
+            @Valid @RequestBody PlatformAdminRequest request
+    ) {
+        UserAdminService.UserAdminSummary user = userAdminService.updatePlatformAdmin(
+                accountId,
+                targetAccountId,
+                request.platformAdmin()
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Platform admin access updated", user));
+    }
+
+    public record PlatformAdminRequest(@NotNull Boolean platformAdmin) { }
+}

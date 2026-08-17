@@ -74,6 +74,10 @@ public class Account extends com.boardbuddy.boardbuddyserver.common.model.Public
         return this.status == AccountStatus.ACTIVE;
     }
 
+    public void setPlatformAdmin(boolean platformAdmin) {
+        this.isPlatformAdmin = platformAdmin;
+    }
+
     public void delete() {
         this.status = AccountStatus.DELETED;
     }
