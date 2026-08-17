@@ -167,7 +167,7 @@ class FoundationApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.userId").value(accountId))
                 .andExpect(jsonPath("$.data.name").value("Api Member"))
-                .andExpect(jsonPath("$.data.userType").value("GENERAL"));
+                .andExpect(jsonPath("$.data.userType").value("REGULAR"));
 
         assertThat(accountRepository.findById(accountId)).get()
                 .extracting(Account::getStatus)

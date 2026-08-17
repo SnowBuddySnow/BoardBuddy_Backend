@@ -177,6 +177,80 @@ class AccountServiceTest {
     }
 
     @Test
+    void staleGeneralAccountCanConfirmRegularProfileWithoutRecreatingProfile() {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .userType(AccountType.GENERAL)
+                .build());
+        School staleSchool = schoolRepository.saveAndFlush(School.builder()
+                .name("Legacy School")
+                .build());
+        AccountProfile original = accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                .account(account)
+                .displayName("Legacy General")
+                .school(staleSchool)
+                .studentNumber("legacy-number")
+                .gender(ProfileGender.MALE)
+                .build());
+
+        AccountProfile confirmed = accountService.confirmProfileType(
+                account.getId(),
+                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null)
+        );
+
+        assertThat(confirmed.getAccountId()).isEqualTo(original.getAccountId());
+        assertThat(confirmed.getDisplayName()).isEqualTo("Legacy General");
+        assertThat(confirmed.getSchool()).isNull();
+        assertThat(confirmed.getStudentNumber()).isNull();
+        assertThat(account.getUserType()).isEqualTo(AccountType.REGULAR);
+    }
+
+    @Test
+    void staleGeneralAccountCanConfirmStudentProfile() {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .userType(AccountType.GENERAL)
+                .build());
+        AccountProfile profile = accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                .account(account)
+                .displayName("Legacy Student")
+                .gender(ProfileGender.FEMALE)
+                .build());
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Confirmed School")
+                .build());
+
+        AccountProfile confirmed = accountService.confirmProfileType(
+                account.getId(),
+                new ProfileTypeConfirmationCommand(AccountType.KUSBF, school.getId(), "20260002")
+        );
+
+        assertThat(confirmed.getAccountId()).isEqualTo(profile.getAccountId());
+        assertThat(confirmed.getSchool().getId()).isEqualTo(school.getId());
+        assertThat(confirmed.getStudentNumber()).isEqualTo("20260002");
+        assertThat(account.getUserType()).isEqualTo(AccountType.KUSBF);
+    }
+
+    @Test
+    void confirmedProfileTypeCannotBeSubmittedAgain() {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .userType(AccountType.REGULAR)
+                .build());
+        accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                .account(account)
+                .displayName("Confirmed")
+                .gender(ProfileGender.MALE)
+                .build());
+
+        assertThatThrownBy(() -> accountService.confirmProfileType(
+                account.getId(),
+                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null)
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already been confirmed");
+    }
+
+    @Test
     void profileRequiresGender() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.KAKAO,
@@ -249,6 +323,7 @@ class AccountServiceTest {
             );
 
             assertThat(verifiedPhoneIdentityRepository.findByAccountId(account.getId())).isEmpty();
+            assertThat(profile.getAccount().getUserType()).isEqualTo(AccountType.REGULAR);
         } finally {
             authProperties.getPhoneVerification().setRequired(true);
         }

@@ -69,4 +69,9 @@ public class AccountProfile {
     @UpdateTimestamp
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void updateStudentIdentity(School school, String studentNumber) {
+        this.school = school;
+        this.studentNumber = studentNumber;
+    }
 }

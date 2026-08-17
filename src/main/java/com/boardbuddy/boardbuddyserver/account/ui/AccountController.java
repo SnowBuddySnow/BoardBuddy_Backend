@@ -15,6 +15,7 @@ import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
 import com.boardbuddy.boardbuddyserver.account.application.SocialAccountCommand;
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService;
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResult;
+import com.boardbuddy.boardbuddyserver.account.application.ProfileTypeConfirmationCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Email;
@@ -84,6 +85,19 @@ public class AccountController {
         )));
     }
 
+    @PutMapping("/profile-type")
+    public ResponseEntity<ApiResponse<ProfileTypeResponse>> confirmProfileType(
+            @CurrentAccount Long accountId,
+            @Valid @RequestBody ProfileTypeRequest request
+    ) {
+        AccountProfile profile = accountService.confirmProfileType(accountId, new ProfileTypeConfirmationCommand(
+                request.userType(),
+                request.schoolId(),
+                request.studentNumber()
+        ));
+        return ResponseEntity.ok(ApiResponse.success(200, "Profile type confirmed", ProfileTypeResponse.from(profile)));
+    }
+
     @PostMapping("/phone-verifications")
     public ResponseEntity<ApiResponse<PhoneChallengeResponse>> startPhoneVerification(
             @CurrentAccount Long accountId,
@@ -128,6 +142,27 @@ public class AccountController {
             @NotNull ProfileGender gender,
             @NotBlank @Size(max = 20) String phoneNumber
     ) {
+    }
+
+    public record ProfileTypeRequest(
+            @NotNull AccountType userType,
+            Long schoolId,
+            @Size(max = 30) String studentNumber
+    ) {
+    }
+
+    public record ProfileTypeResponse(
+            AccountType userType,
+            String school,
+            String studentNumber
+    ) {
+        static ProfileTypeResponse from(AccountProfile profile) {
+            return new ProfileTypeResponse(
+                    profile.getAccount().getUserType(),
+                    profile.getSchool() == null ? null : profile.getSchool().getName(),
+                    profile.getStudentNumber()
+            );
+        }
     }
 
     public record StartPhoneVerificationRequest(@NotBlank @Size(max = 20) String phoneNumber) { }

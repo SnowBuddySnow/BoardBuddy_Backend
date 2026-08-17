@@ -54,7 +54,7 @@ public class AccountService {
         }
         AccountType profileType = command.userType() == AccountType.KUSBF
                 ? AccountType.KUSBF
-                : AccountType.GENERAL;
+                : AccountType.REGULAR;
         if (profileType == AccountType.KUSBF && command.schoolId() == null) {
             throw new IllegalArgumentException("Student profile requires a school");
         }
@@ -88,6 +88,38 @@ public class AccountService {
         account.setUserType(profileType);
         account.activate();
         return savedProfile;
+    }
+
+    @Transactional
+    public AccountProfile confirmProfileType(Long accountId, ProfileTypeConfirmationCommand command) {
+        Account account = accountRepository.findById(accountId)
+                .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
+        if (!account.isActive()) {
+            throw new IllegalStateException("Only active accounts can confirm their profile type");
+        }
+        if (account.getUserType() != AccountType.GENERAL) {
+            throw new IllegalStateException("Profile type has already been confirmed");
+        }
+        if (command.userType() != AccountType.REGULAR && command.userType() != AccountType.KUSBF) {
+            throw new IllegalArgumentException("Profile type must be REGULAR or KUSBF");
+        }
+
+        AccountProfile profile = accountProfileRepository.findByAccount(account)
+                .orElseThrow(() -> new IllegalStateException("Account profile not found"));
+        School school = null;
+        String studentNumber = null;
+        if (command.userType() == AccountType.KUSBF) {
+            if (command.schoolId() == null) {
+                throw new IllegalArgumentException("Student profile requires a school");
+            }
+            school = schoolRepository.findById(command.schoolId())
+                    .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
+            studentNumber = normalizeOptional(command.studentNumber());
+        }
+
+        profile.updateStudentIdentity(school, studentNumber);
+        account.setUserType(command.userType());
+        return profile;
     }
 
     private boolean hasText(String value) {
