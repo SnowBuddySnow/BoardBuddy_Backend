@@ -58,6 +58,9 @@ public class AccountService {
         if (profileType == AccountType.KUSBF && command.schoolId() == null) {
             throw new IllegalArgumentException("Student profile requires a school");
         }
+        if (profileType == AccountType.KUSBF && !hasText(command.studentNumber())) {
+            throw new IllegalArgumentException("Student profile requires a student ID");
+        }
         School school = profileType == AccountType.KUSBF
                 ? schoolRepository.findById(command.schoolId())
                         .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()))
@@ -76,9 +79,7 @@ public class AccountService {
                 .displayName(command.displayName())
                 .email(normalizeOptional(command.email()))
                 .school(school)
-                .studentNumber(profileType == AccountType.KUSBF
-                        ? normalizeOptional(command.studentNumber())
-                        : null)
+                .studentNumber(profileType == AccountType.KUSBF ? command.studentNumber().trim() : null)
                 .gender(command.gender())
                 .build();
 
@@ -109,15 +110,25 @@ public class AccountService {
         School school = null;
         String studentNumber = null;
         if (command.userType() == AccountType.KUSBF) {
+            if (!hasText(command.displayName())) {
+                throw new IllegalArgumentException("Student profile requires a real name");
+            }
             if (command.schoolId() == null) {
                 throw new IllegalArgumentException("Student profile requires a school");
             }
+            if (!hasText(command.studentNumber())) {
+                throw new IllegalArgumentException("Student profile requires a student ID");
+            }
             school = schoolRepository.findById(command.schoolId())
                     .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
-            studentNumber = normalizeOptional(command.studentNumber());
+            studentNumber = command.studentNumber().trim();
         }
 
-        profile.updateStudentIdentity(school, studentNumber);
+        if (command.userType() == AccountType.KUSBF) {
+            profile.confirmStudentIdentity(command.displayName().trim(), school, studentNumber);
+        } else {
+            profile.clearStudentIdentity();
+        }
         account.setUserType(command.userType());
         return profile;
     }

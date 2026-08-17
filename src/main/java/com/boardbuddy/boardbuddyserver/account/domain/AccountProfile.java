@@ -70,8 +70,14 @@ public class AccountProfile {
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 
-    public void updateStudentIdentity(School school, String studentNumber) {
+    public void confirmStudentIdentity(String realName, School school, String studentNumber) {
+        this.displayName = realName;
         this.school = school;
         this.studentNumber = studentNumber;
+    }
+
+    public void clearStudentIdentity() {
+        this.school = null;
+        this.studentNumber = null;
     }
 }

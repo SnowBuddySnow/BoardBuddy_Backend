@@ -92,6 +92,7 @@ public class AccountController {
     ) {
         AccountProfile profile = accountService.confirmProfileType(accountId, new ProfileTypeConfirmationCommand(
                 request.userType(),
+                request.displayName(),
                 request.schoolId(),
                 request.studentNumber()
         ));
@@ -146,6 +147,7 @@ public class AccountController {
 
     public record ProfileTypeRequest(
             @NotNull AccountType userType,
+            @Size(max = 50) String displayName,
             Long schoolId,
             @Size(max = 30) String studentNumber
     ) {
@@ -153,12 +155,14 @@ public class AccountController {
 
     public record ProfileTypeResponse(
             AccountType userType,
+            String displayName,
             String school,
             String studentNumber
     ) {
         static ProfileTypeResponse from(AccountProfile profile) {
             return new ProfileTypeResponse(
                     profile.getAccount().getUserType(),
+                    profile.getDisplayName(),
                     profile.getSchool() == null ? null : profile.getSchool().getName(),
                     profile.getStudentNumber()
             );

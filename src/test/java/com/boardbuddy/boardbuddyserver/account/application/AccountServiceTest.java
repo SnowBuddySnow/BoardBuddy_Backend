@@ -142,7 +142,7 @@ class AccountServiceTest {
     }
 
     @Test
-    void studentNumberIsOptionalForStudentProfile() {
+    void studentProfileRequiresStudentId() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.NAVER,
                 "naver-student-no-number",
@@ -158,7 +158,7 @@ class AccountServiceTest {
                 .verifiedAt(LocalDateTime.now())
                 .build());
 
-        AccountProfile profile = accountService.completeProfile(
+        assertThatThrownBy(() -> accountService.completeProfile(
                 account.getId(),
                 new AccountProfileCommand(
                         AccountType.KUSBF,
@@ -169,11 +169,8 @@ class AccountServiceTest {
                         ProfileGender.FEMALE,
                         "010-3333-4444"
                 )
-        );
-
-        assertThat(profile.getSchool().getId()).isEqualTo(school.getId());
-        assertThat(profile.getStudentNumber()).isNull();
-        assertThat(account.getUserType()).isEqualTo(AccountType.KUSBF);
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("student ID");
     }
 
     @Test
@@ -195,7 +192,7 @@ class AccountServiceTest {
 
         AccountProfile confirmed = accountService.confirmProfileType(
                 account.getId(),
-                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null)
+                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null, null)
         );
 
         assertThat(confirmed.getAccountId()).isEqualTo(original.getAccountId());
@@ -222,13 +219,58 @@ class AccountServiceTest {
 
         AccountProfile confirmed = accountService.confirmProfileType(
                 account.getId(),
-                new ProfileTypeConfirmationCommand(AccountType.KUSBF, school.getId(), "20260002")
+                new ProfileTypeConfirmationCommand(AccountType.KUSBF, "  Kim Student  ", school.getId(), "20260002")
         );
 
         assertThat(confirmed.getAccountId()).isEqualTo(profile.getAccountId());
+        assertThat(confirmed.getDisplayName()).isEqualTo("Kim Student");
         assertThat(confirmed.getSchool().getId()).isEqualTo(school.getId());
         assertThat(confirmed.getStudentNumber()).isEqualTo("20260002");
         assertThat(account.getUserType()).isEqualTo(AccountType.KUSBF);
+    }
+
+    @Test
+    void staleGeneralAccountCannotConfirmStudentProfileWithoutRealName() {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .userType(AccountType.GENERAL)
+                .build());
+        accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                .account(account)
+                .displayName("Legacy Nickname")
+                .gender(ProfileGender.MALE)
+                .build());
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Roster School")
+                .build());
+
+        assertThatThrownBy(() -> accountService.confirmProfileType(
+                account.getId(),
+                new ProfileTypeConfirmationCommand(AccountType.KUSBF, "  ", school.getId(), null)
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("real name");
+    }
+
+    @Test
+    void staleGeneralAccountCannotConfirmStudentProfileWithoutStudentId() {
+        Account account = accountRepository.saveAndFlush(Account.builder()
+                .status(AccountStatus.ACTIVE)
+                .userType(AccountType.GENERAL)
+                .build());
+        accountProfileRepository.saveAndFlush(AccountProfile.builder()
+                .account(account)
+                .displayName("Legacy Nickname")
+                .gender(ProfileGender.MALE)
+                .build());
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Student ID School")
+                .build());
+
+        assertThatThrownBy(() -> accountService.confirmProfileType(
+                account.getId(),
+                new ProfileTypeConfirmationCommand(AccountType.KUSBF, "Kim Student", school.getId(), "  ")
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("student ID");
     }
 
     @Test
@@ -245,7 +287,7 @@ class AccountServiceTest {
 
         assertThatThrownBy(() -> accountService.confirmProfileType(
                 account.getId(),
-                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null)
+                new ProfileTypeConfirmationCommand(AccountType.REGULAR, null, null, null)
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("already been confirmed");
     }
