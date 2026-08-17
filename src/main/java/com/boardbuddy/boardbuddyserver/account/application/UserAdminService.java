@@ -13,6 +13,8 @@ import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDevelope
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -24,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -37,6 +40,7 @@ public class UserAdminService {
     private final AccountRepository accountRepository;
     private final AccountProfileRepository profileRepository;
     private final CrewMembershipRepository membershipRepository;
+    private final CrewEventManagerAssignmentRepository eventManagerAssignmentRepository;
     private final SchoolManagementDeveloperAccess developerAccess;
 
     @Transactional(readOnly = true)
@@ -61,12 +65,14 @@ public class UserAdminService {
                 ).stream()
                 .collect(Collectors.toMap(AccountProfile::getAccountId, Function.identity()));
         Map<Long, List<CrewMembership>> memberships = membershipsByAccount(accounts);
+        Map<Long, Set<Long>> eventManagerCrews = eventManagerCrewsByAccount(accounts);
 
         return accounts.stream()
                 .map(account -> UserAdminSummary.from(
                         account,
                         profiles.get(account.getId()),
-                        memberships.getOrDefault(account.getId(), List.of())
+                        memberships.getOrDefault(account.getId(), List.of()),
+                        eventManagerCrews.getOrDefault(account.getId(), Set.of())
                 ))
                 .toList();
     }
@@ -94,13 +100,7 @@ public class UserAdminService {
         requireDeveloper(developerAccountId);
         Account target = accountRepository.findById(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
-        CrewMembership membership = membershipRepository.findAllByAccount_IdAndStatus(
-                        targetAccountId,
-                        CrewMembershipStatus.ACTIVE
-                ).stream()
-                .filter(candidate -> candidate.getCrew().getId().equals(crewId))
-                .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Active crew membership not found"));
+        CrewMembership membership = activeMembership(targetAccountId, crewId);
 
         if (membership.getRole() == CrewRole.CREW_CAPTAIN && role != CrewRole.CREW_CAPTAIN) {
             throw new IllegalStateException("Assign another crew captain to transfer the captain role");
@@ -117,6 +117,40 @@ public class UserAdminService {
         }
 
         membership.changeRole(role);
+        return summary(target);
+    }
+
+    @Transactional
+    public UserAdminSummary updateEventManager(
+            Long developerAccountId,
+            Long targetAccountId,
+            Long crewId,
+            boolean eventManager
+    ) {
+        requireDeveloper(developerAccountId);
+        Account developer = accountRepository.findById(developerAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Developer account not found"));
+        Account target = accountRepository.findById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+        CrewMembership membership = activeMembership(targetAccountId, crewId);
+
+        if (membership.getRole() == CrewRole.CREW_CAPTAIN && !eventManager) {
+            throw new IllegalStateException("Crew captains always have event manager access");
+        }
+
+        java.util.Optional<CrewEventManagerAssignment> assignment =
+                eventManagerAssignmentRepository.findByCrewAndAccount(membership.getCrew(), target);
+        if (eventManager) {
+            assignment.orElseGet(() -> eventManagerAssignmentRepository.save(
+                    CrewEventManagerAssignment.builder()
+                            .crew(membership.getCrew())
+                            .account(target)
+                            .grantedByAccount(developer)
+                            .build()
+            ));
+        } else {
+            assignment.ifPresent(eventManagerAssignmentRepository::delete);
+        }
         return summary(target);
     }
 
@@ -143,7 +177,21 @@ public class UserAdminService {
                 account.getId(),
                 CrewMembershipStatus.ACTIVE
         );
-        return UserAdminSummary.from(account, profile, memberships);
+        Set<Long> eventManagerCrewIds = eventManagerAssignmentRepository.findByAccountId(account.getId())
+                .stream()
+                .map(assignment -> assignment.getCrew().getId())
+                .collect(Collectors.toSet());
+        return UserAdminSummary.from(account, profile, memberships, eventManagerCrewIds);
+    }
+
+    private CrewMembership activeMembership(Long accountId, Long crewId) {
+        return membershipRepository.findAllByAccount_IdAndStatus(
+                        accountId,
+                        CrewMembershipStatus.ACTIVE
+                ).stream()
+                .filter(candidate -> candidate.getCrew().getId().equals(crewId))
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Active crew membership not found"));
     }
 
     private Map<Long, List<CrewMembership>> membershipsByAccount(List<Account> accounts) {
@@ -155,6 +203,19 @@ public class UserAdminService {
                         CrewMembershipStatus.ACTIVE
                 ).stream()
                 .collect(Collectors.groupingBy(membership -> membership.getAccount().getId()));
+    }
+
+    private Map<Long, Set<Long>> eventManagerCrewsByAccount(List<Account> accounts) {
+        if (accounts.isEmpty()) {
+            return Map.of();
+        }
+        return eventManagerAssignmentRepository.findByAccount_IdIn(
+                        accounts.stream().map(Account::getId).toList()
+                ).stream()
+                .collect(Collectors.groupingBy(
+                        assignment -> assignment.getAccount().getId(),
+                        Collectors.mapping(assignment -> assignment.getCrew().getId(), Collectors.toSet())
+                ));
     }
 
     public record UserAdminSummary(
@@ -171,7 +232,8 @@ public class UserAdminService {
         static UserAdminSummary from(
                 Account account,
                 AccountProfile profile,
-                List<CrewMembership> memberships
+                List<CrewMembership> memberships,
+                Set<Long> eventManagerCrewIds
         ) {
             return new UserAdminSummary(
                     account.getId(),
@@ -182,7 +244,12 @@ public class UserAdminService {
                     account.getUniversityVerificationStatus(),
                     account.isPlatformAdmin(),
                     account.getCreatedAt(),
-                    memberships.stream().map(CrewMembershipSummary::from).toList()
+                    memberships.stream()
+                            .map(membership -> CrewMembershipSummary.from(
+                                    membership,
+                                    eventManagerCrewIds.contains(membership.getCrew().getId())
+                            ))
+                            .toList()
             );
         }
     }
@@ -191,14 +258,16 @@ public class UserAdminService {
             Long crewId,
             String crewCode,
             String crewName,
-            CrewRole role
+            CrewRole role,
+            boolean eventManager
     ) {
-        static CrewMembershipSummary from(CrewMembership membership) {
+        static CrewMembershipSummary from(CrewMembership membership, boolean eventManager) {
             return new CrewMembershipSummary(
                     membership.getCrew().getId(),
                     membership.getCrew().getPublicCode(),
                     membership.getCrew().getName(),
-                    membership.getRole()
+                    membership.getRole(),
+                    eventManager || membership.getRole() == CrewRole.CREW_CAPTAIN
             );
         }
     }

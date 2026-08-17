@@ -12,6 +12,8 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole;
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment;
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository;
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,6 +38,7 @@ class UserAdminServiceTest {
     @Mock AccountRepository accountRepository;
     @Mock AccountProfileRepository profileRepository;
     @Mock CrewMembershipRepository membershipRepository;
+    @Mock CrewEventManagerAssignmentRepository eventManagerAssignmentRepository;
     @Mock SchoolManagementDeveloperAccess developerAccess;
     @InjectMocks UserAdminService service;
 
@@ -180,6 +183,38 @@ class UserAdminServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("transfer");
         assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_CAPTAIN);
+    }
+
+    @Test
+    void eventManagerAccessIsIndependentFromCrewManagerRole() {
+        Account developer = activeAccount(99L);
+        Account user = activeAccount(12L);
+        CoreCrew crew = CoreCrew.builder().id(5L).name("Flexible Crew").build();
+        CrewMembership membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER);
+        CrewEventManagerAssignment assignment = CrewEventManagerAssignment.builder()
+                .id(200L)
+                .crew(crew)
+                .account(user)
+                .grantedByAccount(developer)
+                .build();
+        when(developerAccess.isDeveloper(99L)).thenReturn(true);
+        when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
+        when(accountRepository.findById(12L)).thenReturn(Optional.of(user));
+        when(membershipRepository.findAllByAccount_IdAndStatus(12L, CrewMembershipStatus.ACTIVE))
+                .thenReturn(List.of(membership));
+        when(eventManagerAssignmentRepository.findByCrewAndAccount(crew, user)).thenReturn(Optional.empty());
+        when(eventManagerAssignmentRepository.save(any(CrewEventManagerAssignment.class))).thenReturn(assignment);
+        when(eventManagerAssignmentRepository.findByAccountId(12L)).thenReturn(List.of(assignment));
+        when(profileRepository.findByAccount(user)).thenReturn(Optional.empty());
+
+        UserAdminService.UserAdminSummary updated = service.updateEventManager(99L, 12L, 5L, true);
+
+        assertThat(membership.getRole()).isEqualTo(CrewRole.CREW_MEMBER);
+        assertThat(updated.crewMemberships()).singleElement().satisfies(summary -> {
+            assertThat(summary.role()).isEqualTo(CrewRole.CREW_MEMBER);
+            assertThat(summary.eventManager()).isTrue();
+        });
+        verify(eventManagerAssignmentRepository).save(any(CrewEventManagerAssignment.class));
     }
 
     private Account activeAccount(Long id) {

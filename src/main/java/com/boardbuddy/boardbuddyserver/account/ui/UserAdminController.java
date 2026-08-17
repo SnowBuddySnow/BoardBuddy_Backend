@@ -67,7 +67,25 @@ public class UserAdminController {
         return ResponseEntity.ok(ApiResponse.success(200, "Crew role updated", user));
     }
 
+    @PatchMapping("/{targetAccountId}/crews/{crewId}/event-manager")
+    public ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> updateEventManager(
+            @CurrentAccount Long accountId,
+            @PathVariable Long targetAccountId,
+            @PathVariable Long crewId,
+            @Valid @RequestBody EventManagerRequest request
+    ) {
+        UserAdminService.UserAdminSummary user = userAdminService.updateEventManager(
+                accountId,
+                targetAccountId,
+                crewId,
+                request.eventManager()
+        );
+        return ResponseEntity.ok(ApiResponse.success(200, "Event manager access updated", user));
+    }
+
     public record PlatformAdminRequest(@NotNull Boolean platformAdmin) { }
 
     public record CrewRoleRequest(@NotNull CrewRole role) { }
+
+    public record EventManagerRequest(@NotNull Boolean eventManager) { }
 }
