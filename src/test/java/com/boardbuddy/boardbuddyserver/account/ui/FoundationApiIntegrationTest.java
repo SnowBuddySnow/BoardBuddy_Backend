@@ -55,7 +55,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FoundationApiIntegrationTest {
 
     @Container
-    static final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4");
+    static final MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4")
+            .withInitScripts(
+                    "db/schema/10_identity.sql",
+                    "db/schema/20_organization.sql",
+                    "db/schema/30_events.sql",
+                    "db/schema/40_reservations.sql",
+                    "db/schema/50_notifications.sql",
+                    "db/schema/90_views.sql"
+            );
 
     @DynamicPropertySource
     static void mysqlProperties(DynamicPropertyRegistry registry) {
@@ -64,7 +72,6 @@ class FoundationApiIntegrationTest {
         registry.add("spring.datasource.password", mysql::getPassword);
         registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "none");
-        registry.add("spring.flyway.enabled", () -> "true");
         registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.MySQLDialect");
         registry.add("spring.jpa.properties.hibernate.dialect", () -> "org.hibernate.dialect.MySQLDialect");
     }

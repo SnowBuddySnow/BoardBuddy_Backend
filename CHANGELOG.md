@@ -6,7 +6,7 @@ Notable BoardBuddy Backend changes are recorded here. Versions follow Semantic V
 
 ### Added
 
-- Normalized account, crew, reservation, event, and organizer-group persistence with Flyway-managed MySQL migrations.
+- Normalized account, crew, reservation, event, and organizer-group persistence with an Atlas-managed declarative MySQL schema.
 - Crew and organizer-group permission models, including additive event-manager assignments.
 - Event application opening times, per-crew limits, participant payment status and manager memo.
 - Protected participant chat access, notifications, phone verification, and social-account linking.

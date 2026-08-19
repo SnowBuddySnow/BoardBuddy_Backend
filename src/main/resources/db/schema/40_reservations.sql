@@ -1,0 +1,62 @@
+-- Guests and reservation booking. Managed declaratively by Atlas.
+
+CREATE TABLE `guests` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `phone_number` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_guests_public_code` (`public_code`),
+  UNIQUE KEY `uq_guests_name_phone` (`name`,`phone_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `reservation_days` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `crew_id` bigint NOT NULL,
+  `reservation_date` date NOT NULL,
+  `version` bigint NOT NULL DEFAULT '0',
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_reservation_days_crew_date` (`crew_id`,`reservation_date`),
+  KEY `idx_reservation_days_date` (`reservation_date`),
+  CONSTRAINT `fk_reservation_days_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `reservations` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reservation_day_id` bigint NOT NULL,
+  `participant_account_id` bigint DEFAULT NULL,
+  `guest_id` bigint DEFAULT NULL,
+  `requested_by_account_id` bigint NOT NULL,
+  `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `payment_status` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `manager_memo` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `teaching_requested` tinyint(1) NOT NULL DEFAULT '0',
+  `waitlist_position` int DEFAULT NULL,
+  `confirmed_at` datetime(6) DEFAULT NULL,
+  `waiting_at` datetime(6) DEFAULT NULL,
+  `promoted_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `canceled_at` datetime(6) DEFAULT NULL,
+  `active_participant_key` tinyint GENERATED ALWAYS AS ((case when ((`status` <> _utf8mb4'CANCELED') and (`participant_account_id` is not null)) then 1 else NULL end)) STORED,
+  `active_guest_key` tinyint GENERATED ALWAYS AS ((case when ((`status` <> _utf8mb4'CANCELED') and (`guest_id` is not null)) then 1 else NULL end)) STORED,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_reservations_public_code` (`public_code`),
+  UNIQUE KEY `uq_reservations_active_day_account` (`reservation_day_id`,`participant_account_id`,`active_participant_key`),
+  UNIQUE KEY `uq_reservations_active_day_guest` (`reservation_day_id`,`guest_id`,`active_guest_key`),
+  KEY `idx_reservations_day_status_created` (`reservation_day_id`,`status`,`created_at`),
+  KEY `idx_reservations_requested_by` (`requested_by_account_id`,`created_at`),
+  KEY `idx_reservations_day_status_waitlist` (`reservation_day_id`,`status`,`waitlist_position`,`created_at`),
+  KEY `idx_reservations_active_participant` (`participant_account_id`,`active_participant_key`),
+  KEY `idx_reservations_active_guest` (`guest_id`,`active_guest_key`),
+  CONSTRAINT `fk_reservations_day` FOREIGN KEY (`reservation_day_id`) REFERENCES `reservation_days` (`id`),
+  CONSTRAINT `fk_reservations_guest` FOREIGN KEY (`guest_id`) REFERENCES `guests` (`id`),
+  CONSTRAINT `fk_reservations_participant_account` FOREIGN KEY (`participant_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_reservations_requested_by` FOREIGN KEY (`requested_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `chk_reservations_participant` CHECK ((((`participant_account_id` is not null) and (`guest_id` is null)) or ((`participant_account_id` is null) and (`guest_id` is not null)))),
+  CONSTRAINT `chk_reservations_payment_status` CHECK (((`payment_status` is null) or (`payment_status` in (_utf8mb4'UNPAID',_utf8mb4'PAID')))),
+  CONSTRAINT `chk_reservations_status` CHECK ((`status` in (_utf8mb4'CONFIRMED',_utf8mb4'WAITING',_utf8mb4'CANCELED')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

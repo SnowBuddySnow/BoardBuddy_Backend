@@ -5,7 +5,7 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 ## Migration Plan
 
 - Phase 0: repository bootstrap and top-level project files.
-- Phase 1: normalized MySQL schema, Flyway migrations, and JPA entity foundation for account management and reservations.
+- Phase 1: normalized MySQL schema, Atlas declarative management, and JPA entity foundation for account management and reservations.
 - Phase 2: account and reservation services with optimistic locking for reservation concurrency.
 - Phase 3: API controllers and full lifecycle integration tests.
 - Phase 4: production-oriented Docker and Compose infrastructure.
@@ -15,7 +15,7 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 - Java 25
 - Spring Boot 4
 - Spring Data JPA
-- Flyway
+- Atlas
 - MySQL
 - Gradle
 
@@ -29,9 +29,32 @@ Copy `.env.example` to `.env` for Docker Compose based local runs, then replace 
 
 ```bash
 docker compose config
-docker compose up --build
+docker compose up -d boardbuddy-mysql
 ```
+
+Atlas schema changes are intentionally not applied during application startup. Reconcile the
+database first, review the proposed SQL, and then start the backend:
+
+```bash
+export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'
+atlas login
+atlas schema validate --env local
+atlas schema diff --env local --from env://url --to env://schema.src
+atlas schema apply --env local --dry-run
+atlas schema apply --env local
+docker compose up -d --build boardbuddy-backend
+```
+
+## Database Schema Workflow
+
+The SQL files in `src/main/resources/db/schema` are the complete desired MySQL state. Edit those
+files directly and commit their Git diff; do not create versioned migration files. Atlas compares
+the directory with the target database and applies the reviewed declarative plan. The default
+policy omits destructive changes unless `--var allow_destructive=true` is supplied explicitly.
+
+See [docs/database-schema.md](docs/database-schema.md) for domain ownership, STG/PROD commands,
+destructive-change handling, and manual data-migration rules.
 
 Required runtime configuration is documented in `.env.example`. Production startup rejects missing or placeholder JWT/OAuth settings.
 
-The legacy server used H2/PostgreSQL and Redis/Redisson. The migrated backend targets MySQL with Flyway-managed schema and database-level optimistic locking instead of Redis-based reservation locks.
+The legacy server used H2/PostgreSQL and Redis/Redisson. The migrated backend targets MySQL with an Atlas-managed declarative SQL schema and database-level optimistic locking instead of Redis-based reservation locks.

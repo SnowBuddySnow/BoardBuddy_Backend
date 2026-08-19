@@ -60,7 +60,7 @@ Refactor Event into a manager-organized cross-school event/group system with glo
 
 1. Audit current DDD Event, Account, Crew, School, Reservation structure and tests.
 2. Write or update design docs for the new `Event` / `EventGroup` model and policy discipline.
-3. Add Flyway migration for:
+3. Update the declarative event schema for:
    - `event_global_policy`
    - `event_events`
    - `event_groups`
