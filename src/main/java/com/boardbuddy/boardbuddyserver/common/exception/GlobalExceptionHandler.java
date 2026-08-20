@@ -6,12 +6,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-    @ExceptionHandler(PhoneVerificationUnavailableException.class)
-    public ResponseEntity<ApiResponse<Void>> handlePhoneVerificationUnavailable(PhoneVerificationUnavailableException ex) {
+    @ExceptionHandler({PhoneVerificationUnavailableException.class, SchoolEmailVerificationUnavailableException.class})
+    public ResponseEntity<ApiResponse<Void>> handleVerificationUnavailable(RuntimeException ex) {
         return ResponseEntity.status(503).body(ApiResponse.error(503, ex.getMessage()));
     }
 

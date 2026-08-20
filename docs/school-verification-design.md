@@ -58,22 +58,62 @@ After importing production data, turn `SCHOOL_IMPORT_ENABLED` back off and resta
 
 ## Enrollment verification
 
-The verification model should stay separate:
+The implemented verification model stays separate:
 
 - `account_id`: account requesting verification
 - `school_id`: claimed school being verified
-- `status`: `PENDING`, `VERIFIED`, `EXPIRED`, `CANCELED`
-- `code_hash` or `token_hash`: hashed proof token
+- `code_hash` and `token_hash`: independently hashed proofs delivered in the same email
 - `expires_at`: verification expiry
 - `verified_at`: successful verification timestamp
 
-Recommended flow:
+Flow:
 
 1. User selects a school in profile.
 2. Backend uses the account email stored in `AccountProfile.email` as the verification address.
 3. Backend checks that email's domain when the school has a configured domain.
-4. Backend sends a short code or magic link to the account email.
-5. User submits the code.
+4. Backend sends both a six-digit code and an activation link to the account email.
+5. User submits the code or opens the activation link.
 6. Backend marks verification as `VERIFIED`.
 
 The verification request must not introduce a second email field. This keeps the account's email as the single source of truth while school claim, school proof, and crew affiliation remain independent.
+
+The explicit start endpoint accepts an optional `email` value for an existing student who needs to
+change or add their school address. The service validates it against the selected school's domain
+and writes it back to `AccountProfile.email` before creating the proof, so it does not become a
+second stored email field.
+
+The profile-completion and profile-type endpoints automatically create the challenge when the
+selected school has at least one enabled `school_email_domains` row. Schools without a configured
+domain remain `NOT_VERIFIED`; they are not blocked from onboarding. A user can request another
+challenge later with `POST /api/accounts/school-email-verifications`.
+
+Verification endpoints:
+
+- `GET /api/accounts/school-email-verifications/status`
+- `POST /api/accounts/school-email-verifications`
+- `POST /api/accounts/school-email-verifications/{challengeId}/confirm`
+- `POST /api/accounts/school-email-verifications/activate` (public; possession of the random link token is the proof)
+
+Code and link proofs expire together, are single use, and are bound to the account, selected school,
+and normalized profile email. Only hashes are stored. Changing any part of the claim makes an old
+proof unusable.
+
+## Email delivery configuration
+
+Set these values before enabling delivery:
+
+```dotenv
+SCHOOL_EMAIL_SMTP_ENABLED=true
+SCHOOL_EMAIL_FROM_ADDRESS=no-reply@your-domain.example
+SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER=<independent-random-secret>
+FRONTEND_BASE_URL=https://your-boardbuddy-web.example
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=...
+SMTP_PASSWORD=...
+SMTP_AUTH=true
+SMTP_STARTTLS=true
+```
+
+Request cooldown, daily limit, proof lifetime, and failed-code attempt limit are configurable with
+the `SCHOOL_EMAIL_VERIFICATION_*` settings documented in `.env.example`.

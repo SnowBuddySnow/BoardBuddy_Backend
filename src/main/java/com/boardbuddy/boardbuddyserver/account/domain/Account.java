@@ -70,6 +70,18 @@ public class Account extends com.boardbuddy.boardbuddyserver.common.model.Public
         this.userType = userType == null ? AccountType.GENERAL : userType;
     }
 
+    public void markUniversityVerificationPending() {
+        this.universityVerificationStatus = UniversityVerificationStatus.PENDING;
+    }
+
+    public void markUniversityVerified() {
+        this.universityVerificationStatus = UniversityVerificationStatus.VERIFIED;
+    }
+
+    public void clearUniversityVerification() {
+        this.universityVerificationStatus = UniversityVerificationStatus.NOT_VERIFIED;
+    }
+
     public boolean isActive() {
         return this.status == AccountStatus.ACTIVE;
     }

@@ -15,6 +15,7 @@ public class FoundationAuthProperties {
 
     private Jwt jwt = new Jwt();
     private PhoneVerification phoneVerification = new PhoneVerification();
+    private SchoolEmailVerification schoolEmailVerification = new SchoolEmailVerification();
     private Map<SocialLoginProvider, OAuthProvider> oauth = new EnumMap<>(SocialLoginProvider.class);
 
     public OAuthProvider requireProvider(SocialLoginProvider provider) {
@@ -65,5 +66,24 @@ public class FoundationAuthProperties {
         private String apiBaseUrl = "https://api.solapi.com";
         private int connectTimeoutSeconds = 3;
         private int readTimeoutSeconds = 8;
+    }
+
+    @Getter
+    @Setter
+    public static class SchoolEmailVerification {
+        private String proofPepper = "boardbuddy-development-only-school-email-proof-pepper";
+        private long proofTtlSeconds = 900;
+        private int maxAttempts = 5;
+        private int minRequestIntervalSeconds = 60;
+        private int maxRequestsPerDay = 5;
+        private String frontendBaseUrl = "http://localhost:5173";
+        private Smtp smtp = new Smtp();
+    }
+
+    @Getter
+    @Setter
+    public static class Smtp {
+        private boolean enabled;
+        private String fromAddress = "no-reply@boardbuddy.app";
     }
 }

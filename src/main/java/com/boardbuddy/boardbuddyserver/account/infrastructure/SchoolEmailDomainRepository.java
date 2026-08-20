@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface SchoolEmailDomainRepository extends JpaRepository<SchoolEmailDomain, Long> {
     List<SchoolEmailDomain> findAllBySchoolOrderByDomainAsc(School school);
+    List<SchoolEmailDomain> findAllBySchoolAndVerificationEnabledTrueOrderByDomainAsc(School school);
     Optional<SchoolEmailDomain> findByDomain(String domain);
     void deleteAllBySchool(School school);
 }

@@ -30,6 +30,7 @@ public class FoundationSecurityConfig {
                         .requestMatchers(
                                 "/api/auth/**",
                                 "/api/accounts/social",
+                                "/api/accounts/school-email-verifications/activate",
                                 "/api/test/**",
                                 "/actuator/health",
                                 "/actuator/info",

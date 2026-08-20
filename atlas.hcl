@@ -37,6 +37,6 @@ env "local" {
 env "deploy" {
   src     = "file://src/main/resources/db/schema"
   url     = getenv("ATLAS_DB_URL")
-  dev     = getenv("ATLAS_DEV_DB_URL")
+  dev     = "docker://mysql/8.4/dev"
   exclude = ["atlas_schema_revisions", "flyway_schema_history"]
 }

@@ -19,6 +19,8 @@ public class ProdSecretsValidator implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         requireSecret("JWT_SECRET", authProperties.getJwt().getSecret());
         requireSecret("PHONE_VERIFICATION_CODE_PEPPER", authProperties.getPhoneVerification().getCodePepper());
+        requireSecret("SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER",
+                authProperties.getSchoolEmailVerification().getProofPepper());
         for (SocialLoginProvider provider : SocialLoginProvider.values()) {
             FoundationAuthProperties.OAuthProvider oauth = authProperties.requireProvider(provider);
             requireSecret(provider.name() + "_CLIENT_ID", oauth.getClientId());

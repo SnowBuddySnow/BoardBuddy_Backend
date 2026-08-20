@@ -15,6 +15,14 @@ spring:
         dialect: org.hibernate.dialect.MySQLDialect
         format_sql: false
         use_sql_comments: false
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
 logging:
   level:
     org.hibernate.SQL: WARN  # SQL 쿼리는 경고 레벨 이상만 출력
@@ -50,6 +58,16 @@ boardbuddy:
         api-base-url: ${SOLAPI_API_BASE_URL:https://api.solapi.com}
         connect-timeout-seconds: ${SOLAPI_CONNECT_TIMEOUT_SECONDS:3}
         read-timeout-seconds: ${SOLAPI_READ_TIMEOUT_SECONDS:8}
+    school-email-verification:
+      proof-pepper: ${SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER:boardbuddy-development-only-school-email-proof-pepper}
+      proof-ttl-seconds: ${SCHOOL_EMAIL_VERIFICATION_TTL_SECONDS:900}
+      max-attempts: ${SCHOOL_EMAIL_VERIFICATION_MAX_ATTEMPTS:5}
+      min-request-interval-seconds: ${SCHOOL_EMAIL_VERIFICATION_MIN_REQUEST_INTERVAL_SECONDS:60}
+      max-requests-per-day: ${SCHOOL_EMAIL_VERIFICATION_MAX_REQUESTS_PER_DAY:5}
+      frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+      smtp:
+        enabled: ${SCHOOL_EMAIL_SMTP_ENABLED:false}
+        from-address: ${SCHOOL_EMAIL_FROM_ADDRESS:no-reply@boardbuddy.app}
     oauth:
       kakao:
         client-id: ${KAKAO_CLIENT_ID:local-kakao-client-id}

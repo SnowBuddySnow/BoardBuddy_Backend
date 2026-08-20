@@ -48,14 +48,19 @@ The final `schema apply` prints the plan again and requires interactive approval
 
 ## STG And PROD
 
-Run Atlas as a separate deployment step before starting the new application version. Supply the
-Atlas token, target URL, and a dedicated empty development database URL through the deployment
-secret store. Authentication is required because the desired state contains views:
+STG and PROD can each run MySQL beside the application on their own Docker Compose host; a separate
+database server is not required. The MySQL port binds to loopback by default, while the backend
+connects over the private Compose network. Run Atlas on that host as a separate deployment step
+before starting the new application version.
+
+Supply the Atlas token and target URL through the deployment secret store. Atlas creates and
+removes a temporary Docker-based MySQL 8.4 dev database while calculating the plan, so no permanent
+development database is needed. Authentication is required because the desired state contains
+views:
 
 ```bash
 export ATLAS_TOKEN='<atlas-token>'
-export ATLAS_DB_URL='<target-mysql-url>'
-export ATLAS_DEV_DB_URL='<disposable-dev-mysql-url>'
+export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@127.0.0.1:3306/boardbuddy'
 atlas schema validate --env deploy
 atlas schema diff --env deploy --from env://url --to env://schema.src
 atlas schema apply --env deploy --dry-run
@@ -84,9 +89,13 @@ approval. Review the full SQL because enabling the flag permits all gated destru
 
 ## Manual Data Operations
 
-Desired-state diffing cannot safely infer semantic renames, populated `NOT NULL` additions, value
-backfills, type conversions, table splits/merges, or transformations such as the former crew-role
-permission backfill. Handle these with a reviewed, one-off runbook or SQL script:
+The former Flyway V6 structural result is already folded into the desired schema. Because the
+current database volume is empty, its historical crew-role backfill can be discarded safely. It is
+needed only if a populated pre-V6 database is imported later.
+
+More generally, desired-state diffing cannot safely infer semantic renames, populated `NOT NULL`
+additions, value backfills, type conversions, or table splits/merges. Handle these with a reviewed,
+one-off runbook or SQL script:
 
 1. Add compatible schema alongside the old shape.
 2. Backfill and validate data explicitly.

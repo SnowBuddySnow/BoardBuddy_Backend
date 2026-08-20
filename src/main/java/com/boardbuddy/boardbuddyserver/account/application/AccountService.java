@@ -87,6 +87,7 @@ public class AccountService {
         // KUSBF is retained as the legacy storage value for a student profile.
         // It is profile metadata only; authorization remains crew-based.
         account.setUserType(profileType);
+        account.clearUniversityVerification();
         account.activate();
         return savedProfile;
     }
@@ -126,10 +127,14 @@ public class AccountService {
 
         if (command.userType() == AccountType.KUSBF) {
             profile.confirmStudentIdentity(command.displayName().trim(), school, studentNumber);
+            if (hasText(command.email())) {
+                profile.updateEmail(normalizeOptional(command.email()));
+            }
         } else {
             profile.clearStudentIdentity();
         }
         account.setUserType(command.userType());
+        account.clearUniversityVerification();
         return profile;
     }
 

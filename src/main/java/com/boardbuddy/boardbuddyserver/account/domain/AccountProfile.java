@@ -80,4 +80,8 @@ public class AccountProfile {
         this.school = null;
         this.studentNumber = null;
     }
+
+    public void updateEmail(String email) {
+        this.email = email;
+    }
 }
