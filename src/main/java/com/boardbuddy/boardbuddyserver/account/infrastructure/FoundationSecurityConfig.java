@@ -32,7 +32,7 @@ public class FoundationSecurityConfig {
                                 "/api/accounts/social",
                                 "/api/accounts/school-email-verifications/activate",
                                 "/api/test/**",
-                                "/actuator/health",
+                                "/actuator/health/**",
                                 "/actuator/info",
                                 "/error"
                         ).permitAll()

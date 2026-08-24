@@ -91,3 +91,6 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:${SCHOOL_EMAIL_SMTP_ENABLED:false}}
