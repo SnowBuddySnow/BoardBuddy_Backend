@@ -5,6 +5,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
+import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus;
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew;
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication;
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus;
@@ -18,6 +19,7 @@ class CrewApplicationViewTest {
     void managerViewIncludesStudentIdentityForEnrollmentRosterCheck() {
         Account account = Account.builder()
                 .userType(AccountType.KUSBF)
+                .universityVerificationStatus(UniversityVerificationStatus.VERIFIED)
                 .build();
         School school = School.builder()
                 .name("Roster University")
@@ -41,5 +43,6 @@ class CrewApplicationViewTest {
         assertThat(view.userType()).isEqualTo("KUSBF");
         assertThat(view.schoolName()).isEqualTo("Roster University");
         assertThat(view.studentId()).isEqualTo("20260003");
+        assertThat(view.universityVerificationStatus()).isEqualTo("VERIFIED");
     }
 }

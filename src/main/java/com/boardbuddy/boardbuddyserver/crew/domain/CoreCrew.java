@@ -79,6 +79,10 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
     @Builder.Default
     private Boolean seasonHouseActive = true;
 
+    @Column(name = "school_verification_required", nullable = false)
+    @Builder.Default
+    private Boolean schoolVerificationRequired = false;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "reservation_open_day", length = 10)
     private DayOfWeek reservationOpenDay;
@@ -127,6 +131,10 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
         return Boolean.TRUE.equals(this.seasonHouseActive);
     }
 
+    public boolean isSchoolVerificationRequired() {
+        return Boolean.TRUE.equals(this.schoolVerificationRequired);
+    }
+
     public void affiliateWith(School school) {
         if (this.approvalStatus != CrewApprovalStatus.APPROVED) {
             throw new IllegalStateException("Only approved crews can be affiliated with a school");
@@ -162,7 +170,8 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
             Integer reservationOpenOffsetDays,
             Integer reservationPeriodLimitDays,
             Integer dailyCapacity,
-            Boolean capacityLimited
+            Boolean capacityLimited,
+            Boolean schoolVerificationRequired
     ) {
         if (name != null && !name.isBlank()) {
             this.name = name.trim();
@@ -173,6 +182,7 @@ public class CoreCrew extends com.boardbuddy.boardbuddyserver.common.model.Publi
         if (reservationPeriodLimitDays != null) this.reservationPeriodLimitDays = reservationPeriodLimitDays;
         if (dailyCapacity != null) this.dailyCapacity = dailyCapacity;
         if (capacityLimited != null) this.capacityLimited = capacityLimited;
+        if (schoolVerificationRequired != null) this.schoolVerificationRequired = schoolVerificationRequired;
     }
 
     public void resetPin(String crewPin, String crewPinHash) {

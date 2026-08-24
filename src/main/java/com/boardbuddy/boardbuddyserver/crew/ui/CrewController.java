@@ -187,7 +187,8 @@ public class CrewController {
             Integer reservationOpenOffsetDays,
             Integer reservationPeriodLimitDays,
             Integer dailyCapacity,
-            Boolean isCapacityLimited
+            Boolean isCapacityLimited,
+            Boolean schoolVerificationRequired
     ) {
         CrewService.UpdateCrewCommand toCommand() {
             return new CrewService.UpdateCrewCommand(
@@ -198,7 +199,8 @@ public class CrewController {
                     reservationOpenOffsetDays,
                     reservationPeriodLimitDays,
                     dailyCapacity,
-                    isCapacityLimited
+                    isCapacityLimited,
+                    schoolVerificationRequired
             );
         }
     }

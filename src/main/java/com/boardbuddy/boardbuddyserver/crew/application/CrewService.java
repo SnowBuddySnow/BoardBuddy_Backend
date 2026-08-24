@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.crew.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
+import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException;
@@ -141,6 +142,7 @@ public class CrewService {
         if (!PIN_ENCODER.matches(pin, crew.getCrewPinHash())) {
             throw new IllegalArgumentException("Invalid crew PIN");
         }
+        requireSchoolVerificationIfConfigured(account, crew);
         if (membershipRepository.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).isPresent()) {
             throw new IllegalStateException("Account already belongs to a crew");
         }
@@ -178,6 +180,7 @@ public class CrewService {
                 .orElseThrow(() -> new ResourceNotFoundException("Crew application not found"));
         LocalDateTime now = LocalDateTime.now(clock);
         if (approve) {
+            requireSchoolVerificationIfConfigured(application.getAccount(), crew);
             if (membershipRepository.findByAccountAndStatus(
                     application.getAccount(),
                     CrewMembershipStatus.ACTIVE
@@ -210,7 +213,8 @@ public class CrewService {
                 command.reservationOpenOffsetDays(),
                 command.reservationPeriodLimitDays(),
                 command.dailyCapacity(),
-                command.capacityLimited()
+                command.capacityLimited(),
+                command.schoolVerificationRequired()
         );
     }
 
@@ -400,6 +404,13 @@ public class CrewService {
         return value != null && value.toLowerCase(Locale.ROOT).contains(normalizedQuery);
     }
 
+    private void requireSchoolVerificationIfConfigured(Account account, CoreCrew crew) {
+        if (crew.isSchoolVerificationRequired()
+                && account.getUniversityVerificationStatus() != UniversityVerificationStatus.VERIFIED) {
+            throw new IllegalStateException("School verification is required to join this crew");
+        }
+    }
+
     public record UpdateCrewCommand(
             String name,
             String crewName,
@@ -408,7 +419,8 @@ public class CrewService {
             Integer reservationOpenOffsetDays,
             Integer reservationPeriodLimitDays,
             Integer dailyCapacity,
-            Boolean capacityLimited
+            Boolean capacityLimited,
+            Boolean schoolVerificationRequired
     ) { }
 
     public record CrewView(
@@ -436,7 +448,8 @@ public class CrewService {
             String profile_image_url,
             boolean isCapacityLimited,
             boolean kusbfAssociated,
-            boolean seasonHouseActive
+            boolean seasonHouseActive,
+            boolean schoolVerificationRequired
     ) {
         static CrewView from(CoreCrew crew, CrewMembership membership, String captainName, int memberCount) {
             return new CrewView(
@@ -452,7 +465,7 @@ public class CrewService {
                     crew.getReservationPeriodLimitDays(), crew.getDailyCapacity(),
                     crew.getCreatedAt(), crew.getUpdatedAt(), captainName, memberCount,
                     crew.getProfileImageUrl(), Boolean.TRUE.equals(crew.getCapacityLimited()),
-                    crew.isKusbfAssociated(), crew.isSeasonHouseActive()
+                    crew.isKusbfAssociated(), crew.isSeasonHouseActive(), crew.isSchoolVerificationRequired()
             );
         }
     }
@@ -478,6 +491,7 @@ public class CrewService {
             String userType,
             String schoolName,
             String studentId,
+            String universityVerificationStatus,
             String profileImageUrl,
             String status,
             LocalDateTime created_at
@@ -492,6 +506,7 @@ public class CrewService {
                     application.getAccount().getUserType().name(),
                     profile == null || profile.getSchool() == null ? "" : profile.getSchool().getName(),
                     profile == null || profile.getStudentNumber() == null ? "" : profile.getStudentNumber(),
+                    application.getAccount().getUniversityVerificationStatus().name(),
                     null,
                     application.getStatus().name(),
                     application.getCreatedAt()
@@ -530,7 +545,8 @@ public class CrewService {
             Long schoolId,
             String schoolName,
             long memberCount,
-            String profileImageUrl
+            String profileImageUrl,
+            boolean schoolVerificationRequired
     ) {
         static CrewDiscoveryView from(CoreCrew crew, long memberCount) {
             return new CrewDiscoveryView(
@@ -540,7 +556,8 @@ public class CrewService {
                     crew.getAffiliatedSchool() == null ? null : crew.getAffiliatedSchool().getId(),
                     crew.getAffiliatedSchool() == null ? null : crew.getAffiliatedSchool().getName(),
                     memberCount,
-                    crew.getProfileImageUrl()
+                    crew.getProfileImageUrl(),
+                    crew.isSchoolVerificationRequired()
             );
         }
     }
