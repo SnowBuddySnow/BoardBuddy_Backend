@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -36,7 +37,7 @@ public class EventPaymentService {
         }
 
         if (!command.paymentRequired()) {
-            event.updatePaymentPolicy(false, null, null, null, null, null, null, null, null);
+            event.updatePaymentPolicy(false, null, null, null, null, null, null, null, event.getRefundPolicy());
             return eventRepository.save(event);
         }
 
@@ -69,8 +70,28 @@ public class EventPaymentService {
                 accountHolder,
                 command.paymentDeadlineAt(),
                 normalizeOptional(command.paymentInstructions(), 20_000),
-                normalizeOptional(command.refundPolicy(), 20_000)
+                command.refundPolicy() == null
+                        ? event.getRefundPolicy()
+                        : normalizeOptional(command.refundPolicy(), 20_000)
         );
+        return eventRepository.save(event);
+    }
+
+    @Transactional
+    public Event configureRefundPolicy(Long accountId, Long eventId, String refundPolicy) {
+        Account account = getAccount(accountId);
+        Event event = getEvent(eventId);
+        requireManager(account, event);
+
+        String normalizedPolicy = normalizeOptional(refundPolicy, 20_000);
+        if (Objects.equals(event.getRefundPolicy(), normalizedPolicy)) {
+            return event;
+        }
+        if (participantRepository.existsByEventId(eventId)) {
+            throw new IllegalStateException("Cancellation policy cannot be changed after an event has participants");
+        }
+
+        event.updateRefundPolicy(normalizedPolicy);
         return eventRepository.save(event);
     }
 

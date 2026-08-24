@@ -96,6 +96,58 @@ class EventPaymentServiceTest {
     }
 
     @Test
+    void managerCanConfigureStandaloneCancellationPolicyBeforeParticipantsJoin() {
+        Account manager = Account.builder().id(1L).isPlatformAdmin(true).build();
+        Event event = Event.builder().id(10L).build();
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(manager));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.existsByEventId(10L)).thenReturn(false);
+        when(eventRepository.save(event)).thenReturn(event);
+
+        Event result = service.configureRefundPolicy(
+                1L,
+                10L,
+                "  행사 7일 전까지 취소하면 전액 환불됩니다.  "
+        );
+
+        assertThat(result.getRefundPolicy()).isEqualTo("행사 7일 전까지 취소하면 전액 환불됩니다.");
+    }
+
+    @Test
+    void disablingPaymentDoesNotDeleteStandaloneCancellationPolicy() {
+        Account manager = Account.builder().id(1L).isPlatformAdmin(true).build();
+        Event event = Event.builder().id(10L).refundPolicy("기존 취소 정책").build();
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(manager));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.existsByEventId(10L)).thenReturn(false);
+        when(eventRepository.save(event)).thenReturn(event);
+
+        Event result = service.configure(
+                1L,
+                10L,
+                new EventPaymentService.PaymentPolicyCommand(
+                        false, null, null, null, null, null, null, null, null
+                )
+        );
+
+        assertThat(result.isPaymentRequired()).isFalse();
+        assertThat(result.getRefundPolicy()).isEqualTo("기존 취소 정책");
+    }
+
+    @Test
+    void cancellationPolicyCannotChangeAfterParticipantsJoin() {
+        Account manager = Account.builder().id(1L).isPlatformAdmin(true).build();
+        Event event = Event.builder().id(10L).build();
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(manager));
+        when(eventRepository.findById(10L)).thenReturn(Optional.of(event));
+        when(participantRepository.existsByEventId(10L)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.configureRefundPolicy(1L, 10L, "새 취소 정책"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("after an event has participants");
+    }
+
+    @Test
     void bankAccountIsNotExposedBeforeJoining() {
         Account account = Account.builder().id(1L).build();
         Event event = Event.builder()

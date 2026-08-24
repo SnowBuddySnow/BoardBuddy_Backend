@@ -222,6 +222,10 @@ public class Event extends com.boardbuddy.boardbuddyserver.common.model.PublicCo
         this.refundPolicy = refundPolicy;
     }
 
+    public void updateRefundPolicy(String refundPolicy) {
+        this.refundPolicy = refundPolicy;
+    }
+
     @Override
     protected String publicCodePrefix() {
         return "EV";

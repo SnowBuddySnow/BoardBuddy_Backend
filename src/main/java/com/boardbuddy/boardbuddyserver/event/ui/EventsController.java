@@ -165,6 +165,19 @@ public class EventsController {
         ));
     }
 
+    @GetMapping("/api/events/{eventId}/refund-policy")
+    public ResponseEntity<ApiResponse<RefundPolicyResponse>> getParticipantRefundPolicy(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        Event event = eventService.getEvent(accountId, eventId);
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event cancellation policy retrieved successfully",
+                RefundPolicyResponse.from(event)
+        ));
+    }
+
     @GetMapping("/api/events/{eventId}/chat-access")
     public ResponseEntity<ApiResponse<ChatAccessResponse>> getChatAccess(
             @CurrentAccount Long accountId,
@@ -257,6 +270,33 @@ public class EventsController {
                 200,
                 "Event payment policy configured successfully",
                 PaymentPolicyResponse.from(event)
+        ));
+    }
+
+    @GetMapping("/api/dashboard/events/{eventId}/refund-policy")
+    public ResponseEntity<ApiResponse<RefundPolicyResponse>> getEventRefundPolicy(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId
+    ) {
+        Event event = eventPaymentService.getDashboardPaymentInfo(accountId, eventId);
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event cancellation policy retrieved successfully",
+                RefundPolicyResponse.from(event)
+        ));
+    }
+
+    @PutMapping("/api/dashboard/events/{eventId}/refund-policy")
+    public ResponseEntity<ApiResponse<RefundPolicyResponse>> configureEventRefundPolicy(
+            @CurrentAccount Long accountId,
+            @PathVariable Long eventId,
+            @Valid @RequestBody RefundPolicyRequest request
+    ) {
+        Event event = eventPaymentService.configureRefundPolicy(accountId, eventId, request.refundPolicy());
+        return ResponseEntity.ok(ApiResponse.success(
+                200,
+                "Event cancellation policy configured successfully",
+                RefundPolicyResponse.from(event)
         ));
     }
 
@@ -531,6 +571,10 @@ public class EventsController {
         }
     }
 
+    public record RefundPolicyRequest(
+            @Size(max = 20000) String refundPolicy
+    ) {}
+
     public record ConsentResponseRequest(
             @NotNull Long consentItemId,
             @Min(1) int documentVersion,
@@ -748,6 +792,12 @@ public class EventsController {
                     event.getPaymentInstructions(),
                     event.getRefundPolicy()
             );
+        }
+    }
+
+    public record RefundPolicyResponse(String refundPolicy) {
+        static RefundPolicyResponse from(Event event) {
+            return new RefundPolicyResponse(event.getRefundPolicy());
         }
     }
 
