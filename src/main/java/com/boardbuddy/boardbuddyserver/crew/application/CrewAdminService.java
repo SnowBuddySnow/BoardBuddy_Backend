@@ -52,10 +52,10 @@ public class CrewAdminService {
                 .map(Account::getId)
                 .distinct()
                 .toList();
-        Map<Long, String> requesterNames = profileRepository.findAllById(requesterIds).stream()
+        Map<Long, RequesterDetails> requesterDetails = profileRepository.findAllById(requesterIds).stream()
                 .collect(Collectors.toMap(
                         AccountProfile::getAccountId,
-                        profile -> maskName(profile.getDisplayName())
+                        CrewAdminService::toRequesterDetails
                 ));
         return new AdminCrewData(
                 visibleCrews.stream()
@@ -65,17 +65,25 @@ public class CrewAdminService {
                         .sorted((left, right) -> left.getName().compareToIgnoreCase(right.getName()))
                         .toList(),
                 developerAccess,
-                requesterNames
+                requesterDetails
         );
     }
 
     @Transactional(readOnly = true)
-    public String maskedRequesterName(CoreCrew crew) {
+    public RequesterDetails requesterDetails(CoreCrew crew) {
         if (crew.getRequestedBy() == null) return null;
         return profileRepository.findById(crew.getRequestedBy().getId())
-                .map(AccountProfile::getDisplayName)
-                .map(CrewAdminService::maskName)
+                .map(CrewAdminService::toRequesterDetails)
                 .orElse(null);
+    }
+
+    private static RequesterDetails toRequesterDetails(AccountProfile profile) {
+        School school = profile.getSchool();
+        return new RequesterDetails(
+                maskName(profile.getDisplayName()),
+                school == null ? null : school.getId(),
+                school == null ? null : school.getName()
+        );
     }
 
     static String maskName(String name) {
@@ -205,8 +213,10 @@ public class CrewAdminService {
             List<CoreCrew> crews,
             List<School> schools,
             boolean developerAccess,
-            Map<Long, String> requesterNames
+            Map<Long, RequesterDetails> requesterDetails
     ) { }
+
+    public record RequesterDetails(String name, Long schoolId, String schoolName) { }
 
     public record CreateCrewCommand(
             String name,

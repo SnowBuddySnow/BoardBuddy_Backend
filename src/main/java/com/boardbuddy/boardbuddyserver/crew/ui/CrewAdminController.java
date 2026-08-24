@@ -47,7 +47,7 @@ public class CrewAdminController {
                                 crew,
                                 crew.getRequestedBy() == null
                                         ? null
-                                        : data.requesterNames().get(crew.getRequestedBy().getId())
+                                        : data.requesterDetails().get(crew.getRequestedBy().getId())
                         )).toList(),
                         data.schools().stream().map(SchoolResponse::from).toList(),
                         data.developerAccess()
@@ -62,7 +62,7 @@ public class CrewAdminController {
         CoreCrew crew = crewAdminService.create(accountId, request.toCommand());
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(ApiResponse.success(202, "Crew creation requested",
-                        CrewResponse.from(crew, crewAdminService.maskedRequesterName(crew))));
+                        CrewResponse.from(crew, crewAdminService.requesterDetails(crew))));
     }
 
     @PostMapping("/{crewId}/approval")
@@ -73,7 +73,7 @@ public class CrewAdminController {
     ) {
         CoreCrew crew = crewAdminService.review(accountId, crewId, request.toCommand());
         return ResponseEntity.ok(ApiResponse.success(200, "Crew creation request reviewed",
-                CrewResponse.from(crew, crewAdminService.maskedRequesterName(crew))));
+                CrewResponse.from(crew, crewAdminService.requesterDetails(crew))));
     }
 
     @PutMapping("/{crewId}/school-affiliation")
@@ -84,7 +84,7 @@ public class CrewAdminController {
     ) {
         CoreCrew crew = crewAdminService.affiliateSchool(accountId, crewId, request.schoolId());
         return ResponseEntity.ok(ApiResponse.success(200, "Crew school affiliation updated",
-                CrewResponse.from(crew, crewAdminService.maskedRequesterName(crew))));
+                CrewResponse.from(crew, crewAdminService.requesterDetails(crew))));
     }
 
     public record CreateCrewRequest(
@@ -129,6 +129,8 @@ public class CrewAdminController {
             CrewApprovalStatus approvalStatus,
             Long requestedByAccountId,
             String requestedByName,
+            Long requestedBySchoolId,
+            String requestedBySchoolName,
             Long reviewedByAccountId,
             LocalDateTime reviewedAt,
             String approvalNote,
@@ -143,13 +145,15 @@ public class CrewAdminController {
             String profileImageUrl,
             LocalDateTime createdAt
     ) {
-        static CrewResponse from(CoreCrew crew, String requestedByName) {
+        static CrewResponse from(CoreCrew crew, CrewAdminService.RequesterDetails requester) {
             School school = crew.getAffiliatedSchool();
             return new CrewResponse(
                     crew.getId(), crew.getPublicCode(), crew.getName(), school == null ? null : school.getId(),
                     school == null ? null : school.getName(), crew.getStatus(), crew.getApprovalStatus(),
                     crew.getRequestedBy() == null ? null : crew.getRequestedBy().getId(),
-                    requestedByName,
+                    requester == null ? null : requester.name(),
+                    requester == null ? null : requester.schoolId(),
+                    requester == null ? null : requester.schoolName(),
                     crew.getReviewedBy() == null ? null : crew.getReviewedBy().getId(),
                     crew.getReviewedAt(), crew.getApprovalNote(),
                     crew.isSeasonHouseActive(), crew.isKusbfAssociated(),

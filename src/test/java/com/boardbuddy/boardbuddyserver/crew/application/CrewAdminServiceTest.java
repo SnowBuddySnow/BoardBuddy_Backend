@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.crew.application;
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository;
@@ -221,18 +222,28 @@ class CrewAdminServiceTest {
     @Test
     void developerAdminDataIncludesCapabilityAndAllCrews() {
         Account developer = activeAccount(99L);
-        CoreCrew crew = approvedCrew();
+        Account requester = activeAccount(1L);
+        CoreCrew crew = approvedCrew(requester);
         School school = School.builder().id(7L).name("Test University").build();
+        AccountProfile requesterProfile = AccountProfile.builder()
+                .accountId(requester.getId())
+                .account(requester)
+                .displayName("김지원")
+                .school(school)
+                .build();
         when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
         when(schoolManagementDeveloperAccess.isDeveloper(99L)).thenReturn(true);
         when(crewRepository.findAll()).thenReturn(List.of(crew));
         when(schoolRepository.findAll()).thenReturn(List.of(school));
+        when(profileRepository.findAllById(List.of(requester.getId()))).thenReturn(List.of(requesterProfile));
 
         CrewAdminService.AdminCrewData data = service.getAdminData(99L, false);
 
         assertThat(data.developerAccess()).isTrue();
         assertThat(data.crews()).containsExactly(crew);
         assertThat(data.schools()).containsExactly(school);
+        assertThat(data.requesterDetails().get(requester.getId()))
+                .isEqualTo(new CrewAdminService.RequesterDetails("김*원", 7L, "Test University"));
     }
 
     @Test
@@ -269,6 +280,22 @@ class CrewAdminServiceTest {
                 .name("Pending Crew")
                 .status(CrewStatus.INACTIVE)
                 .approvalStatus(CrewApprovalStatus.PENDING)
+                .requestedBy(requester)
+                .seasonHouseActive(false)
+                .dailyCapacity(1)
+                .capacityLimited(false)
+                .reservationPeriodLimitDays(0)
+                .crewPin("1234")
+                .crewPinHash("hash")
+                .build();
+    }
+
+    private CoreCrew approvedCrew(Account requester) {
+        return CoreCrew.builder()
+                .id(10L)
+                .name("Approved Crew")
+                .status(CrewStatus.ACTIVE)
+                .approvalStatus(CrewApprovalStatus.APPROVED)
                 .requestedBy(requester)
                 .seasonHouseActive(false)
                 .dailyCapacity(1)
