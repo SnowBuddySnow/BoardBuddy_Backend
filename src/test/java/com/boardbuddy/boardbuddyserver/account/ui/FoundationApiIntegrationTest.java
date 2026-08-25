@@ -22,7 +22,10 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDay
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository;
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity;
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -31,6 +34,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -42,6 +46,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -114,24 +119,32 @@ class FoundationApiIntegrationTest {
     @Autowired
     private VerifiedPhoneIdentityRepository verifiedPhoneIdentityRepository;
 
+    @MockitoBean
+    private OAuthProviderClient oauthProviderClient;
+
     @Test
     void accountRequestLifecyclePersistsThroughControllerServiceAndMySql() throws Exception {
-        String socialPayload = objectMapper.writeValueAsString(Map.of(
-                "provider", "KAKAO",
-                "providerUserId", "kakao-api-1",
-                "email", "api@example.com",
-                "profileImageUrl", "https://example.com/p.png"
-        ));
+        when(oauthProviderClient.fetchUserInfo(SocialLoginProvider.KAKAO, "provider-access-token"))
+                .thenReturn(new OAuthProviderUserInfo(
+                        SocialLoginProvider.KAKAO,
+                        "kakao-api-1",
+                        "api@example.com",
+                        "https://example.com/p.png"
+                ));
 
-        String socialResponse = mockMvc.perform(post("/api/accounts/social")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(socialPayload))
+        String socialResponse = mockMvc.perform(post("/api/auth/social/kakao")
+                        .header("Authorization", bearer("provider-access-token")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.status").value("PENDING_PROFILE"))
                 .andExpect(jsonPath("$.data.accountCode").value(org.hamcrest.Matchers.matchesPattern("US-[0-9A-HJKMNP-TV-Z]{8}")))
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
+
+        mockMvc.perform(post("/api/accounts/social")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
 
         JsonNode socialJson = objectMapper.readTree(socialResponse);
         long accountId = socialJson.path("data").path("accountId").asLong();

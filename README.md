@@ -55,6 +55,11 @@ policy omits destructive changes unless `--var allow_destructive=true` is suppli
 See [docs/database-schema.md](docs/database-schema.md) for domain ownership, STG/PROD commands,
 destructive-change handling, and manual data-migration rules.
 
+Operational handoff and release readiness:
+
+- [Infrastructure handoff and OCI CI/CD plan](docs/infrastructure-handoff-and-oci-cicd-plan.md)
+- [API and critical-journey audit (2026-08-25)](docs/api-audit-2026-08-25.md)
+
 Required runtime configuration is documented in `.env.example`. Production startup rejects missing or placeholder JWT/OAuth settings.
 
 The legacy server used H2/PostgreSQL and Redis/Redisson. The migrated backend targets MySQL with an Atlas-managed declarative SQL schema and database-level optimistic locking instead of Redis-based reservation locks.

@@ -184,7 +184,7 @@ class CrewAdminServiceTest {
         when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
         when(schoolManagementDeveloperAccess.isDeveloper(99L)).thenReturn(true);
         when(crewRepository.findById(10L)).thenReturn(Optional.of(crew));
-        when(schoolRepository.findById(7L)).thenReturn(Optional.of(school));
+        when(schoolRepository.findByIdAndActiveTrue(7L)).thenReturn(Optional.of(school));
         when(crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, crew.getName())).thenReturn(false);
 
         CoreCrew affiliated = service.affiliateSchool(99L, 10L, 7L);
@@ -201,7 +201,7 @@ class CrewAdminServiceTest {
         when(accountRepository.findById(99L)).thenReturn(Optional.of(developer));
         when(schoolManagementDeveloperAccess.isDeveloper(99L)).thenReturn(true);
         when(crewRepository.findById(10L)).thenReturn(Optional.of(crew));
-        when(schoolRepository.findById(7L)).thenReturn(Optional.of(school));
+        when(schoolRepository.findByIdAndActiveTrue(7L)).thenReturn(Optional.of(school));
         when(crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, crew.getName())).thenReturn(false);
 
         assertThatThrownBy(() -> service.affiliateSchool(99L, 10L, 7L))

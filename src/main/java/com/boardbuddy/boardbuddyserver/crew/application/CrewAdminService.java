@@ -178,8 +178,8 @@ public class CrewAdminService {
         requireDeveloper(developerAccountId);
         CoreCrew crew = crewRepository.findById(crewId)
                 .orElseThrow(() -> new ResourceNotFoundException("Crew not found"));
-        School school = schoolRepository.findById(schoolId)
-                .orElseThrow(() -> new ResourceNotFoundException("School not found"));
+        School school = schoolRepository.findByIdAndActiveTrue(schoolId)
+                .orElseThrow(() -> new ResourceNotFoundException("Active school not found"));
 
         if (crew.getAffiliatedSchool() != null && crew.getAffiliatedSchool().getId().equals(schoolId)) {
             return crew;

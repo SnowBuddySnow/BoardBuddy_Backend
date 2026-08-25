@@ -117,6 +117,69 @@ class AccountServiceTest {
     }
 
     @Test
+    void completedProfileCannotBeSubmittedAgain() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-complete-once",
+                null,
+                null
+        ));
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(account)
+                .normalizedPhoneNumber("+821055556666")
+                .verifiedAt(LocalDateTime.now())
+                .build());
+        AccountProfileCommand command = new AccountProfileCommand(
+                AccountType.REGULAR,
+                "Complete Once",
+                null,
+                null,
+                null,
+                ProfileGender.MALE,
+                "010-5555-6666"
+        );
+
+        accountService.completeProfile(account.getId(), command);
+
+        assertThatThrownBy(() -> accountService.completeProfile(account.getId(), command))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("already been completed");
+    }
+
+    @Test
+    void studentProfileRejectsInactiveSchool() {
+        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
+                SocialLoginProvider.KAKAO,
+                "kakao-inactive-school",
+                null,
+                null
+        ));
+        School school = schoolRepository.saveAndFlush(School.builder()
+                .name("Inactive University")
+                .active(false)
+                .build());
+        verifiedPhoneIdentityRepository.saveAndFlush(VerifiedPhoneIdentity.builder()
+                .account(account)
+                .normalizedPhoneNumber("+821077778888")
+                .verifiedAt(LocalDateTime.now())
+                .build());
+
+        assertThatThrownBy(() -> accountService.completeProfile(
+                account.getId(),
+                new AccountProfileCommand(
+                        AccountType.KUSBF,
+                        "Inactive Student",
+                        "student@inactive.example",
+                        school.getId(),
+                        "20260002",
+                        ProfileGender.FEMALE,
+                        "010-7777-8888"
+                )
+        )).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Active school not found");
+    }
+
+    @Test
     void studentProfileRequiresSchool() {
         Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
                 SocialLoginProvider.NAVER,

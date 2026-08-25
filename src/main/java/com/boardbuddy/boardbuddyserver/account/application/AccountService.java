@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.application;
 import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.School;
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository;
@@ -49,6 +50,10 @@ public class AccountService {
     public AccountProfile completeProfile(Long accountId, AccountProfileCommand command) {
         Account account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new IllegalArgumentException("Account not found: " + accountId));
+        if (account.getStatus() != AccountStatus.PENDING_PROFILE
+                || accountProfileRepository.existsById(accountId)) {
+            throw new IllegalStateException("Account profile has already been completed");
+        }
         if (command.gender() == null) {
             throw new IllegalArgumentException("Gender is required");
         }
@@ -62,8 +67,9 @@ public class AccountService {
             throw new IllegalArgumentException("Student profile requires a student ID");
         }
         School school = profileType == AccountType.KUSBF
-                ? schoolRepository.findById(command.schoolId())
-                        .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()))
+                ? schoolRepository.findByIdAndActiveTrue(command.schoolId())
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Active school not found: " + command.schoolId()))
                 : null;
         String normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber());
         // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
@@ -120,8 +126,9 @@ public class AccountService {
             if (!hasText(command.studentNumber())) {
                 throw new IllegalArgumentException("Student profile requires a student ID");
             }
-            school = schoolRepository.findById(command.schoolId())
-                    .orElseThrow(() -> new IllegalArgumentException("School not found: " + command.schoolId()));
+            school = schoolRepository.findByIdAndActiveTrue(command.schoolId())
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Active school not found: " + command.schoolId()));
             studentNumber = command.studentNumber().trim();
         }
 

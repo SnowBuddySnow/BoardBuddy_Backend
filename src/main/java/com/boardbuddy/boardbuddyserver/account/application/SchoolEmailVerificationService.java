@@ -13,6 +13,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProp
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository;
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationSender;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,12 +42,17 @@ public class SchoolEmailVerificationService {
     private final FoundationAuthProperties authProperties;
     private final SecureRandom secureRandom = new SecureRandom();
 
-    /** Starts verification only when the selected school currently has at least one enabled domain. */
+    /**
+     * Starts verification only when both the selected school and the delivery transport are configured.
+     * Profile completion must remain successful when optional school-email delivery is unavailable.
+     */
     @Transactional
     public Optional<ChallengeStarted> startIfConfigured(Long accountId) {
         VerificationClaim claim = requireStudentClaim(accountId);
         List<SchoolEmailDomain> domains = enabledDomains(claim.school());
-        if (domains.isEmpty() || claim.account().getUniversityVerificationStatus() == UniversityVerificationStatus.VERIFIED) {
+        if (domains.isEmpty()
+                || !sender.isConfigured()
+                || claim.account().getUniversityVerificationStatus() == UniversityVerificationStatus.VERIFIED) {
             return Optional.empty();
         }
         return Optional.of(start(claim, domains));
@@ -59,6 +65,10 @@ public class SchoolEmailVerificationService {
 
     @Transactional
     public ChallengeStarted start(Long accountId, String emailOverride) {
+        if (!sender.isConfigured()) {
+            throw new SchoolEmailVerificationUnavailableException(
+                    "School email verification sender is not configured");
+        }
         VerificationClaim claim = requireStudentClaim(accountId);
         List<SchoolEmailDomain> domains = enabledDomains(claim.school());
         if (domains.isEmpty()) {
@@ -120,6 +130,7 @@ public class SchoolEmailVerificationService {
         return new VerificationStatus(
                 claim.account().getUniversityVerificationStatus(),
                 configured,
+                sender.isConfigured(),
                 claim.school().getName(),
                 maskEmail(claim.email()),
                 currentChallenge ? latest.getId() : null,
@@ -299,6 +310,7 @@ public class SchoolEmailVerificationService {
     public record VerificationStatus(
             UniversityVerificationStatus status,
             boolean configured,
+            boolean deliveryAvailable,
             String schoolName,
             String maskedEmail,
             String challengeId,

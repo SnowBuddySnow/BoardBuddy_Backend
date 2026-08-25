@@ -49,6 +49,23 @@ class SchoolEmailVerificationServiceTest {
     void resetLimits() {
         properties.getSchoolEmailVerification().setMinRequestIntervalSeconds(0);
         properties.getSchoolEmailVerification().setMaxRequestsPerDay(5);
+        sender.configured = true;
+        sender.email = null;
+        sender.code = null;
+        sender.link = null;
+    }
+
+    @Test
+    void optionalStartIsSkippedWhenEmailDeliveryIsNotConfigured() {
+        Account account = student("student@university.ac.kr");
+        sender.configured = false;
+
+        assertThat(service.startIfConfigured(account.getId())).isEmpty();
+        assertThat(challenges.count()).isZero();
+        assertThat(service.status(account.getId()).deliveryAvailable()).isFalse();
+        assertThat(accounts.findById(account.getId())).get()
+                .extracting(Account::getUniversityVerificationStatus)
+                .isEqualTo(UniversityVerificationStatus.NOT_VERIFIED);
     }
 
     @Test
@@ -144,9 +161,15 @@ class SchoolEmailVerificationServiceTest {
     }
 
     static class CapturingSender implements SchoolEmailVerificationSender {
+        boolean configured = true;
         String email;
         String code;
         String link;
+
+        @Override
+        public boolean isConfigured() {
+            return configured;
+        }
 
         @Override
         public void send(String email, String schoolName, String code, String activationLink, long expiresInSeconds) {

@@ -9,9 +9,17 @@ public class SchoolEmailVerificationConfiguration {
     @Bean
     @ConditionalOnMissingBean(SchoolEmailVerificationSender.class)
     SchoolEmailVerificationSender unconfiguredSchoolEmailVerificationSender() {
-        return (email, school, code, link, ttl) -> {
-            throw new SchoolEmailVerificationUnavailableException(
-                    "School email verification sender is not configured");
+        return new SchoolEmailVerificationSender() {
+            @Override
+            public boolean isConfigured() {
+                return false;
+            }
+
+            @Override
+            public void send(String email, String school, String code, String link, long ttl) {
+                throw new SchoolEmailVerificationUnavailableException(
+                        "School email verification sender is not configured");
+            }
         };
     }
 }

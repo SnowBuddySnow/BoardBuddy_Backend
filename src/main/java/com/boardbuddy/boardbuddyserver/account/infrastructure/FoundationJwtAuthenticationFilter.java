@@ -37,7 +37,6 @@ public class FoundationJwtAuthenticationFilter extends OncePerRequestFilter {
         return path.startsWith("/api/auth/")
                 || path.startsWith("/api/test/")
                 || path.startsWith("/actuator/")
-                || path.equals("/api/accounts/social")
                 || path.equals("/error");
     }
 

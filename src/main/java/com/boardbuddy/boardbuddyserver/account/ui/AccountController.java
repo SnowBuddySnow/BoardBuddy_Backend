@@ -1,21 +1,19 @@
 package com.boardbuddy.boardbuddyserver.account.ui;
 
-import com.boardbuddy.boardbuddyserver.account.domain.Account;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus;
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType;
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender;
-import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider;
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus;
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse;
 import com.boardbuddy.boardbuddyserver.account.application.AccountProfileCommand;
 import com.boardbuddy.boardbuddyserver.account.application.AccountService;
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService;
-import com.boardbuddy.boardbuddyserver.account.application.SocialAccountCommand;
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService;
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResult;
 import com.boardbuddy.boardbuddyserver.account.application.ProfileTypeConfirmationCommand;
 import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerificationService;
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Email;
@@ -23,9 +21,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +38,7 @@ import java.util.Optional;
 @RestController
 @RequestMapping("/api/accounts")
 @RequiredArgsConstructor
+@Slf4j
 public class AccountController {
 
     private final AccountService accountService;
@@ -47,26 +46,7 @@ public class AccountController {
     private final PhoneVerificationService phoneVerificationService;
     private final SchoolEmailVerificationService schoolEmailVerificationService;
 
-    @PostMapping("/social")
-    public ResponseEntity<ApiResponse<AccountResponse>> registerOrFindSocialAccount(
-            @Valid @RequestBody SocialAccountRequest request
-    ) {
-        Account account = accountService.registerOrFindSocialAccount(new SocialAccountCommand(
-                request.provider(),
-                request.providerUserId(),
-                request.email(),
-                request.profileImageUrl()
-        ));
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.success(201, "Account resolved", AccountResponse.from(
-                        account,
-                        jwtService.generateAccessToken(account.getId())
-                )));
-    }
-
     @PutMapping("/{accountId}/profile")
-    @Transactional
     public ResponseEntity<ApiResponse<AccountProfileResponse>> completeProfile(
             @PathVariable Long accountId,
             @CurrentAccount Long currentAccountId,
@@ -87,7 +67,7 @@ public class AccountController {
 
         Optional<SchoolEmailVerificationService.ChallengeStarted> schoolChallenge =
                 profile.getAccount().getUserType() == AccountType.KUSBF
-                        ? schoolEmailVerificationService.startIfConfigured(accountId)
+                        ? tryStartSchoolEmailVerification(accountId)
                         : Optional.empty();
         return ResponseEntity.ok(ApiResponse.success(200, "Profile completed", AccountProfileResponse.from(
                 profile,
@@ -98,7 +78,6 @@ public class AccountController {
     }
 
     @PutMapping("/profile-type")
-    @Transactional
     public ResponseEntity<ApiResponse<ProfileTypeResponse>> confirmProfileType(
             @CurrentAccount Long accountId,
             @Valid @RequestBody ProfileTypeRequest request
@@ -112,7 +91,7 @@ public class AccountController {
         ));
         Optional<SchoolEmailVerificationService.ChallengeStarted> schoolChallenge =
                 profile.getAccount().getUserType() == AccountType.KUSBF
-                        ? schoolEmailVerificationService.startIfConfigured(accountId)
+                        ? tryStartSchoolEmailVerification(accountId)
                         : Optional.empty();
         return ResponseEntity.ok(ApiResponse.success(200, "Profile type confirmed",
                 ProfileTypeResponse.from(profile, schoolChallenge.orElse(null))));
@@ -183,12 +162,16 @@ public class AccountController {
                 SchoolEmailVerificationResponse.from(schoolEmailVerificationService.activate(request.token())));
     }
 
-    public record SocialAccountRequest(
-            @NotNull SocialLoginProvider provider,
-            @NotBlank @Size(max = 120) String providerUserId,
-            @Size(max = 150) String email,
-            @Size(max = 500) String profileImageUrl
+    private Optional<SchoolEmailVerificationService.ChallengeStarted> tryStartSchoolEmailVerification(
+            Long accountId
     ) {
+        try {
+            return schoolEmailVerificationService.startIfConfigured(accountId);
+        } catch (SchoolEmailVerificationUnavailableException | IllegalArgumentException | IllegalStateException ex) {
+            log.warn("Optional school email verification was not started for account {}: {}",
+                    accountId, ex.getMessage());
+            return Optional.empty();
+        }
     }
 
     public record AccountProfileRequest(
@@ -228,7 +211,9 @@ public class AccountController {
                     profile.getDisplayName(),
                     profile.getSchool() == null ? null : profile.getSchool().getName(),
                     profile.getStudentNumber(),
-                    profile.getAccount().getUniversityVerificationStatus(),
+                    schoolChallenge == null
+                            ? profile.getAccount().getUniversityVerificationStatus()
+                            : UniversityVerificationStatus.PENDING,
                     SchoolEmailChallengeResponse.fromNullable(schoolChallenge)
             );
         }
@@ -260,26 +245,6 @@ public class AccountController {
         }
     }
 
-    public record AccountResponse(
-            Long accountId,
-            String accountCode,
-            AccountStatus status,
-            AccountType userType,
-            UniversityVerificationStatus universityVerificationStatus,
-            String accessToken
-    ) {
-        static AccountResponse from(Account account, String accessToken) {
-            return new AccountResponse(
-                    account.getId(),
-                    account.getPublicCode(),
-                    account.getStatus(),
-                    account.getUserType(),
-                    account.getUniversityVerificationStatus(),
-                    accessToken
-            );
-        }
-    }
-
     public record AccountProfileResponse(
             Long accountId,
             String accountCode,
@@ -300,7 +265,9 @@ public class AccountController {
                     profile.getAccountId(),
                     profile.getAccount().getPublicCode(),
                     profile.getAccount().getUserType(),
-                    profile.getAccount().getUniversityVerificationStatus(),
+                    schoolChallenge == null
+                            ? profile.getAccount().getUniversityVerificationStatus()
+                            : UniversityVerificationStatus.PENDING,
                     profile.getDisplayName(),
                     accessToken,
                     refreshToken,
@@ -356,6 +323,7 @@ public class AccountController {
     public record SchoolEmailVerificationStatusResponse(
             UniversityVerificationStatus status,
             boolean configured,
+            boolean deliveryAvailable,
             String schoolName,
             String maskedEmail,
             String challengeId,
@@ -363,6 +331,7 @@ public class AccountController {
     ) {
         static SchoolEmailVerificationStatusResponse from(SchoolEmailVerificationService.VerificationStatus status) {
             return new SchoolEmailVerificationStatusResponse(status.status(), status.configured(),
+                    status.deliveryAvailable(),
                     status.schoolName(), status.maskedEmail(), status.challengeId(), status.expiresAt());
         }
     }

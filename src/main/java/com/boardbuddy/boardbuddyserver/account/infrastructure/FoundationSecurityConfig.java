@@ -29,7 +29,6 @@ public class FoundationSecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/auth/**",
-                                "/api/accounts/social",
                                 "/api/accounts/school-email-verifications/activate",
                                 "/api/test/**",
                                 "/actuator/health/**",
