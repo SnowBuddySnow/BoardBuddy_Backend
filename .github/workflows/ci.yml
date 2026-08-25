@@ -19,7 +19,7 @@ jobs:
           cache: gradle
 
       - name: Run tests
-        run: ./gradlew test
+        run: ./gradlew clean test integrationTest
 
       - name: Validate Compose config
         run: docker compose config

@@ -22,7 +22,7 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 ## Local Development
 
 ```bash
-./gradlew test
+./gradlew clean test integrationTest
 ```
 
 Copy `.env.example` to `.env` for Docker Compose based local runs, then replace placeholder OAuth/JWT values:
