@@ -1,0 +1,748 @@
+package com.boardbuddy.boardbuddyserver.event.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.event.domain.Event
+import com.boardbuddy.boardbuddyserver.event.domain.EventAllowedCrew
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant
+import com.boardbuddy.boardbuddyserver.event.domain.EventPlanningMode
+import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
+import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
+import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.net.URI
+import java.net.URISyntaxException
+import java.time.Clock
+import java.time.LocalDateTime
+
+@Service
+class EventService(
+    private val clock: Clock,
+    private val accountRepository: AccountRepository,
+    private val crewMembershipRepository: CrewMembershipRepository,
+    private val organizerGroupService: OrganizerGroupService,
+    private val eventRepository: EventRepository,
+    private val participantRepository: EventParticipantRepository,
+    private val allowedCrewRepository: EventAllowedCrewRepository,
+    private val participantConsentRepository: EventParticipantConsentRepository,
+    private val consentService: EventConsentService
+) {
+
+    // --- Permission Check Helpers ---
+
+    fun canCreateEvent(user: Account, group: EventOrganizerGroup): Boolean {
+        return organizerGroupService.canManageParties(user, group.id!!)
+    }
+
+    fun canEditEvent(user: Account, event: Event): Boolean {
+        if (user.isPlatformAdmin) {
+            return true
+        }
+        return organizerGroupService.canManageParties(user, event.organizerGroup.id!!)
+    }
+
+    fun canDeleteEvent(user: Account, event: Event): Boolean {
+        if (user.isPlatformAdmin) {
+            return true
+        }
+        return organizerGroupService.canManageParties(user, event.organizerGroup.id!!)
+    }
+
+    fun canViewEventDashboard(user: Account, event: Event): Boolean {
+        if (user.isPlatformAdmin) {
+            return true
+        }
+        return organizerGroupService.isMember(user, event.organizerGroup.id!!)
+    }
+
+    fun canViewEvent(user: Account, event: Event): Boolean {
+        if (user.isPlatformAdmin) {
+            return true
+        }
+        if (organizerGroupService.isMember(user, event.organizerGroup.id!!)) {
+            return true
+        }
+        if (participantRepository.existsByEventIdAndAccountIdAndStatusIn(
+                event.id!!,
+                user.id!!,
+                listOf(
+                    ParticipantStatus.JOINED,
+                    ParticipantStatus.PENDING,
+                    ParticipantStatus.CONSENT_PENDING,
+                    ParticipantStatus.CANCELLED
+                )
+            )
+        ) {
+            return true
+        }
+        if (event.visibilityType == VisibilityType.PUBLIC) {
+            return true
+        }
+        if (event.visibilityType == VisibilityType.LINK_ONLY) {
+            return true
+        }
+        if (event.visibilityType == VisibilityType.CREW_LIMITED) {
+            val allowedCrews = allowedCrewRepository.findByEventId(event.id!!)
+            for (allowed in allowedCrews) {
+                if (crewMembershipRepository.existsByAccountAndCrewAndStatus(
+                        user,
+                        allowed.crew,
+                        CrewMembershipStatus.ACTIVE
+                    )
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun canJoinEvent(user: Account, event: Event): Boolean {
+        if (event.status != EventStatus.OPEN) {
+            return false
+        }
+        if (isBeforeApplicationStart(event)) {
+            return false
+        }
+        if (isAfterPaymentDeadline(event)) {
+            return false
+        }
+        if (!meetsEventCrewRequirements(user, event)) {
+            return false
+        }
+        if (!canViewEvent(user, event)) {
+            return false
+        }
+        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        if (occupiedCount >= event.capacity) {
+            return false
+        }
+        if (isCrewLimitReached(user, event)) {
+            return false
+        }
+        if (participantRepository.existsByEventIdAndAccountIdAndStatus(
+                event.id!!,
+                user.id!!,
+                ParticipantStatus.REMOVED
+            )
+        ) {
+            return false
+        }
+        if (event.joinPolicy == JoinPolicy.INVITE_ONLY) {
+            return participantRepository.existsByEventIdAndAccountIdAndStatus(
+                event.id!!,
+                user.id!!,
+                ParticipantStatus.PENDING
+            )
+        }
+        return true
+    }
+
+    // --- User-Facing APIs ---
+
+    @Transactional(readOnly = true)
+    fun listViewableParties(accountId: Long): List<Event> {
+        val user = getAccount(accountId)
+        return eventRepository.findAll().filter { canViewEvent(user, it) }
+    }
+
+    @Transactional(readOnly = true)
+    fun getEvent(accountId: Long, eventId: Long): Event {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+        if (!canViewEvent(user, event)) {
+            throw ResourceNotFoundException("Event not found")
+        }
+        return event
+    }
+
+    @Transactional
+    fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
+        val user = getAccount(accountId)
+        val event = eventRepository.findByIdForUpdate(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canViewEvent(user, event)) {
+            throw ResourceNotFoundException("Event not found")
+        }
+
+        if (!meetsEventCrewRequirements(user, event)) {
+            throw ForbiddenException("KUSBF event requires membership in an active KUSBF-associated crew")
+        }
+
+        if (event.status != EventStatus.OPEN) {
+            throw IllegalStateException("Closed event cannot be joined")
+        }
+
+        if (isBeforeApplicationStart(event)) {
+            throw IllegalStateException("Event applications have not opened yet")
+        }
+        if (isAfterPaymentDeadline(event)) {
+            throw IllegalStateException("The payment deadline for this event has passed")
+        }
+
+        val existing = participantRepository.findByEventIdAndAccountId(event.id!!, user.id!!)
+            .orElse(null)
+        val alreadyOccupiesCapacity = existing != null &&
+            (existing.status == ParticipantStatus.JOINED ||
+                (existing.status == ParticipantStatus.CONSENT_PENDING &&
+                    existing.consentTargetStatus == ParticipantStatus.JOINED))
+        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        if (!alreadyOccupiesCapacity && occupiedCount >= event.capacity) {
+            throw IllegalStateException("Event capacity exceeded")
+        }
+
+        if (participantRepository.existsByEventIdAndAccountIdAndStatus(
+                event.id!!,
+                user.id!!,
+                ParticipantStatus.REMOVED
+            )
+        ) {
+            throw ForbiddenException("You have been removed from this event")
+        }
+
+        val targetStatus = if (event.joinPolicy == JoinPolicy.APPROVAL_REQUIRED) {
+            ParticipantStatus.PENDING
+        } else {
+            ParticipantStatus.JOINED
+        }
+
+        if (targetStatus == ParticipantStatus.JOINED) {
+            validateCrewCapacity(user, event)
+        }
+
+        if (event.joinPolicy == JoinPolicy.INVITE_ONLY) {
+            val invite = participantRepository.findByEventIdAndAccountIdAndStatus(
+                event.id!!,
+                user.id!!,
+                ParticipantStatus.PENDING
+            ).orElseThrow { ForbiddenException("Invite required to join this event") }
+            if (!consentService.prepareForConsent(event, invite, ParticipantStatus.JOINED)) {
+                invite.status = ParticipantStatus.JOINED
+                invite.initializePaymentStatus(event.isPaymentRequired())
+            }
+            return participantRepository.save(invite)
+        }
+
+        if (existing != null) {
+            if (existing.status == ParticipantStatus.JOINED ||
+                existing.status == ParticipantStatus.PENDING ||
+                existing.status == ParticipantStatus.CONSENT_PENDING
+            ) {
+                return existing
+            }
+            existing.status = targetStatus
+            existing.cancelledAt = null
+            val awaitingConsent = consentService.prepareForConsent(event, existing, targetStatus)
+            if (!awaitingConsent && targetStatus == ParticipantStatus.JOINED) {
+                existing.initializePaymentStatus(event.isPaymentRequired())
+            }
+            return participantRepository.save(existing)
+        }
+
+        val participant = EventParticipant(
+            event = event,
+            account = user,
+            status = targetStatus,
+            joinedAt = LocalDateTime.now(clock)
+        )
+
+        val awaitingConsent = consentService.prepareForConsent(event, participant, targetStatus)
+        if (!awaitingConsent && targetStatus == ParticipantStatus.JOINED) {
+            participant.initializePaymentStatus(event.isPaymentRequired())
+        }
+        return participantRepository.save(participant)
+    }
+
+    @Transactional
+    fun cancelParticipation(accountId: Long, eventId: Long): EventParticipant {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canViewEvent(user, event)) {
+            throw ResourceNotFoundException("Event not found")
+        }
+
+        val participant = participantRepository.findByEventIdAndAccountId(event.id!!, user.id!!)
+            .orElseThrow { IllegalArgumentException("Not a participant of this event") }
+
+        if (participant.status == ParticipantStatus.REMOVED) {
+            throw ForbiddenException("You cannot cancel membership if you were removed")
+        }
+
+        participant.cancel()
+        consentService.discardDrafts(participant.id)
+        return participantRepository.save(participant)
+    }
+
+    // --- Dashboard / Organizer APIs ---
+
+    @Transactional(readOnly = true)
+    fun listDashboardParties(accountId: Long): List<Event> {
+        val user = getAccount(accountId)
+        if (user.isPlatformAdmin) {
+            return eventRepository.findAll()
+        }
+
+        val memberships = organizerGroupService.membershipsFor(user)
+        val groupIds = memberships.map { it.eventOrganizerGroup.id }.toSet()
+
+        return eventRepository.findAll().filter { groupIds.contains(it.organizerGroup.id) }
+    }
+
+    @Transactional
+    fun createEvent(accountId: Long, command: CreateEventCommand): Event {
+        val user = getAccount(accountId)
+        val group = organizerGroupService.requireGroup(command.organizerGroupId)
+
+        if (!canCreateEvent(user, group)) {
+            throw ForbiddenException("You do not have permission to create parties for this group")
+        }
+
+        val event = Event(
+            title = command.title,
+            description = command.description,
+            activityType = command.activityType,
+            planningMode = normalizePlanningMode(command.planningMode),
+            applicationStartsAt = validateApplicationStartsAt(command.applicationStartsAt, command.startsAt),
+            startsAt = command.startsAt,
+            endsAt = command.endsAt,
+            locationName = command.locationName,
+            locationAddress = command.locationAddress,
+            capacity = command.capacity,
+            crewMemberLimit = validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType),
+            kusbfAssociated = normalizeKusbfAssociated(command.kusbfAssociated),
+            status = EventStatus.DRAFT,
+            visibilityType = command.visibilityType,
+            joinPolicy = command.joinPolicy,
+            createdByUserId = user.id!!,
+            organizerGroup = group
+        )
+
+        val saved = eventRepository.save(event)
+        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType, normalizeKusbfAssociated(command.kusbfAssociated))
+        return saved
+    }
+
+    private fun saveOrganizerGroupCrewSnapshot(
+        event: Event,
+        group: EventOrganizerGroup,
+        visibilityType: VisibilityType,
+        kusbfAssociated: Boolean?
+    ) {
+        if (visibilityType != VisibilityType.CREW_LIMITED) {
+            return
+        }
+        val groupCrews = organizerGroupService.getCrewSnapshot(group.id!!)
+        if (groupCrews.isEmpty()) {
+            throw IllegalStateException("Crew-limited parties require at least one organizer group crew")
+        }
+        for (groupCrew in groupCrews) {
+            val crew = groupCrew.crew
+            if (java.lang.Boolean.TRUE == kusbfAssociated && !crew.isKusbfAssociated()) {
+                throw IllegalArgumentException("KUSBF parties can only allow KUSBF crews")
+            }
+            allowedCrewRepository.save(
+                EventAllowedCrew(
+                    event = event,
+                    crew = crew
+                )
+            )
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun getEventDashboard(accountId: Long, eventId: Long): Event {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canViewEventDashboard(user, event)) {
+            throw ForbiddenException("You do not have permission to view this event dashboard")
+        }
+
+        return event
+    }
+
+    @Transactional
+    fun updateEvent(accountId: Long, eventId: Long, command: UpdateEventCommand): Event {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canEditEvent(user, event)) {
+            throw ForbiddenException("You do not have permission to edit this event")
+        }
+
+        if (command.isStatusOnly()) {
+            event.status = command.status!!
+            return eventRepository.save(event)
+        }
+        if (command.title.isNullOrBlank() ||
+            command.startsAt == null ||
+            command.capacity == null ||
+            command.visibilityType == null ||
+            command.joinPolicy == null
+        ) {
+            throw IllegalArgumentException(
+                "Title, start time, capacity, visibility type, and join policy are required when editing an event"
+            )
+        }
+
+        var group = event.organizerGroup
+        if (command.organizerGroupId != null && command.organizerGroupId != group.id) {
+            group = organizerGroupService.requireGroup(command.organizerGroupId)
+            if (!canCreateEvent(user, group)) {
+                throw ForbiddenException("You do not have permission to transfer event to this group")
+            }
+        }
+
+        event.update(
+            command.title,
+            command.description,
+            command.activityType,
+            if (command.planningMode == null) event.planningMode else command.planningMode,
+            validateApplicationStartsAt(command.applicationStartsAt, command.startsAt),
+            command.startsAt,
+            command.endsAt,
+            command.locationName,
+            command.locationAddress,
+            command.capacity,
+            validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType),
+            normalizeKusbfAssociated(command.kusbfAssociated),
+            command.visibilityType,
+            command.joinPolicy,
+            group
+        )
+
+        if (command.status != null) {
+            event.status = command.status
+        }
+
+        val saved = eventRepository.save(event)
+
+        // Update allowed crews
+        allowedCrewRepository.deleteByEventId(event.id!!)
+        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType, normalizeKusbfAssociated(command.kusbfAssociated))
+
+        return saved
+    }
+
+    @Transactional
+    fun deleteEvent(accountId: Long, eventId: Long) {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canDeleteEvent(user, event)) {
+            throw ForbiddenException("You do not have permission to delete this event")
+        }
+        if (participantConsentRepository.existsByConsentItemEventId(eventId)) {
+            throw IllegalStateException(
+                "Events with consent evidence cannot be deleted; close or archive the event instead"
+            )
+        }
+
+        eventRepository.delete(event)
+    }
+
+    @Transactional(readOnly = true)
+    fun listParticipants(accountId: Long, eventId: Long): List<EventParticipant> {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canViewEventDashboard(user, event)) {
+            throw ForbiddenException("You do not have permission to view participants")
+        }
+
+        return participantRepository.findByEventId(eventId)
+    }
+
+    @Transactional
+    fun updateParticipantStatus(accountId: Long, eventId: Long, targetUserId: Long, newStatus: ParticipantStatus): EventParticipant {
+        val user = getAccount(accountId)
+        val event = eventRepository.findByIdForUpdate(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canEditEvent(user, event)) {
+            throw ForbiddenException("You do not have permission to manage participants")
+        }
+
+        val participant = participantRepository.findByEventIdAndAccountId(eventId, targetUserId)
+            .orElseThrow { ResourceNotFoundException("Participant not found") }
+
+        if (newStatus == ParticipantStatus.JOINED &&
+            participant.consentCompletedAt == null &&
+            consentService.hasConsentItems(eventId)
+        ) {
+            throw IllegalStateException("Participant must complete required event consents before joining")
+        }
+
+        if (newStatus == ParticipantStatus.JOINED && participant.status != ParticipantStatus.JOINED) {
+            val occupiedCount = participantRepository.countCapacityOccupyingByEventId(eventId)
+            if (occupiedCount >= event.capacity) {
+                throw IllegalStateException("Event capacity exceeded")
+            }
+            validateCrewCapacity(participant.account, event)
+        }
+
+        participant.status = newStatus
+        if (newStatus == ParticipantStatus.JOINED) {
+            participant.initializePaymentStatus(event.isPaymentRequired())
+        }
+        if (newStatus == ParticipantStatus.CANCELLED) {
+            participant.cancelledAt = LocalDateTime.now(clock)
+        } else {
+            participant.cancelledAt = null
+        }
+
+        return participantRepository.save(participant)
+    }
+
+    @Transactional
+    fun updateParticipantManagementDetails(
+        accountId: Long,
+        eventId: Long,
+        targetUserId: Long,
+        paymentStatus: PaymentStatus?,
+        managerMemo: String?
+    ): EventParticipant {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+
+        if (!canEditEvent(user, event)) {
+            throw ForbiddenException("You do not have permission to manage participants")
+        }
+
+        val participant = participantRepository.findByEventIdAndAccountId(eventId, targetUserId)
+            .orElseThrow { ResourceNotFoundException("Participant not found") }
+        participant.updateManagementDetails(paymentStatus, managerMemo)
+        return participantRepository.save(participant)
+    }
+
+    @Transactional(readOnly = true)
+    fun getChatAccess(accountId: Long, eventId: Long): Event {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val joined = participantRepository.existsByEventIdAndAccountIdAndStatus(
+            eventId, accountId, ParticipantStatus.JOINED
+        )
+        if (!joined && !canViewEventDashboard(user, event)) {
+            throw ForbiddenException("Chat access is available only to joined participants")
+        }
+        return event
+    }
+
+    @Transactional
+    fun updateChatAccess(
+        accountId: Long,
+        eventId: Long,
+        chatUrl: String?,
+        chatPasscode: String?,
+        chatInstructions: String?
+    ): Event {
+        val user = getAccount(accountId)
+        val event = eventRepository.findById(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
+        if (!canEditEvent(user, event)) {
+            throw ForbiddenException("You do not have permission to edit chat access")
+        }
+
+        val normalizedUrl = normalizeOptionalText(chatUrl)
+        if (normalizedUrl == null) {
+            event.updateChatAccess(null, null, null)
+        } else {
+            validateExternalChatUrl(normalizedUrl)
+            event.updateChatAccess(
+                normalizedUrl,
+                normalizeOptionalText(chatPasscode),
+                normalizeOptionalText(chatInstructions)
+            )
+        }
+        return eventRepository.save(event)
+    }
+
+    @Transactional(readOnly = true)
+    fun getJoinedCount(eventId: Long): Long {
+        return participantRepository.countCapacityOccupyingByEventId(eventId)
+    }
+
+    @Transactional(readOnly = true)
+    fun getCurrentUserStatus(eventId: Long, accountId: Long?): ParticipantStatus? {
+        if (accountId == null) return null
+        return participantRepository.findByEventIdAndAccountId(eventId, accountId)
+            .map { it.status }
+            .orElse(null)
+    }
+
+    // --- Private Lookup Helpers ---
+
+    private fun getAccount(accountId: Long): Account {
+        return accountRepository.findById(accountId)
+            .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
+    }
+
+    private fun meetsEventCrewRequirements(user: Account, event: Event): Boolean {
+        if (!event.isKusbfAssociated()) {
+            return true
+        }
+        return crewMembershipRepository.findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
+            .map { it.crew.isKusbfAssociated() }
+            .orElse(false)
+    }
+
+    private fun normalizeKusbfAssociated(kusbfAssociated: Boolean?): Boolean {
+        return kusbfAssociated == null || kusbfAssociated
+    }
+
+    private fun normalizePlanningMode(planningMode: EventPlanningMode?): EventPlanningMode {
+        return planningMode ?: EventPlanningMode.MANAGER_PLANNED
+    }
+
+    private fun isBeforeApplicationStart(event: Event): Boolean {
+        return event.applicationStartsAt != null &&
+            LocalDateTime.now(clock).isBefore(event.applicationStartsAt)
+    }
+
+    private fun isAfterPaymentDeadline(event: Event): Boolean {
+        return event.isPaymentRequired() &&
+            event.paymentDeadlineAt != null &&
+            !LocalDateTime.now(clock).isBefore(event.paymentDeadlineAt)
+    }
+
+    private fun validateApplicationStartsAt(applicationStartsAt: LocalDateTime?, startsAt: LocalDateTime): LocalDateTime? {
+        if (applicationStartsAt != null && !applicationStartsAt.isBefore(startsAt)) {
+            throw IllegalArgumentException("Application start time must be before event start time")
+        }
+        return applicationStartsAt
+    }
+
+    private fun normalizeOptionalText(value: String?): String? {
+        if (value.isNullOrBlank()) {
+            return null
+        }
+        return value.trim()
+    }
+
+    private fun validateExternalChatUrl(chatUrl: String) {
+        try {
+            val uri = URI(chatUrl)
+            if (!"https".equals(uri.scheme, ignoreCase = true) || uri.host == null || uri.userInfo != null) {
+                throw IllegalArgumentException("Chat URL must be a valid HTTPS URL")
+            }
+        } catch (exception: URISyntaxException) {
+            throw IllegalArgumentException("Chat URL must be a valid HTTPS URL")
+        }
+    }
+
+    private fun validateCrewMemberLimit(crewMemberLimit: Int?, capacity: Int, visibilityType: VisibilityType): Int? {
+        if (crewMemberLimit == null) {
+            return null
+        }
+        if (visibilityType != VisibilityType.PUBLIC && visibilityType != VisibilityType.CREW_LIMITED) {
+            throw IllegalArgumentException("Crew member limit is only available for public or crew-limited parties")
+        }
+        if (crewMemberLimit < 1 || crewMemberLimit > capacity) {
+            throw IllegalArgumentException("Crew member limit must be between 1 and event capacity")
+        }
+        return crewMemberLimit
+    }
+
+    private fun validateCrewCapacity(user: Account, event: Event) {
+        if (isCrewLimitReached(user, event)) {
+            throw IllegalStateException("Crew member limit exceeded")
+        }
+    }
+
+    private fun isCrewLimitReached(user: Account, event: Event): Boolean {
+        if (event.crewMemberLimit == null) {
+            return false
+        }
+        val membership = crewMembershipRepository
+            .findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE)
+            .orElse(null) ?: return false
+        val joinedFromCrew = participantRepository.countJoinedByEventIdAndCrewId(
+            event.id!!,
+            membership.crew.id!!,
+            ParticipantStatus.JOINED
+        )
+        return joinedFromCrew >= event.crewMemberLimit!!
+    }
+
+    data class CreateEventCommand(
+        val title: String,
+        val description: String?,
+        val activityType: String?,
+        val planningMode: EventPlanningMode?,
+        val applicationStartsAt: LocalDateTime?,
+        val startsAt: LocalDateTime,
+        val endsAt: LocalDateTime?,
+        val locationName: String?,
+        val locationAddress: String?,
+        val capacity: Int,
+        val crewMemberLimit: Int?,
+        val kusbfAssociated: Boolean?,
+        val visibilityType: VisibilityType,
+        val joinPolicy: JoinPolicy,
+        val organizerGroupId: Long
+    )
+
+    data class UpdateEventCommand(
+        val title: String?,
+        val description: String?,
+        val activityType: String?,
+        val planningMode: EventPlanningMode?,
+        val applicationStartsAt: LocalDateTime?,
+        val startsAt: LocalDateTime?,
+        val endsAt: LocalDateTime?,
+        val locationName: String?,
+        val locationAddress: String?,
+        val capacity: Int?,
+        val crewMemberLimit: Int?,
+        val kusbfAssociated: Boolean?,
+        val visibilityType: VisibilityType?,
+        val joinPolicy: JoinPolicy?,
+        val organizerGroupId: Long?,
+        val status: EventStatus?
+    ) {
+        fun isStatusOnly(): Boolean {
+            return status != null &&
+                title == null &&
+                description == null &&
+                activityType == null &&
+                planningMode == null &&
+                applicationStartsAt == null &&
+                startsAt == null &&
+                endsAt == null &&
+                locationName == null &&
+                locationAddress == null &&
+                capacity == null &&
+                crewMemberLimit == null &&
+                kusbfAssociated == null &&
+                visibilityType == null &&
+                joinPolicy == null &&
+                organizerGroupId == null
+        }
+    }
+}

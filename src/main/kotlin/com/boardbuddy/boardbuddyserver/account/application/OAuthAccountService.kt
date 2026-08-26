@@ -1,0 +1,36 @@
+package com.boardbuddy.boardbuddyserver.account.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
+import org.springframework.stereotype.Service
+
+@Service
+class OAuthAccountService(
+    private val oauthProviderClient: OAuthProviderClient,
+    private val accountService: AccountService,
+    private val jwtService: FoundationJwtService
+) {
+
+    fun login(provider: SocialLoginProvider, providerAccessToken: String): OAuthLoginResult {
+        val userInfo = oauthProviderClient.fetchUserInfo(provider, providerAccessToken)
+        val account = accountService.registerOrFindSocialAccount(
+            SocialAccountCommand(
+                userInfo.provider,
+                userInfo.providerUserId,
+                userInfo.email,
+                userInfo.profileImageUrl
+            )
+        )
+
+        return OAuthLoginResult(
+            account.id,
+            account.status,
+            account.userType,
+            account.universityVerificationStatus,
+            provider,
+            jwtService.generateAccessToken(account.id),
+            jwtService.generateRefreshToken(account.id)
+        )
+    }
+}

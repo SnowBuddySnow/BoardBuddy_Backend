@@ -1,0 +1,93 @@
+package com.boardbuddy.boardbuddyserver.event.infrastructure
+
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import org.springframework.stereotype.Repository
+import java.time.LocalDateTime
+import java.util.Optional
+
+@Repository
+interface EventParticipantRepository : JpaRepository<EventParticipant, Long> {
+    fun countByEventIdAndStatus(eventId: Long, status: ParticipantStatus): Long
+    fun findByEventIdAndAccountId(eventId: Long, accountId: Long): Optional<EventParticipant>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select participant
+        from EventParticipant participant
+        where participant.event.id = :eventId
+          and participant.account.id = :accountId
+    """)
+    fun findByEventIdAndAccountIdForUpdate(
+        @Param("eventId") eventId: Long,
+        @Param("accountId") accountId: Long
+    ): Optional<EventParticipant>
+
+    fun findByEventIdAndAccountIdAndStatus(
+        eventId: Long,
+        accountId: Long,
+        status: ParticipantStatus
+    ): Optional<EventParticipant>
+
+    fun findByEventId(eventId: Long): List<EventParticipant>
+    fun existsByEventIdAndAccountIdAndStatus(eventId: Long, accountId: Long, status: ParticipantStatus): Boolean
+    fun existsByEventIdAndAccountIdAndStatusIn(
+        eventId: Long,
+        accountId: Long,
+        statuses: Collection<ParticipantStatus>
+    ): Boolean
+
+    fun existsByEventId(eventId: Long): Boolean
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select participant
+        from EventParticipant participant
+        where participant.status = :status
+          and participant.consentDueAt <= :consentDueAt
+    """)
+    fun findExpiredForUpdate(
+        @Param("status") status: ParticipantStatus,
+        @Param("consentDueAt") consentDueAt: LocalDateTime
+    ): List<EventParticipant>
+
+    @Query("""
+        select count(participant)
+        from EventParticipant participant
+        where participant.event.id = :eventId
+          and (
+            participant.status = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.JOINED
+            or (
+              participant.status = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.CONSENT_PENDING
+              and participant.consentTargetStatus = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.JOINED
+            )
+          )
+    """)
+    fun countCapacityOccupyingByEventId(@Param("eventId") eventId: Long): Long
+
+    @Query("""
+        select count(participant)
+        from EventParticipant participant
+        join CrewMembership membership on membership.account = participant.account
+        where participant.event.id = :eventId
+          and (
+            participant.status = :participantStatus
+            or (
+              participant.status = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.CONSENT_PENDING
+              and participant.consentTargetStatus = :participantStatus
+            )
+          )
+          and membership.crew.id = :crewId
+          and membership.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
+    """)
+    fun countJoinedByEventIdAndCrewId(
+        @Param("eventId") eventId: Long,
+        @Param("crewId") crewId: Long,
+        @Param("participantStatus") participantStatus: ParticipantStatus
+    ): Long
+}

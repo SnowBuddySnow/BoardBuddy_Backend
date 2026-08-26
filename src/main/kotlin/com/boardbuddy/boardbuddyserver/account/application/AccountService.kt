@@ -1,0 +1,166 @@
+package com.boardbuddy.boardbuddyserver.account.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType
+import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
+
+@Service
+class AccountService(
+    private val accountRepository: AccountRepository,
+    private val socialIdentityRepository: SocialIdentityRepository,
+    private val accountProfileRepository: AccountProfileRepository,
+    private val schoolRepository: SchoolRepository,
+    private val verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository,
+    private val authProperties: FoundationAuthProperties,
+    private val transactionManager: PlatformTransactionManager
+) {
+
+    fun registerOrFindSocialAccount(command: SocialAccountCommand): Account {
+        val existing = findSocialAccount(command)
+        if (existing != null) return existing
+
+        val transaction = TransactionTemplate(transactionManager)
+        return try {
+            transaction.execute { createSocialAccount(command) }!!
+        } catch (ex: DataIntegrityViolationException) {
+            // Another request may have created the same provider identity after our initial lookup.
+            val concurrentlyCreated = findSocialAccount(command)
+            concurrentlyCreated ?: throw ex
+        }
+    }
+
+    @Transactional
+    fun completeProfile(accountId: Long, command: AccountProfileCommand): AccountProfile {
+        val account = accountRepository.findById(accountId)
+            .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
+        if (account.status != AccountStatus.PENDING_PROFILE || accountProfileRepository.existsById(accountId)) {
+            throw IllegalStateException("Account profile has already been completed")
+        }
+        if (command.gender == null) {
+            throw IllegalArgumentException("Gender is required")
+        }
+        val profileType = if (command.userType == AccountType.KUSBF) AccountType.KUSBF else AccountType.REGULAR
+        if (profileType == AccountType.KUSBF && command.schoolId == null) {
+            throw IllegalArgumentException("Student profile requires a school")
+        }
+        if (profileType == AccountType.KUSBF && !hasText(command.studentNumber)) {
+            throw IllegalArgumentException("Student profile requires a student ID")
+        }
+        val school = if (profileType == AccountType.KUSBF) {
+            schoolRepository.findByIdAndActiveTrue(command.schoolId!!)
+                .orElseThrow { IllegalArgumentException("Active school not found: ${command.schoolId}") }
+        } else {
+            null
+        }
+        val normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
+        // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
+        // Remove this guard and keep the repository check body to restore unconditional verification.
+        if (authProperties.phoneVerification.isRequired) {
+            verifiedPhoneIdentityRepository.findByAccountId(accountId)
+                .filter { identity -> identity.normalizedPhoneNumber == normalizedPhone }
+                .orElseThrow { IllegalStateException("Phone number must be verified before profile completion") }
+        }
+
+        val profile = AccountProfile(
+            account = account,
+            displayName = command.displayName,
+            email = normalizeOptional(command.email),
+            school = school,
+            studentNumber = if (profileType == AccountType.KUSBF) command.studentNumber!!.trim() else null,
+            gender = command.gender!!
+        )
+
+        val savedProfile = accountProfileRepository.save(profile)
+        // KUSBF is retained as the legacy storage value for a student profile.
+        // It is profile metadata only; authorization remains crew-based.
+        account.userType = profileType
+        account.clearUniversityVerification()
+        account.activate()
+        return savedProfile
+    }
+
+    @Transactional
+    fun confirmProfileType(accountId: Long, command: ProfileTypeConfirmationCommand): AccountProfile {
+        val account = accountRepository.findById(accountId)
+            .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
+        if (!account.isActive()) {
+            throw IllegalStateException("Only active accounts can confirm their profile type")
+        }
+        if (account.userType != AccountType.GENERAL) {
+            throw IllegalStateException("Profile type has already been confirmed")
+        }
+        if (command.userType != AccountType.REGULAR && command.userType != AccountType.KUSBF) {
+            throw IllegalArgumentException("Profile type must be REGULAR or KUSBF")
+        }
+
+        val profile = accountProfileRepository.findByAccount(account)
+            .orElseThrow { IllegalStateException("Account profile not found") }
+
+        if (command.userType == AccountType.KUSBF) {
+            if (!hasText(command.displayName)) {
+                throw IllegalArgumentException("Student profile requires a real name")
+            }
+            if (command.schoolId == null) {
+                throw IllegalArgumentException("Student profile requires a school")
+            }
+            if (!hasText(command.studentNumber)) {
+                throw IllegalArgumentException("Student profile requires a student ID")
+            }
+            val school = schoolRepository.findByIdAndActiveTrue(command.schoolId)
+                .orElseThrow { IllegalArgumentException("Active school not found: ${command.schoolId}") }
+            val studentNumber = command.studentNumber!!.trim()
+
+            profile.confirmStudentIdentity(command.displayName!!.trim(), school, studentNumber)
+            if (hasText(command.email)) {
+                profile.updateEmail(normalizeOptional(command.email))
+            }
+        } else {
+            profile.clearStudentIdentity()
+        }
+        account.userType = command.userType
+        account.clearUniversityVerification()
+        return profile
+    }
+
+    private fun hasText(value: String?): Boolean {
+        return !value.isNullOrBlank()
+    }
+
+    private fun normalizeOptional(value: String?): String? {
+        return if (hasText(value)) value!!.trim() else null
+    }
+
+    private fun createSocialAccount(command: SocialAccountCommand): Account {
+        val account = accountRepository.save(Account())
+        val identity = SocialIdentity(
+            account = account,
+            provider = command.provider,
+            providerUserId = command.providerUserId,
+            email = command.email,
+            profileImageUrl = command.profileImageUrl
+        )
+        // Flush inside this transaction so a unique-key race is caught by the caller.
+        socialIdentityRepository.saveAndFlush(identity)
+        return account
+    }
+
+    private fun findSocialAccount(command: SocialAccountCommand): Account? {
+        return socialIdentityRepository.findAccountByProviderAndProviderUserId(
+            command.provider,
+            command.providerUserId
+        ).orElse(null)
+    }
+}

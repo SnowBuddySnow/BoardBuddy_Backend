@@ -1,0 +1,46 @@
+package com.boardbuddy.boardbuddyserver.account.infrastructure
+
+import com.fasterxml.jackson.annotation.JsonProperty
+
+/**
+ * 카카오 사용자 정보 응답
+ */
+class KakaoUserInfo(
+    @JsonProperty("id")
+    var id: Long? = null,
+
+    @JsonProperty("kakao_account")
+    var kakaoAccount: KakaoAccount? = null
+) {
+    class KakaoAccount(
+        @JsonProperty("profile")
+        var profile: Profile? = null,
+
+        @JsonProperty("email")
+        var email: String? = null
+    ) {
+        class Profile(
+            @JsonProperty("nickname")
+            var nickname: String? = null,
+
+            @JsonProperty("profile_image_url")
+            var profileImageUrl: String? = null
+        )
+    }
+
+    fun getSocialId(): String {
+        return id.toString()
+    }
+
+    fun getNickname(): String? {
+        return kakaoAccount?.profile?.nickname
+    }
+
+    fun getEmail(): String? {
+        return kakaoAccount?.email
+    }
+
+    fun getProfileImageUrl(): String? {
+        return kakaoAccount?.profile?.profileImageUrl
+    }
+}

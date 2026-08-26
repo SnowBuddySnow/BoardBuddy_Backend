@@ -1,0 +1,89 @@
+package com.boardbuddy.boardbuddyserver.crew.infrastructure
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import java.util.Optional
+
+interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
+
+    fun existsByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Boolean
+
+    fun findByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Optional<CrewMembership>
+
+    fun existsByAccountAndStatusAndRoleIn(
+        account: Account,
+        status: CrewMembershipStatus,
+        roles: Collection<CrewRole>
+    ): Boolean
+
+    fun findByAccountAndStatus(account: Account, status: CrewMembershipStatus): Optional<CrewMembership>
+
+    fun findAllByAccountIdAndStatus(accountId: Long, status: CrewMembershipStatus): List<CrewMembership>
+
+    fun findAllByAccountIdInAndStatus(
+        accountIds: Collection<Long>,
+        status: CrewMembershipStatus
+    ): List<CrewMembership>
+
+    fun findAllByCrewAndStatusAndRole(
+        crew: CoreCrew,
+        status: CrewMembershipStatus,
+        role: CrewRole
+    ): List<CrewMembership>
+
+    fun findAllByCrewIdAndAccountIdInAndStatus(
+        crewId: Long,
+        accountIds: Collection<Long>,
+        status: CrewMembershipStatus
+    ): List<CrewMembership>
+
+    fun findAllByCrewAndStatus(crew: CoreCrew, status: CrewMembershipStatus): List<CrewMembership>
+
+    @Query(
+        """
+            SELECT DISTINCT membership
+            FROM CrewMembership membership
+            WHERE membership.status = :membershipStatus
+              AND membership.crew.status = :crewStatus
+              AND EXISTS (
+                    SELECT assignment.id
+                    FROM CrewEventManagerAssignment assignment
+                    WHERE assignment.crew = membership.crew
+                      AND assignment.account = membership.account
+              )
+              AND NOT EXISTS (
+                    SELECT groupMembership.id
+                    FROM EventOrganizerGroupMembership groupMembership
+                    WHERE groupMembership.eventOrganizerGroup.id = :groupId
+                      AND groupMembership.account = membership.account
+              )
+              AND (
+                    LOWER(membership.crew.name) LIKE LOWER(CONCAT('%', :query, '%'))
+                    OR EXISTS (
+                        SELECT profile.accountId
+                        FROM AccountProfile profile
+                        WHERE profile.account = membership.account
+                          AND LOWER(profile.displayName) LIKE LOWER(CONCAT('%', :query, '%'))
+                    )
+              )
+            ORDER BY membership.id ASC
+            """
+    )
+    fun searchEligibleOrganizerCandidates(
+        @Param("groupId") groupId: Long,
+        @Param("query") query: String,
+        @Param("membershipStatus") membershipStatus: CrewMembershipStatus,
+        @Param("crewStatus") crewStatus: CrewStatus,
+        pageable: Pageable
+    ): List<CrewMembership>
+
+    fun countByCrewAndStatus(crew: CoreCrew, status: CrewMembershipStatus): Long
+}

@@ -1,0 +1,124 @@
+package com.boardbuddy.boardbuddyserver.account.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import jakarta.annotation.Resource
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import java.util.EnumMap
+
+@DataJpaTest(
+    properties = [
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
+        "spring.datasource.url=jdbc:h2:mem:oauth-account-service;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
+        "boardbuddy.auth.jwt.secret=oauth-account-service-test-secret-minimum-32-chars"
+    ]
+)
+@Import(
+    OAuthAccountService::class,
+    AccountService::class,
+    FoundationJwtService::class,
+    OAuthAccountServiceTest.OAuthAccountServiceTestConfig::class
+)
+class OAuthAccountServiceTest {
+
+    @Resource
+    private lateinit var oauthAccountService: OAuthAccountService
+
+    @Resource
+    private lateinit var accountRepository: AccountRepository
+
+    @Resource
+    private lateinit var socialIdentityRepository: SocialIdentityRepository
+
+    @Test
+    fun firstOAuthLoginCreatesAccountAndSocialIdentity() {
+        val result = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+
+        assertThat(result.accountId).isNotNull
+        assertThat(result.accessToken).isNotBlank
+        assertThat(accountRepository.findById(result.accountId!!)).isPresent
+        val identity = socialIdentityRepository
+            .findByProviderAndProviderUserId(SocialLoginProvider.KAKAO, "provider-user-1")
+            .orElseThrow()
+        assertThat(identity.account.id).isEqualTo(result.accountId)
+    }
+
+    @Test
+    fun repeatedOAuthLoginReturnsSameAccount() {
+        val first = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+        val second = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+
+        assertThat(second.accountId).isEqualTo(first.accountId)
+        assertThat(accountRepository.count()).isEqualTo(1)
+        assertThat(socialIdentityRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun sameProviderUserIdCanExistIndependentlyAcrossDifferentProviders() {
+        val kakao = oauthAccountService.login(SocialLoginProvider.KAKAO, "shared-provider-id")
+        val naver = oauthAccountService.login(SocialLoginProvider.NAVER, "shared-provider-id")
+
+        assertThat(naver.accountId).isNotEqualTo(kakao.accountId)
+        assertThat(accountRepository.count()).isEqualTo(2)
+        assertThat(socialIdentityRepository.count()).isEqualTo(2)
+    }
+
+    @TestConfiguration
+    @EnableConfigurationProperties(FoundationAuthProperties::class)
+    class OAuthAccountServiceTestConfig {
+
+        @Bean
+        fun oauthProviderClient(): OAuthProviderClient {
+            return FakeOAuthProviderClient()
+        }
+    }
+
+    class FakeOAuthProviderClient : OAuthProviderClient {
+
+        private val responses: MutableMap<SocialLoginProvider, Map<String, OAuthProviderUserInfo>> =
+            EnumMap(SocialLoginProvider::class.java)
+
+        init {
+            responses[SocialLoginProvider.KAKAO] = mapOf(
+                "kakao-token-1" to OAuthProviderUserInfo(
+                    SocialLoginProvider.KAKAO,
+                    "provider-user-1",
+                    "kakao@example.com",
+                    "https://example.com/kakao.png"
+                ),
+                "shared-provider-id" to OAuthProviderUserInfo(
+                    SocialLoginProvider.KAKAO,
+                    "shared-provider-id",
+                    "shared-kakao@example.com",
+                    null
+                )
+            )
+            responses[SocialLoginProvider.NAVER] = mapOf(
+                "shared-provider-id" to OAuthProviderUserInfo(
+                    SocialLoginProvider.NAVER,
+                    "shared-provider-id",
+                    "shared-naver@example.com",
+                    null
+                )
+            )
+        }
+
+        override fun fetchUserInfo(provider: SocialLoginProvider, accessToken: String): OAuthProviderUserInfo {
+            return responses[provider]!![accessToken]!!
+        }
+    }
+}

@@ -1,0 +1,295 @@
+package com.boardbuddy.boardbuddyserver.reservation.ui
+
+import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
+import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingResult
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationDayView
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotEmpty
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Size
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import java.time.LocalDate
+
+@RestController
+@RequestMapping("/api/crews/{crewId}/reservations")
+class ReservationApiController(
+    private val reservationBookingService: ReservationBookingService
+) {
+
+    @PostMapping
+    fun reserve(
+        @PathVariable crewId: Long,
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: ReservationCreateRequest
+    ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
+        val results = request.dates.map { date ->
+            reserveOneDate(crewId, accountId, request.guestId, date)
+        }
+
+        val response = ReservationCreateResponse(crewId, accountId, results)
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(201, "Reservation request processed", response))
+    }
+
+    @DeleteMapping("/{reservationId}")
+    fun cancel(
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @CurrentAccount accountId: Long
+    ): ResponseEntity<ApiResponse<ReservationResultResponse>> {
+        val result = reservationBookingService.cancelReservation(accountId, crewId, reservationId)
+        return ResponseEntity.ok(
+            ApiResponse.success(200, "Reservation canceled", ReservationResultResponse.from(null, result))
+        )
+    }
+
+    @PatchMapping("/{reservationId}/management")
+    fun updateManagementDetails(
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: UpdateReservationManagementRequest
+    ): ResponseEntity<ApiResponse<ReservationManagementResponse>> {
+        val booking = reservationBookingService.updateReservationManagementDetails(
+            accountId,
+            crewId,
+            reservationId,
+            request.paymentStatus,
+            request.managerMemo
+        )
+        return ResponseEntity.ok(
+            ApiResponse.success(
+                200,
+                "Reservation management details updated",
+                ReservationManagementResponse.from(booking)
+            )
+        )
+    }
+
+    @PostMapping("/{reservationId}/teaching")
+    fun requestTeaching(
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @CurrentAccount accountId: Long
+    ): ResponseEntity<ApiResponse<Void>> {
+        reservationBookingService.updateTeachingRequest(accountId, crewId, reservationId, true)
+        return ResponseEntity.ok(ApiResponse.success(200, "Teaching requested", null))
+    }
+
+    @DeleteMapping("/{reservationId}/teaching")
+    fun withdrawTeaching(
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @CurrentAccount accountId: Long
+    ): ResponseEntity<ApiResponse<Void>> {
+        reservationBookingService.updateTeachingRequest(accountId, crewId, reservationId, false)
+        return ResponseEntity.ok(ApiResponse.success(200, "Teaching request withdrawn", null))
+    }
+
+    @GetMapping("/days")
+    fun listDays(
+        @PathVariable crewId: Long,
+        @CurrentAccount accountId: Long,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate
+    ): ResponseEntity<ApiResponse<List<ReservationDayResponse>>> {
+        val response = reservationBookingService.listReservationDays(accountId, crewId, from, to)
+            .map { ReservationDayResponse.from(it) }
+        return ResponseEntity.ok(ApiResponse.success(200, "Reservation days found", response))
+    }
+
+    @PostMapping("/days/prepare")
+    fun prepareDays(
+        @PathVariable crewId: Long,
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: ReservationDaysPrepareRequest
+    ): ResponseEntity<ApiResponse<List<ReservationDayResponse>>> {
+        val response = reservationBookingService.prepareReservationDays(
+            accountId,
+            crewId,
+            request.from,
+            request.to
+        ).map { ReservationDayResponse.from(it) }
+        return ResponseEntity.status(HttpStatus.CREATED)
+            .body(ApiResponse.success(201, "Reservation days prepared", response))
+    }
+
+    @GetMapping("/days/{reservationDate}")
+    fun getDay(
+        @PathVariable crewId: Long,
+        @PathVariable reservationDate: LocalDate,
+        @CurrentAccount accountId: Long
+    ): ResponseEntity<ApiResponse<ReservationDayResponse>> {
+        val response = ReservationDayResponse.from(
+            reservationBookingService.getReservationDay(accountId, crewId, reservationDate)
+        )
+        return ResponseEntity.ok(ApiResponse.success(200, "Reservation day found", response))
+    }
+
+    private fun reserveOneDate(crewId: Long, accountId: Long, guestId: Long?, date: LocalDate): ReservationResultResponse {
+        return try {
+            val result = if (guestId == null) {
+                reservationBookingService.reserveMember(accountId, crewId, date)
+            } else {
+                reservationBookingService.reserveGuest(accountId, crewId, date, guestId)
+            }
+            ReservationResultResponse.from(date, result)
+        } catch (ex: RuntimeException) {
+            ReservationResultResponse.failed(date, ex.message)
+        }
+    }
+
+    data class ReservationCreateRequest(
+        @field:NotEmpty
+        val dates: List<@NotNull LocalDate> = emptyList(),
+        val guestId: Long? = null
+    )
+
+    data class ReservationDaysPrepareRequest(
+        @field:NotNull
+        val from: LocalDate,
+
+        @field:NotNull
+        val to: LocalDate
+    )
+
+    data class UpdateReservationManagementRequest(
+        val paymentStatus: PaymentStatus? = null,
+        @field:Size(max = 1000)
+        val managerMemo: String? = null
+    )
+
+    data class ReservationManagementResponse(
+        val reservationId: Long?,
+        val reservationCode: String?,
+        val paymentStatus: PaymentStatus?,
+        val managerMemo: String?
+    ) {
+        companion object {
+            fun from(booking: ReservationBooking): ReservationManagementResponse {
+                return ReservationManagementResponse(
+                    booking.id,
+                    booking.publicCode,
+                    booking.paymentStatus,
+                    booking.managerMemo
+                )
+            }
+        }
+    }
+
+    data class ReservationCreateResponse(
+        val crewId: Long,
+        val accountId: Long,
+        val results: List<ReservationResultResponse>
+    )
+
+    data class ReservationResultResponse(
+        val date: LocalDate?,
+        val reservationId: Long?,
+        val reservationCode: String?,
+        val status: ReservationStatus?,
+        val waitlistPosition: Int?,
+        val attempts: Int,
+        val success: Boolean,
+        val message: String?
+    ) {
+        companion object {
+            fun from(date: LocalDate?, result: ReservationBookingResult): ReservationResultResponse {
+                return ReservationResultResponse(
+                    date = date,
+                    reservationId = result.reservationId,
+                    reservationCode = result.reservationCode,
+                    status = result.status,
+                    waitlistPosition = result.waitlistPosition,
+                    attempts = result.attempts,
+                    success = true,
+                    message = null
+                )
+            }
+
+            fun failed(date: LocalDate, message: String?): ReservationResultResponse {
+                return ReservationResultResponse(
+                    date = date,
+                    reservationId = null,
+                    reservationCode = null,
+                    status = null,
+                    waitlistPosition = null,
+                    attempts = 0,
+                    success = false,
+                    message = message
+                )
+            }
+        }
+    }
+
+    data class ReservationDayResponse(
+        val reservationDayId: Long?,
+        val crewId: Long?,
+        val reservationDate: LocalDate,
+        val capacityLimited: Boolean?,
+        val capacity: Int?,
+        val confirmedCount: Long,
+        val waitingCount: Long,
+        val canManageReservations: Boolean,
+        val reservations: List<ReservationBookingResponse>
+    ) {
+        companion object {
+            fun from(view: ReservationDayView): ReservationDayResponse {
+                return ReservationDayResponse(
+                    reservationDayId = view.reservationDayId,
+                    crewId = view.crewId,
+                    reservationDate = view.reservationDate,
+                    capacityLimited = view.capacityLimited,
+                    capacity = view.capacity,
+                    confirmedCount = view.confirmedCount,
+                    waitingCount = view.waitingCount,
+                    canManageReservations = view.canManageReservations,
+                    reservations = view.reservations.map { ReservationBookingResponse.from(it) }
+                )
+            }
+        }
+    }
+
+    data class ReservationBookingResponse(
+        val reservationId: Long?,
+        val reservationCode: String?,
+        val participantAccountId: Long?,
+        val guestId: Long?,
+        val requestedByAccountId: Long?,
+        val status: ReservationStatus,
+        val waitlistPosition: Int?,
+        val paymentStatus: PaymentStatus?,
+        val managerMemo: String?
+    ) {
+        companion object {
+            fun from(view: ReservationDayView.ReservationBookingView): ReservationBookingResponse {
+                return ReservationBookingResponse(
+                    reservationId = view.reservationId,
+                    reservationCode = view.reservationCode,
+                    participantAccountId = view.participantAccountId,
+                    guestId = view.guestId,
+                    requestedByAccountId = view.requestedByAccountId,
+                    status = view.status,
+                    waitlistPosition = view.waitlistPosition,
+                    paymentStatus = view.paymentStatus,
+                    managerMemo = view.managerMemo
+                )
+            }
+        }
+    }
+}

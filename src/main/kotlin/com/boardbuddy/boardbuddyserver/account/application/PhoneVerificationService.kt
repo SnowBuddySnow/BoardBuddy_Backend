@@ -1,0 +1,223 @@
+package com.boardbuddy.boardbuddyserver.account.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationChallenge
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
+import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.NoSuchAlgorithmException
+import java.security.SecureRandom
+import java.time.LocalDateTime
+import java.util.Collections
+import java.util.HexFormat
+import java.util.UUID
+
+@Service
+class PhoneVerificationService(
+    private val accountRepository: AccountRepository,
+    private val accountProfileRepository: AccountProfileRepository,
+    private val socialIdentityRepository: SocialIdentityRepository,
+    private val phoneIdentityRepository: VerifiedPhoneIdentityRepository,
+    private val challengeRepository: PhoneVerificationChallengeRepository,
+    private val sender: PhoneVerificationSender,
+    private val authProperties: FoundationAuthProperties,
+    private val jwtService: FoundationJwtService
+) {
+
+    private val secureRandom = SecureRandom()
+
+    @Transactional
+    fun start(accountId: Long, phoneNumber: String): ChallengeStarted {
+        accountRepository.findById(accountId)
+            .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
+        val normalized = normalizeKoreanMobile(phoneNumber)
+        phoneIdentityRepository.findByAccountId(accountId).ifPresent { identity ->
+            if (identity.normalizedPhoneNumber != normalized) {
+                throw IllegalStateException("Phone number changes require a separate recovery flow")
+            }
+        }
+        enforceRequestLimits(accountId, normalized)
+
+        val id = UUID.randomUUID().toString()
+        val code = generateCode(secureRandom)
+        val ttl = authProperties.phoneVerification.codeTtlSeconds
+        val challenge = PhoneVerificationChallenge(
+            id = id,
+            requestedAccountId = accountId,
+            normalizedPhoneNumber = normalized,
+            codeHash = hash(id, code),
+            expiresAt = LocalDateTime.now().plusSeconds(ttl)
+        )
+        challengeRepository.save(challenge)
+        sender.sendVerificationCode(normalized, code)
+        return ChallengeStarted(
+            id,
+            ttl,
+            authProperties.phoneVerification.minRequestIntervalSeconds
+        )
+    }
+
+    @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
+    fun confirm(accountId: Long, challengeId: String, code: String?): PhoneVerificationResult {
+        val challenge = challengeRepository.findById(challengeId)
+            .orElseThrow { IllegalArgumentException("Phone verification challenge not found") }
+        if (challenge.requestedAccountId != accountId) {
+            throw IllegalStateException("Phone verification challenge belongs to another account")
+        }
+        val now = LocalDateTime.now()
+        if (challenge.consumedAt != null || challenge.verifiedAt != null) {
+            throw IllegalStateException("Phone verification challenge has already been used")
+        }
+        if (challenge.expiresAt.isBefore(now)) {
+            throw IllegalStateException("Phone verification code has expired")
+        }
+        if (challenge.failedAttempts >= authProperties.phoneVerification.maxAttempts) {
+            throw IllegalStateException("Phone verification attempts exceeded")
+        }
+        if (code == null || !MessageDigest.isEqual(
+                challenge.codeHash.toByteArray(StandardCharsets.US_ASCII),
+                hash(challengeId, code.trim()).toByteArray(StandardCharsets.US_ASCII)
+            )
+        ) {
+            challenge.recordFailedAttempt()
+            throw InvalidPhoneVerificationCodeException()
+        }
+
+        challenge.markVerified(now)
+        val requested = accountRepository.findById(accountId)
+            .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
+        val existing = phoneIdentityRepository
+            .findByNormalizedPhoneNumber(challenge.normalizedPhoneNumber).orElse(null)
+
+        val resolved: Account
+        val resolution: PhoneVerificationResolution
+        if (existing == null || existing.account.id == accountId) {
+            if (existing == null) {
+                phoneIdentityRepository.save(
+                    VerifiedPhoneIdentity(
+                        account = requested,
+                        normalizedPhoneNumber = challenge.normalizedPhoneNumber,
+                        verifiedAt = now
+                    )
+                )
+            }
+            resolved = requested
+            resolution = PhoneVerificationResolution.VERIFIED
+        } else {
+            resolved = consolidatePendingAccount(requested, existing.account)
+            resolution = PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT
+        }
+        challenge.markConsumed(now)
+        return PhoneVerificationResult(
+            resolution,
+            resolved.id,
+            resolved.status,
+            resolved.userType,
+            jwtService.generateAccessToken(resolved.id),
+            jwtService.generateRefreshToken(resolved.id)
+        )
+    }
+
+    private fun consolidatePendingAccount(source: Account, target: Account): Account {
+        if (source.status != AccountStatus.PENDING_PROFILE || accountProfileRepository.existsById(source.id!!)) {
+            throw IllegalStateException("Active accounts require a reviewed account merge")
+        }
+        if (target.status != AccountStatus.ACTIVE && target.status != AccountStatus.PENDING_PROFILE) {
+            throw IllegalStateException("Suspended or deleted accounts require account recovery")
+        }
+        if (target.status == AccountStatus.PENDING_PROFILE && accountProfileRepository.existsById(target.id!!)) {
+            throw IllegalStateException("Inconsistent pending account requires review")
+        }
+        val sourceIdentities = socialIdentityRepository.findAllByAccountId(source.id!!)
+        for (identity in sourceIdentities) {
+            if (socialIdentityRepository.existsByAccountIdAndProvider(target.id!!, identity.provider)) {
+                throw IllegalStateException("Existing account already has this login provider")
+            }
+            identity.reassignTo(target)
+        }
+        socialIdentityRepository.saveAll(sourceIdentities)
+        socialIdentityRepository.flush()
+        accountRepository.delete(source)
+        return target
+    }
+
+    private fun enforceRequestLimits(accountId: Long, normalizedPhoneNumber: String) {
+        val properties = authProperties.phoneVerification
+        val now = LocalDateTime.now()
+
+        val dailyLimit = properties.maxRequestsPerDay
+        val oneDayAgo = now.minusDays(1)
+        if (challengeRepository.countByRequestedAccountIdAndCreatedAtAfter(accountId, oneDayAgo) >= dailyLimit ||
+            challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, oneDayAgo) >= dailyLimit
+        ) {
+            throw IllegalStateException("Phone verification is limited to $dailyLimit requests per day")
+        }
+
+        val intervalSeconds = properties.minRequestIntervalSeconds
+        if (intervalSeconds > 0) {
+            val intervalStart = now.minusSeconds(intervalSeconds.toLong())
+            if (challengeRepository.countByRequestedAccountIdAndCreatedAtAfter(accountId, intervalStart) > 0 ||
+                challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, intervalStart) > 0
+            ) {
+                throw IllegalStateException("Wait $intervalSeconds seconds before requesting another verification code")
+            }
+        }
+    }
+
+    private fun hash(challengeId: String, code: String): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val input = "$challengeId:$code:${authProperties.phoneVerification.codePepper}"
+            HexFormat.of().formatHex(digest.digest(input.toByteArray(StandardCharsets.UTF_8)))
+        } catch (ex: NoSuchAlgorithmException) {
+            throw IllegalStateException("SHA-256 is unavailable", ex)
+        }
+    }
+
+    data class ChallengeStarted(
+        val challengeId: String,
+        val expiresInSeconds: Long,
+        val retryAfterSeconds: Int
+    )
+
+    companion object {
+        @JvmStatic
+        fun normalizeKoreanMobile(value: String?): String {
+            var digits = if (value == null) "" else value.replace(Regex("\\D"), "")
+            if (digits.startsWith("82")) digits = "0" + digits.substring(2)
+            if (!digits.matches(Regex("010\\d{8}"))) {
+                throw IllegalArgumentException("A valid Korean mobile number is required")
+            }
+            return "+82" + digits.substring(1)
+        }
+
+        /** Generates a six-digit OTP containing exactly four distinct digits. */
+        @JvmStatic
+        fun generateCode(random: SecureRandom): String {
+            val digits = mutableListOf<Char>()
+            for (digit in '0'..'9') digits.add(digit)
+            digits.shuffle(random)
+
+            val code = mutableListOf<Char>()
+            val pool = digits.subList(0, 4)
+            code.addAll(pool)
+            code.add(pool[random.nextInt(pool.size)])
+            code.add(pool[random.nextInt(pool.size)])
+            code.shuffle(random)
+
+            val result = StringBuilder(6)
+            code.forEach { result.append(it) }
+            return result.toString()
+        }
+    }
+}

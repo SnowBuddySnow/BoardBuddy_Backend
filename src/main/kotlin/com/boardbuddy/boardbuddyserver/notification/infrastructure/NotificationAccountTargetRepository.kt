@@ -1,0 +1,8 @@
+package com.boardbuddy.boardbuddyserver.notification.infrastructure
+
+import com.boardbuddy.boardbuddyserver.notification.domain.NotificationAccountTarget
+import org.springframework.data.jpa.repository.JpaRepository
+
+interface NotificationAccountTargetRepository : JpaRepository<NotificationAccountTarget, Long> {
+    fun existsByNotification_IdAndAccount_Id(notificationId: Long, accountId: Long): Boolean
+}

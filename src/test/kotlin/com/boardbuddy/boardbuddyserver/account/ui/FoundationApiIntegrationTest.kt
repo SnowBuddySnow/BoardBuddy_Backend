@@ -1,0 +1,395 @@
+package com.boardbuddy.boardbuddyserver.account.ui
+
+import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.School
+import com.boardbuddy.boardbuddyserver.account.domain.SchoolAlias
+import com.boardbuddy.boardbuddyserver.account.domain.SchoolEmailDomain
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolAliasRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
+import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito.`when`
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.testcontainers.containers.MySQLContainer
+import org.testcontainers.junit.jupiter.Container
+import org.testcontainers.junit.jupiter.Testcontainers
+import tools.jackson.databind.ObjectMapper
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class FoundationApiIntegrationTest {
+
+    @Autowired
+    private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var objectMapper: ObjectMapper
+
+    @Autowired
+    private lateinit var accountRepository: AccountRepository
+
+    @Autowired
+    private lateinit var accountProfileRepository: AccountProfileRepository
+
+    @Autowired
+    private lateinit var crewRepository: CoreCrewRepository
+
+    @Autowired
+    private lateinit var crewMembershipRepository: CrewMembershipRepository
+
+    @Autowired
+    private lateinit var reservationDayRepository: ReservationDayRepository
+
+    @Autowired
+    private lateinit var schoolRepository: SchoolRepository
+
+    @Autowired
+    private lateinit var schoolAliasRepository: SchoolAliasRepository
+
+    @Autowired
+    private lateinit var schoolEmailDomainRepository: SchoolEmailDomainRepository
+
+    @Autowired
+    private lateinit var jwtService: FoundationJwtService
+
+    @Autowired
+    private lateinit var verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository
+
+    @MockitoBean
+    private lateinit var oauthProviderClient: OAuthProviderClient
+
+    @Test
+    fun accountRequestLifecyclePersistsThroughControllerServiceAndMySql() {
+        `when`(oauthProviderClient.fetchUserInfo(SocialLoginProvider.KAKAO, "provider-access-token"))
+            .thenReturn(
+                OAuthProviderUserInfo(
+                    SocialLoginProvider.KAKAO,
+                    "kakao-api-1",
+                    "api@example.com",
+                    "https://example.com/p.png"
+                )
+            )
+
+        val socialResponse = mockMvc.perform(
+            post("/api/auth/social/kakao")
+                .header("Authorization", bearer("provider-access-token"))
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.status").value("PENDING_PROFILE"))
+            .andExpect(jsonPath("$.data.accountCode").value(Matchers.matchesPattern("US-[0-9A-HJKMNP-TV-Z]{8}")))
+            .andReturn()
+            .response
+            .contentAsString
+
+        mockMvc.perform(
+            post("/api/accounts/social")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{}")
+        )
+            .andExpect(status().isUnauthorized)
+
+        val socialJson = objectMapper.readTree(socialResponse)
+        val accountId = socialJson.path("data").path("accountId").asLong()
+        val accessToken = socialJson.path("data").path("accessToken").asText()
+        val pendingAccount = accountRepository.findById(accountId).orElseThrow()
+        verifiedPhoneIdentityRepository.saveAndFlush(
+            VerifiedPhoneIdentity(
+                account = pendingAccount,
+                normalizedPhoneNumber = "+821011112222",
+                verifiedAt = LocalDateTime.now()
+            )
+        )
+
+        val profilePayload = objectMapper.writeValueAsString(
+            mapOf(
+                "displayName" to "Api Member",
+                "email" to "member@example.com",
+                "gender" to "MALE",
+                "phoneNumber" to "010-1111-2222"
+            )
+        )
+
+        val profileResponse = mockMvc.perform(
+            put("/api/accounts/{accountId}/profile", accountId)
+                .header("Authorization", bearer(accessToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(profilePayload)
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accountId").value(accountId))
+            .andExpect(jsonPath("$.data.displayName").value("Api Member"))
+            .andExpect(jsonPath("$.data.refreshToken").isNotEmpty)
+            .andReturn()
+            .response
+            .contentAsString
+
+        val refreshToken = objectMapper.readTree(profileResponse).path("data").path("refreshToken").asText()
+        mockMvc.perform(
+            post("/api/auth/refresh")
+                .header("Authorization", bearer(refreshToken))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
+            .andExpect(jsonPath("$.data.refreshToken").isNotEmpty)
+
+        mockMvc.perform(
+            get("/api/users/me")
+                .header("Authorization", bearer(accessToken))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.userId").value(accountId))
+            .andExpect(jsonPath("$.data.name").value("Api Member"))
+            .andExpect(jsonPath("$.data.userType").value("REGULAR"))
+
+        assertThat(accountRepository.findById(accountId)).get()
+            .extracting(Account::status)
+            .isEqualTo(AccountStatus.ACTIVE)
+        assertThat(accountProfileRepository.findById(accountId)).isPresent
+    }
+
+    @Test
+    fun reservationRequestLifecyclePersistsThroughControllerServiceAndMySql() {
+        val account = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val waitingAccount = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val crew = crewRepository.saveAndFlush(
+            CoreCrew(
+                name = "Api Snow Club",
+                status = CrewStatus.ACTIVE,
+                dailyCapacity = 1,
+                capacityLimited = true,
+                reservationPeriodLimitDays = 7,
+                crewPin = "1234",
+                crewPinHash = "hash"
+            )
+        )
+        crewMembershipRepository.saveAndFlush(
+            CrewMembership(
+                account = account,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now()
+            )
+        )
+        crewMembershipRepository.saveAndFlush(
+            CrewMembership(
+                account = waitingAccount,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now()
+            )
+        )
+
+        val reservationDate = LocalDate.now().plusDays(7)
+        val payload = objectMapper.writeValueAsString(
+            mapOf("dates" to listOf(reservationDate.toString()))
+        )
+
+        val firstResponse = mockMvc.perform(
+            post("/api/crews/{crewId}/reservations", crew.id)
+                .header("Authorization", bearer(account))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload)
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.results[0].success").value(true))
+            .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+            .andExpect(jsonPath("$.data.results[0].reservationCode").value(Matchers.matchesPattern("RS-[0-9A-HJKMNP-TV-Z]{8}")))
+            .andReturn()
+            .response
+            .contentAsString
+        val confirmedReservationId = objectMapper.readTree(firstResponse)
+            .path("data")
+            .path("results")
+            .path(0)
+            .path("reservationId")
+            .asLong()
+
+        mockMvc.perform(
+            get("/api/crews/{crewId}", crew.id)
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.crewId").value(crew.id))
+            .andExpect(jsonPath("$.data.crewCode").value(crew.publicCode))
+            .andExpect(jsonPath("$.data.role").value("CREW_MEMBER"))
+
+        mockMvc.perform(
+            post("/api/crews/{crewId}/reservations/{reservationId}/teaching", crew.id, confirmedReservationId)
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+
+        mockMvc.perform(
+            get("/api/crews/{crewId}/calendar/my", crew.id)
+                .queryParam("date", reservationDate.toString())
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.my_reservations[0].reservation_id").value(confirmedReservationId))
+            .andExpect(jsonPath("$.data.my_reservations[0].teaching").value(true))
+
+        mockMvc.perform(
+            get("/api/users/me/reservations")
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].reservation_id").value(confirmedReservationId))
+            .andExpect(jsonPath("$.data[0].teaching").value(true))
+
+        mockMvc.perform(
+            post("/api/crews/{crewId}/reservations", crew.id)
+                .header("Authorization", bearer(waitingAccount))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(payload)
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.results[0].success").value(true))
+            .andExpect(jsonPath("$.data.results[0].status").value("WAITING"))
+            .andExpect(jsonPath("$.data.results[0].waitlistPosition").value(1))
+
+        mockMvc.perform(
+            get("/api/crews/{crewId}/reservations/days/{reservationDate}", crew.id, reservationDate)
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.confirmedCount").value(1))
+            .andExpect(jsonPath("$.data.waitingCount").value(1))
+
+        mockMvc.perform(
+            delete("/api/crews/{crewId}/reservations/{reservationId}", crew.id, confirmedReservationId)
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CANCELED"))
+
+        mockMvc.perform(
+            get("/api/crews/{crewId}/reservations/days/{reservationDate}", crew.id, reservationDate)
+                .header("Authorization", bearer(waitingAccount))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.confirmedCount").value(1))
+            .andExpect(jsonPath("$.data.waitingCount").value(0))
+
+        val reservationDay: ReservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
+            .orElseThrow()
+        assertThat(reservationDay.bookings.count { it.status == ReservationStatus.CONFIRMED })
+            .isEqualTo(1)
+    }
+
+    @Test
+    fun schoolCatalogSearchesAliasesAndReturnsDomainsAndStableCode() {
+        val account = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val school = schoolRepository.saveAndFlush(
+            School(name = "Korea Advanced Institute of Science and Technology")
+        )
+        schoolAliasRepository.saveAndFlush(
+            SchoolAlias(
+                school = school,
+                alias = "KAIST",
+                normalizedAlias = "kaist"
+            )
+        )
+        schoolEmailDomainRepository.saveAndFlush(
+            SchoolEmailDomain(
+                school = school,
+                domain = "kaist.ac.kr"
+            )
+        )
+
+        mockMvc.perform(
+            get("/api/schools")
+                .queryParam("query", "KAIST")
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(
+                jsonPath(
+                    "$.data[?(@.schoolCode == '" + school.publicCode + "')].name"
+                ).value(Matchers.hasItem(school.name))
+            )
+            .andExpect(
+                jsonPath(
+                    "$.data[?(@.schoolCode == '" + school.publicCode + "')].aliases[0]"
+                ).value(Matchers.hasItem("KAIST"))
+            )
+            .andExpect(
+                jsonPath(
+                    "$.data[?(@.schoolCode == '" + school.publicCode + "')].emailDomains[0]"
+                ).value(Matchers.hasItem("kaist.ac.kr"))
+            )
+
+        assertThat(school.publicCode).matches("SC-[0-9A-HJKMNP-TV-Z]{8}")
+    }
+
+    private fun bearer(account: Account): String {
+        return bearer(jwtService.generateAccessToken(account.id))
+    }
+
+    private fun bearer(token: String): String {
+        return "Bearer $token"
+    }
+
+    companion object {
+        @Container
+        val mysql = MySQLContainer("mysql:8.4")
+            .withInitScripts(
+                "db/schema/10_identity.sql",
+                "db/schema/20_organization.sql",
+                "db/schema/30_events.sql",
+                "db/schema/40_reservations.sql",
+                "db/schema/50_notifications.sql",
+                "db/schema/90_views.sql"
+            )
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun mysqlProperties(registry: DynamicPropertyRegistry) {
+            registry.add("spring.datasource.url", mysql::getJdbcUrl)
+            registry.add("spring.datasource.username", mysql::getUsername)
+            registry.add("spring.datasource.password", mysql::getPassword)
+            registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)
+            registry.add("spring.jpa.hibernate.ddl-auto") { "none" }
+            registry.add("spring.jpa.database-platform") { "org.hibernate.dialect.MySQLDialect" }
+            registry.add("spring.jpa.properties.hibernate.dialect") { "org.hibernate.dialect.MySQLDialect" }
+        }
+    }
+}

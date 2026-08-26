@@ -1,0 +1,448 @@
+package com.boardbuddy.boardbuddyserver.reservation.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
+import jakarta.annotation.Resource
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.util.ArrayList
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+@DataJpaTest(
+    properties = [
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
+        "spring.datasource.url=jdbc:h2:mem:reservation-service;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
+        "spring.jpa.properties.hibernate.jdbc.time_zone=UTC"
+    ]
+)
+@Import(
+    ReservationBookingService::class,
+    CrewPermissionService::class,
+    ReservationBookingServiceTest.TransactionTemplateConfig::class,
+    ReservationBookingServiceTest.FixedClockConfig::class
+)
+class ReservationBookingServiceTest {
+
+    @Resource
+    private lateinit var reservationBookingService: ReservationBookingService
+
+    @Resource
+    private lateinit var accountRepository: AccountRepository
+
+    @Resource
+    private lateinit var crewRepository: CoreCrewRepository
+
+    @Resource
+    private lateinit var crewMembershipRepository: CrewMembershipRepository
+
+    @Resource
+    private lateinit var reservationDayRepository: ReservationDayRepository
+
+    @Resource
+    private lateinit var reservationGuestRepository: ReservationGuestRepository
+
+    @Resource
+    private lateinit var reservationBookingRepository: ReservationBookingRepository
+
+    @Test
+    fun openingPolicyAcceptsCurrentWindowAndRejectsBeforeOrOutsideWindow() {
+        val crew = saveCrew(20, true, DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), 2, 7)
+        val account = saveMember(crew)
+        val earliestOpenDate = LocalDate.of(2026, 6, 5)
+
+        val result = reservationBookingService.reserveMember(account.id!!, crew.id!!, earliestOpenDate)
+
+        assertThat(result.status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThatThrownBy { reservationBookingService.reserveMember(saveMember(crew).id!!, crew.id!!, earliestOpenDate.minusDays(1)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("before the current reservation window")
+        assertThatThrownBy { reservationBookingService.reserveMember(saveMember(crew).id!!, crew.id!!, earliestOpenDate.plusDays(8)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("outside the current reservation window")
+    }
+
+    @Test
+    fun legacyCrewWithoutOpeningPolicyAllowsCurrentPeriodWindow() {
+        val crew = saveCrew(20)
+        val account = saveMember(crew)
+
+        val result = reservationBookingService.reserveMember(
+            account.id!!,
+            crew.id!!,
+            LocalDate.now(FIXED_CLOCK).plusDays(7)
+        )
+
+        assertThat(result.status).isEqualTo(ReservationStatus.CONFIRMED)
+    }
+
+    @Test
+    fun inactiveSeasonHouseRejectsNewReservations() {
+        val crew = crewRepository.saveAndFlush(
+            CoreCrew(
+                name = "Closed Season House " + SEQUENCE.incrementAndGet(),
+                status = CrewStatus.ACTIVE,
+                seasonHouseActive = false,
+                dailyCapacity = 20,
+                capacityLimited = true,
+                reservationPeriodLimitDays = 7,
+                crewPin = "1234",
+                crewPinHash = "hashed-pin"
+            )
+        )
+        val account = saveMember(crew)
+
+        assertThatThrownBy {
+            reservationBookingService.reserveMember(
+                account.id!!,
+                crew.id!!,
+                LocalDate.now(FIXED_CLOCK).plusDays(1)
+            )
+        }.isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Season house is not active")
+    }
+
+    @Test
+    fun confirmedUntilCapacityThenWaitingWithDeterministicPositions() {
+        val crew = saveCrew(2)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val first = saveMember(crew)
+        val second = saveMember(crew)
+        val third = saveMember(crew)
+        val fourth = saveMember(crew)
+
+        assertThat(reservationBookingService.reserveMember(first.id!!, crew.id!!, reservationDate).status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(reservationBookingService.reserveMember(second.id!!, crew.id!!, reservationDate).status)
+            .isEqualTo(ReservationStatus.CONFIRMED)
+        val thirdResult = reservationBookingService.reserveMember(third.id!!, crew.id!!, reservationDate)
+        val fourthResult = reservationBookingService.reserveMember(fourth.id!!, crew.id!!, reservationDate)
+
+        assertThat(thirdResult.status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(thirdResult.waitlistPosition).isEqualTo(1)
+        assertThat(fourthResult.status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(fourthResult.waitlistPosition).isEqualTo(2)
+    }
+
+    @Test
+    fun unlimitedCapacityDaysConfirmDirectly() {
+        val crew = saveCrew(1, false, null, null, null, 7)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+
+        val first = reservationBookingService.reserveMember(saveMember(crew).id!!, crew.id!!, reservationDate)
+        val second = reservationBookingService.reserveMember(saveMember(crew).id!!, crew.id!!, reservationDate)
+
+        assertThat(first.status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(second.status).isEqualTo(ReservationStatus.CONFIRMED)
+    }
+
+    @Test
+    fun duplicateActiveReservationRejectedButCanceledReservationCanBeRebooked() {
+        val crew = saveCrew(20)
+        val account = saveMember(crew)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val first = reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate)
+
+        assertThatThrownBy { reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("already has a reservation")
+
+        reservationBookingService.cancelReservation(account.id!!, crew.id!!, first.reservationId!!)
+        val second = reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate)
+
+        assertThat(second.status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(second.reservationId).isNotEqualTo(first.reservationId)
+    }
+
+    @Test
+    fun cancelingConfirmedReservationPromotesNextWaitingEntry() {
+        val crew = saveCrew(1)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val confirmed = saveMember(crew)
+        val waiting = saveMember(crew)
+        val confirmedResult = reservationBookingService.reserveMember(confirmed.id!!, crew.id!!, reservationDate)
+        val waitingResult = reservationBookingService.reserveMember(waiting.id!!, crew.id!!, reservationDate)
+
+        reservationBookingService.cancelReservation(confirmed.id!!, crew.id!!, confirmedResult.reservationId!!)
+
+        val view = reservationBookingService.getReservationDay(confirmed.id!!, crew.id!!, reservationDate)
+        assertThat(view.confirmedCount).isEqualTo(1)
+        assertThat(view.waitingCount).isZero()
+        assertThat(view.reservations).anySatisfy { reservation ->
+            assertThat(reservation.reservationId).isEqualTo(waitingResult.reservationId)
+            assertThat(reservation.status).isEqualTo(ReservationStatus.CONFIRMED)
+            assertThat(reservation.waitlistPosition).isNull()
+        }
+    }
+
+    @Test
+    fun cancelingWaitingReservationDoesNotAffectConfirmedCount() {
+        val crew = saveCrew(1)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val confirmed = saveMember(crew)
+        val waiting = saveMember(crew)
+        reservationBookingService.reserveMember(confirmed.id!!, crew.id!!, reservationDate)
+        val waitingResult = reservationBookingService.reserveMember(waiting.id!!, crew.id!!, reservationDate)
+
+        reservationBookingService.cancelReservation(waiting.id!!, crew.id!!, waitingResult.reservationId!!)
+
+        val view = reservationBookingService.getReservationDay(confirmed.id!!, crew.id!!, reservationDate)
+        assertThat(view.confirmedCount).isEqualTo(1)
+        assertThat(view.waitingCount).isZero()
+    }
+
+    @Test
+    fun guestDuplicateBehaviorUsesGuestIdentitySeparatelyFromRequester() {
+        val crew = saveCrew(20)
+        val requester = saveMember(crew)
+        val guest = saveGuest("Guest A", "010-0000-0001")
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val first = reservationBookingService.reserveGuest(
+            requester.id!!,
+            crew.id!!,
+            reservationDate,
+            guest.id
+        )
+
+        assertThat(first.status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThatThrownBy {
+            reservationBookingService.reserveGuest(
+                requester.id!!,
+                crew.id!!,
+                reservationDate,
+                guest.id
+            )
+        }.isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Guest already has a reservation")
+    }
+
+    @Test
+    fun listAndPrepareReservationDaysExposeConfirmedAndWaitingState() {
+        val crew = saveCrew(1)
+        val account = saveMember(crew)
+        val from = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val to = from.plusDays(1)
+
+        val prepared = reservationBookingService.prepareReservationDays(account.id!!, crew.id!!, from, to)
+        reservationBookingService.reserveMember(account.id!!, crew.id!!, from)
+        reservationBookingService.reserveMember(saveMember(crew).id!!, crew.id!!, from)
+        val listed = reservationBookingService.listReservationDays(account.id!!, crew.id!!, from, to)
+
+        assertThat(prepared).hasSize(2)
+        assertThat(listed).hasSize(2)
+        assertThat(listed[0].confirmedCount).isEqualTo(1)
+        assertThat(listed[0].waitingCount).isEqualTo(1)
+    }
+
+    @Test
+    fun reservationManagementDetailsAreNullableAndVisibleOnlyToManagers() {
+        val crew = saveCrew(20)
+        val member = saveMember(crew)
+        val manager = saveMember(crew, CrewRole.CREW_MANAGER)
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
+        val result = reservationBookingService.reserveMember(member.id!!, crew.id!!, reservationDate)
+
+        val updated = reservationBookingService.updateReservationManagementDetails(
+            manager.id!!, crew.id!!, result.reservationId!!, PaymentStatus.PAID, "입금 확인"
+        )
+
+        assertThat(updated.paymentStatus).isEqualTo(PaymentStatus.PAID)
+        assertThat(updated.managerMemo).isEqualTo("입금 확인")
+        val managerView = reservationBookingService.getReservationDay(manager.id!!, crew.id!!, reservationDate)
+        assertThat(managerView.canManageReservations).isTrue()
+        val managerReservation = managerView.reservations.single()
+        assertThat(managerReservation.paymentStatus).isEqualTo(PaymentStatus.PAID)
+        assertThat(managerReservation.managerMemo).isEqualTo("입금 확인")
+
+        val memberView = reservationBookingService.getReservationDay(member.id!!, crew.id!!, reservationDate)
+        assertThat(memberView.canManageReservations).isFalse()
+        val memberReservation = memberView.reservations.single()
+        assertThat(memberReservation.paymentStatus).isNull()
+        assertThat(memberReservation.managerMemo).isNull()
+        assertThatThrownBy {
+            reservationBookingService.updateReservationManagementDetails(
+                member.id!!, crew.id!!, result.reservationId!!, PaymentStatus.UNPAID, null
+            )
+        }.isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("crew manager role")
+
+        reservationBookingService.updateReservationManagementDetails(manager.id!!, crew.id!!, result.reservationId!!, null, null)
+        val cleared = reservationBookingRepository.findById(result.reservationId!!).orElseThrow()
+        assertThat(cleared.paymentStatus).isNull()
+        assertThat(cleared.managerMemo).isNull()
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun concurrentMemberReservationsUseOptimisticLockingWithoutOversellingCapacity() {
+        val requestCount = 80
+        val capacity = 20
+        val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(5)
+        val crew = saveCrew(capacity)
+        reservationDayRepository.saveAndFlush(
+            ReservationDay(
+                crew = crew,
+                reservationDate = reservationDate
+            )
+        )
+
+        val accounts = ArrayList<Account>()
+        for (i in 0 until requestCount) {
+            accounts.add(saveMember(crew))
+        }
+
+        val ready = CountDownLatch(requestCount)
+        val start = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(requestCount)
+        val calls = accounts.map { account ->
+            Callable<ReservationBookingResult> {
+                ready.countDown()
+                start.await(5, TimeUnit.SECONDS)
+                reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate)
+            }
+        }
+
+        val futures: List<Future<ReservationBookingResult>> = calls.map { executor.submit(it) }
+        assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue()
+        start.countDown()
+
+        val results = ArrayList<ReservationBookingResult>()
+        for (future in futures) {
+            results.add(future.get(30, TimeUnit.SECONDS))
+        }
+        executor.shutdown()
+        assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue()
+
+        val reloaded = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate).orElseThrow()
+        val confirmed = reloaded.bookings.count { it.status == ReservationStatus.CONFIRMED }
+        val waiting = reloaded.bookings.count { it.status == ReservationStatus.WAITING }
+
+        assertThat(results).hasSize(requestCount)
+        assertThat(confirmed).isEqualTo(capacity)
+        assertThat(waiting).isEqualTo(requestCount - capacity)
+    }
+
+    private fun saveCrew(dailyCapacity: Int): CoreCrew {
+        return saveCrew(dailyCapacity, true, null, null, null, 7)
+    }
+
+    private fun saveCrew(
+        dailyCapacity: Int,
+        capacityLimited: Boolean,
+        reservationOpenDay: DayOfWeek?,
+        reservationOpenTime: LocalTime?,
+        reservationOpenOffsetDays: Int?,
+        reservationPeriodLimitDays: Int
+    ): CoreCrew {
+        return crewRepository.saveAndFlush(
+            CoreCrew(
+                name = "Snow Club " + SEQUENCE.incrementAndGet(),
+                status = CrewStatus.ACTIVE,
+                reservationOpenDay = reservationOpenDay,
+                reservationOpenTime = reservationOpenTime,
+                reservationOpenOffsetDays = reservationOpenOffsetDays,
+                dailyCapacity = dailyCapacity,
+                capacityLimited = capacityLimited,
+                reservationPeriodLimitDays = reservationPeriodLimitDays,
+                crewPin = "1234",
+                crewPinHash = "hashed-pin"
+            )
+        )
+    }
+
+    private fun saveMember(crew: CoreCrew): Account {
+        return saveMember(crew, CrewRole.CREW_MEMBER)
+    }
+
+    private fun saveMember(crew: CoreCrew, role: CrewRole): Account {
+        val account = accountRepository.saveAndFlush(
+            Account(
+                status = AccountStatus.ACTIVE
+            )
+        )
+        crewMembershipRepository.saveAndFlush(
+            CrewMembership(
+                account = account,
+                crew = crew,
+                role = role,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now(FIXED_CLOCK)
+            )
+        )
+        return account
+    }
+
+    private fun saveGuest(name: String, phoneNumber: String): ReservationGuest {
+        return reservationGuestRepository.saveAndFlush(
+            ReservationGuest(
+                name = "$name " + SEQUENCE.incrementAndGet(),
+                phoneNumber = phoneNumber
+            )
+        )
+    }
+
+    @TestConfiguration
+    class TransactionTemplateConfig {
+
+        @Bean
+        fun transactionTemplate(transactionManager: PlatformTransactionManager): TransactionTemplate {
+            return TransactionTemplate(transactionManager)
+        }
+    }
+
+    @TestConfiguration
+    class FixedClockConfig {
+
+        @Bean
+        fun clock(): Clock {
+            return FIXED_CLOCK
+        }
+    }
+
+    companion object {
+        private val SEQUENCE = AtomicInteger()
+        private val ZONE = ZoneId.of("Asia/Seoul")
+        private val FIXED_CLOCK: Clock = Clock.fixed(
+            Instant.parse("2026-06-03T03:00:00Z"),
+            ZONE
+        )
+    }
+}

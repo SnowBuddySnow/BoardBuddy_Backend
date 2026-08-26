@@ -1,0 +1,45 @@
+package com.boardbuddy.boardbuddyserver.crew.domain
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import jakarta.persistence.Column
+import jakarta.persistence.Entity
+import jakarta.persistence.FetchType
+import jakarta.persistence.GeneratedValue
+import jakarta.persistence.GenerationType
+import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
+import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
+import org.hibernate.annotations.CreationTimestamp
+import java.time.LocalDateTime
+
+/** An additive, crew-scoped event management grant. */
+@Entity
+@Table(
+    name = "crew_event_manager_assignments",
+    uniqueConstraints = [
+        UniqueConstraint(name = "uq_crew_event_manager_assignment", columnNames = ["crew_id", "account_id"])
+    ]
+)
+class CrewEventManagerAssignment(
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    var id: Long? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "crew_id", nullable = false)
+    var crew: CoreCrew,
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "account_id", nullable = false)
+    var account: Account,
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "granted_by_account_id", nullable = false)
+    var grantedByAccount: Account,
+
+    @CreationTimestamp
+    @Column(name = "created_at", nullable = false, updatable = false)
+    var createdAt: LocalDateTime? = null
+)

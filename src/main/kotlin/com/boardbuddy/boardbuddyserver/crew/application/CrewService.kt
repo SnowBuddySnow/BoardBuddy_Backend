@@ -1,0 +1,620 @@
+package com.boardbuddy.boardbuddyserver.crew.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
+import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication
+import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.Locale
+
+@Service
+class CrewService(
+    private val accountRepository: AccountRepository,
+    private val profileRepository: AccountProfileRepository,
+    private val crewRepository: CoreCrewRepository,
+    private val membershipRepository: CrewMembershipRepository,
+    private val applicationRepository: MembershipApplicationRepository,
+    private val bookingRepository: ReservationBookingRepository,
+    private val clock: Clock
+) {
+
+    @Transactional(readOnly = true)
+    fun getCrew(accountId: Long, crewId: Long): CrewView {
+        val account = requireAccount(accountId)
+        val crew = requireCrew(crewId)
+        val currentMembership = membershipRepository
+            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+            .orElse(null)
+        val memberships = membershipRepository.findAllByCrewAndStatus(
+            crew,
+            CrewMembershipStatus.ACTIVE
+        )
+        val captainName = memberships.stream()
+            .filter { it.role == CrewRole.CREW_CAPTAIN }
+            .map { it.account }
+            .map { profileRepository.findByAccount(it) }
+            .flatMap { it.stream() }
+            .map { it.displayName }
+            .findFirst()
+            .orElse("")
+        return CrewView.from(crew, currentMembership, captainName, memberships.size)
+    }
+
+    @Transactional(readOnly = true)
+    fun listMembers(accountId: Long, crewId: Long, managersOnly: Boolean): List<MemberView> {
+        requireCrewAccess(accountId, crewId)
+        var memberships = membershipRepository.findAllByCrewAndStatus(
+            requireCrew(crewId),
+            CrewMembershipStatus.ACTIVE
+        )
+        if (managersOnly) {
+            memberships = memberships.filter { it.hasManagerAccess() }
+        }
+        val profiles = profiles(memberships)
+        return memberships.map { membership ->
+            MemberView.from(
+                membership,
+                profiles[membership.account.id]
+            )
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun listApplications(accountId: Long, crewId: Long): List<ApplicationView> {
+        val crew = requireManagedCrew(accountId, crewId)
+        return applicationRepository
+            .findAllByCrewAndStatusOrderByCreatedAtAsc(crew, MembershipApplicationStatus.PENDING)
+            .map { application ->
+                ApplicationView.from(
+                    application,
+                    profileRepository.findByAccount(application.account).orElse(null)
+                )
+            }
+    }
+
+    @Transactional(readOnly = true)
+    fun listMyApplications(accountId: Long): List<MyApplicationView> {
+        val account = requireAccount(accountId)
+        return applicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
+            .map { MyApplicationView.from(it) }
+    }
+
+    @Transactional(readOnly = true)
+    fun discoverCrews(accountId: Long, query: String?): List<CrewDiscoveryView> {
+        requireAccount(accountId)
+        val normalizedQuery = query?.trim()?.lowercase(Locale.ROOT) ?: ""
+        return crewRepository.findAllByStatusAndApprovalStatusOrderByNameAsc(
+            CrewStatus.ACTIVE,
+            CrewApprovalStatus.APPROVED
+        ).filter { crew ->
+            normalizedQuery.isEmpty()
+                || containsIgnoreCase(crew.name, normalizedQuery)
+                || containsIgnoreCase(crew.publicCode, normalizedQuery)
+                || (crew.affiliatedSchool != null && containsIgnoreCase(crew.affiliatedSchool?.name, normalizedQuery))
+        }.map { crew ->
+            CrewDiscoveryView.from(
+                crew,
+                membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)
+            )
+        }
+    }
+
+    @Transactional
+    fun apply(accountId: Long, crewId: Long, pin: String) {
+        val account = requireAccount(accountId)
+        val crew = requireCrew(crewId)
+        if (!crew.isActive()) throw IllegalStateException("Crew is not active")
+        if (!PIN_ENCODER.matches(pin, crew.crewPinHash)) {
+            throw IllegalArgumentException("Invalid crew PIN")
+        }
+        requireSchoolVerificationIfConfigured(account, crew)
+        if (membershipRepository.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).isPresent) {
+            throw IllegalStateException("Account already belongs to a crew")
+        }
+        if (applicationRepository.existsByAccountAndCrewAndStatus(
+                account,
+                crew,
+                MembershipApplicationStatus.PENDING
+            )
+        ) {
+            throw IllegalStateException("A pending application already exists")
+        }
+        applicationRepository.save(
+            MembershipApplication(
+                account = account,
+                crew = crew,
+                status = MembershipApplicationStatus.PENDING
+            )
+        )
+    }
+
+    @Transactional
+    fun withdrawApplication(accountId: Long, applicationId: Long) {
+        val account = requireAccount(accountId)
+        val application = applicationRepository.findByIdAndAccount(applicationId, account)
+            .orElseThrow { ResourceNotFoundException("Crew application not found") }
+        application.cancel(LocalDateTime.now(clock))
+    }
+
+    @Transactional
+    fun processApplication(accountId: Long, crewId: Long, applicationId: Long, approve: Boolean) {
+        val crew = requireManagedCrew(accountId, crewId)
+        val processorAccount = requireAccount(accountId)
+        val processor = membershipRepository
+            .findByAccountAndCrewAndStatus(processorAccount, crew, CrewMembershipStatus.ACTIVE)
+            .orElseThrow { ForbiddenException("Crew manager membership required") }
+        val application = applicationRepository.findById(applicationId)
+            .filter { it.crew.id == crewId }
+            .orElseThrow { ResourceNotFoundException("Crew application not found") }
+        val now = LocalDateTime.now(clock)
+        if (approve) {
+            requireSchoolVerificationIfConfigured(application.account, crew)
+            if (membershipRepository.findByAccountAndStatus(
+                    application.account,
+                    CrewMembershipStatus.ACTIVE
+                ).isPresent
+            ) {
+                throw IllegalStateException("Applicant already belongs to a crew")
+            }
+            membershipRepository.save(
+                CrewMembership(
+                    account = application.account,
+                    crew = crew,
+                    role = CrewRole.CREW_MEMBER,
+                    status = CrewMembershipStatus.ACTIVE,
+                    joinedAt = now
+                )
+            )
+            application.approve(processor, now)
+        } else {
+            application.reject(processor, now)
+        }
+    }
+
+    @Transactional
+    fun update(accountId: Long, crewId: Long, command: UpdateCrewCommand) {
+        val actor = requireManagedMembership(accountId, crewId)
+        val crew = actor.crew
+        val captain = actor.role == CrewRole.CREW_CAPTAIN
+        val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
+        crew.updateSettings(
+            updatedName,
+            command.reservationOpenDay,
+            command.reservationOpenTime,
+            command.reservationOpenOffsetDays,
+            command.reservationPeriodLimitDays,
+            command.dailyCapacity,
+            command.capacityLimited,
+            command.schoolVerificationRequired
+        )
+    }
+
+    @Transactional
+    fun resetPin(accountId: Long, crewId: Long): String {
+        val crew = requireCaptain(accountId, crewId).crew
+        val pin = CrewPinGenerator.generate()
+        crew.resetPin(pin, PIN_ENCODER.encode(pin)!!)
+        return pin
+    }
+
+    @Transactional
+    fun promote(accountId: Long, crewId: Long, targetAccountId: Long) {
+        requireCaptain(accountId, crewId)
+        val target = membershipRepository.findByAccountAndCrewAndStatus(
+            requireAccount(targetAccountId),
+            requireCrew(crewId),
+            CrewMembershipStatus.ACTIVE
+        ).orElseThrow { ResourceNotFoundException("Crew member not found") }
+        target.updateManagerAccess(true)
+        if (target.role != CrewRole.CREW_CAPTAIN) {
+            target.changeRole(CrewRole.CREW_MANAGER)
+        }
+    }
+
+    @Transactional
+    fun demote(accountId: Long, crewId: Long, targetAccountId: Long) {
+        requireCaptain(accountId, crewId)
+        val target = membershipRepository.findByAccountAndCrewAndStatus(
+            requireAccount(targetAccountId),
+            requireCrew(crewId),
+            CrewMembershipStatus.ACTIVE
+        ).orElseThrow { ResourceNotFoundException("Crew manager not found") }
+        if (target.role == CrewRole.CREW_CAPTAIN) {
+            target.updateManagerAccess(false)
+            return
+        }
+        target.updateManagerAccess(false)
+        target.changeRole(CrewRole.CREW_MEMBER)
+    }
+
+    @Transactional(readOnly = true)
+    fun usage(accountId: Long, crewId: Long): List<UsageView> {
+        requireManagedCrew(accountId, crewId)
+        val counts = bookingRepository
+            .findAllByReservationDayCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
+            .filter { it.participantAccount != null }
+            .groupingBy { it.participantAccount!!.id!! }
+            .eachCount()
+        return listMembers(accountId, crewId, false).map { member ->
+            UsageView(
+                user_id = member.user_id,
+                name = member.name,
+                usage_count = counts[member.user_id]?.toLong() ?: 0L,
+                profile_image_url = null
+            )
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun calendar(accountId: Long, crewId: Long, date: LocalDate, includeMine: Boolean): CalendarView {
+        requireCrewAccess(accountId, crewId)
+        val crew = requireCrew(crewId)
+        val monthBookings = bookingRepository
+            .findAllByReservationDayCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
+            .filter { booking ->
+                val reservationDate = booking.reservationDay.reservationDate
+                reservationDate.year == date.year && reservationDate.month == date.month
+            }
+        val confirmedByDate = monthBookings.filter { it.isConfirmed() }
+            .groupingBy { it.reservationDay.reservationDate }
+            .eachCount()
+        val capacity = maxOf(1, crew.dailyCapacity)
+        val days = confirmedByDate.entries.sortedBy { it.key }.map { entry ->
+            CalendarDayView(
+                date = entry.key,
+                occupancy_status = occupancy(entry.value.toLong(), capacity)
+            )
+        }
+        val mine = if (includeMine) {
+            monthBookings.filter { booking ->
+                booking.participantAccount != null && booking.participantAccount?.id == accountId
+            }.map { CalendarReservationView.from(it) }
+        } else {
+            listOf()
+        }
+        return CalendarView(days, mine)
+    }
+
+    @Transactional(readOnly = true)
+    fun myCalendar(accountId: Long, crewId: Long, date: LocalDate): MyCalendarView {
+        val calendar = calendar(accountId, crewId, date, true)
+        val usageCount = bookingRepository
+            .findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
+                accountId,
+                ReservationStatus.CANCELED
+            ).count { booking -> booking.reservationDay.crew.id == crewId }
+            .toLong()
+        return MyCalendarView(calendar.my_reservations, usageCount)
+    }
+
+    private fun occupancy(confirmedCount: Long, capacity: Int): String {
+        val ratio = confirmedCount.toDouble() / capacity
+        if (ratio >= 0.8) return "HIGH"
+        if (ratio >= 0.5) return "MEDIUM"
+        return "LOW"
+    }
+
+    private fun profiles(memberships: List<CrewMembership>): Map<Long, AccountProfile> {
+        return memberships.mapNotNull { it.account.id }
+            .let { accountIds ->
+                if (accountIds.isEmpty()) emptyMap()
+                else profileRepository.findByAccountIdIn(accountIds).associateBy { it.accountId!! }
+            }
+    }
+
+    private fun requireCrewAccess(accountId: Long, crewId: Long) {
+        val account = requireAccount(accountId)
+        val crew = requireCrew(crewId)
+        if (!crew.isActive() && membershipRepository
+                .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+                .isEmpty
+        ) {
+            throw ForbiddenException("Crew access is required")
+        }
+    }
+
+    private fun requireManagedCrew(accountId: Long, crewId: Long): CoreCrew {
+        return requireManagedMembership(accountId, crewId).crew
+    }
+
+    private fun requireManagedMembership(accountId: Long, crewId: Long): CrewMembership {
+        val membership = membershipRepository.findByAccountAndCrewAndStatus(
+            requireAccount(accountId),
+            requireCrew(crewId),
+            CrewMembershipStatus.ACTIVE
+        ).orElseThrow { ForbiddenException("Crew manager membership required") }
+        if (!membership.hasManagerAccess()) {
+            throw ForbiddenException("Crew manager membership required")
+        }
+        return membership
+    }
+
+    private fun requireCaptain(accountId: Long, crewId: Long): CrewMembership {
+        val membership = membershipRepository.findByAccountAndCrewAndStatus(
+            requireAccount(accountId),
+            requireCrew(crewId),
+            CrewMembershipStatus.ACTIVE
+        ).orElseThrow { ForbiddenException("Crew captain membership required") }
+        if (membership.role != CrewRole.CREW_CAPTAIN) {
+            throw ForbiddenException("Crew captain membership required")
+        }
+        return membership
+    }
+
+    private fun requireAccount(id: Long): Account {
+        return accountRepository.findById(id)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+    }
+
+    private fun requireCrew(id: Long): CoreCrew {
+        return crewRepository.findById(id)
+            .orElseThrow { ResourceNotFoundException("Crew not found") }
+    }
+
+    private fun firstNonBlank(first: String?, second: String?): String? {
+        if (!first.isNullOrBlank()) return first
+        return if (!second.isNullOrBlank()) second else null
+    }
+
+    private fun containsIgnoreCase(value: String?, normalizedQuery: String): Boolean {
+        return value != null && value.lowercase(Locale.ROOT).contains(normalizedQuery)
+    }
+
+    private fun requireSchoolVerificationIfConfigured(account: Account, crew: CoreCrew) {
+        if (crew.isSchoolVerificationRequired() && account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
+            throw IllegalStateException("School verification is required to join this crew")
+        }
+    }
+
+    companion object {
+        private val PIN_ENCODER = BCryptPasswordEncoder()
+    }
+
+    data class UpdateCrewCommand(
+        val name: String?,
+        val crewName: String?,
+        val reservationOpenDay: DayOfWeek?,
+        val reservationOpenTime: LocalTime?,
+        val reservationOpenOffsetDays: Int?,
+        val reservationPeriodLimitDays: Int?,
+        val dailyCapacity: Int?,
+        val capacityLimited: Boolean?,
+        val schoolVerificationRequired: Boolean?
+    )
+
+    data class CrewView(
+        val crewId: Long?,
+        val crew_id: Long?,
+        val crewCode: String,
+        val crewName: String,
+        val name: String,
+        val univ: String,
+        val status: String,
+        val role: String?,
+        val crewPin: String?,
+        val reservation_day: DayOfWeek?,
+        val reservation_time: LocalTime?,
+        val reservation_offset: Int?,
+        val reservationOpenDay: DayOfWeek?,
+        val reservationOpenTime: LocalTime?,
+        val reservationOpenOffsetDays: Int?,
+        val reservationPeriodLimitDays: Int,
+        val dailyCapacity: Int,
+        val created_at: LocalDateTime?,
+        val updated_at: LocalDateTime?,
+        val president_name: String,
+        val member_count: Int,
+        val profile_image_url: String?,
+        val isCapacityLimited: Boolean,
+        val kusbfAssociated: Boolean,
+        val seasonHouseActive: Boolean,
+        val schoolVerificationRequired: Boolean
+    ) {
+        companion object {
+            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int): CrewView {
+                return CrewView(
+                    crewId = crew.id,
+                    crew_id = crew.id,
+                    crewCode = crew.publicCode ?: "",
+                    crewName = crew.name,
+                    name = crew.name,
+                    univ = crew.affiliatedSchool?.name ?: "",
+                    status = crew.status.name,
+                    role = membership?.role?.name,
+                    crewPin = if (membership?.role == CrewRole.CREW_CAPTAIN) crew.crewPin else null,
+                    reservation_day = crew.reservationOpenDay,
+                    reservation_time = crew.reservationOpenTime,
+                    reservation_offset = crew.reservationOpenOffsetDays,
+                    reservationOpenDay = crew.reservationOpenDay,
+                    reservationOpenTime = crew.reservationOpenTime,
+                    reservationOpenOffsetDays = crew.reservationOpenOffsetDays,
+                    reservationPeriodLimitDays = crew.reservationPeriodLimitDays,
+                    dailyCapacity = crew.dailyCapacity,
+                    created_at = crew.createdAt,
+                    updated_at = crew.updatedAt,
+                    president_name = captainName,
+                    member_count = memberCount,
+                    profile_image_url = crew.profileImageUrl,
+                    isCapacityLimited = java.lang.Boolean.TRUE == crew.capacityLimited,
+                    kusbfAssociated = crew.isKusbfAssociated(),
+                    seasonHouseActive = crew.isSeasonHouseActive(),
+                    schoolVerificationRequired = crew.isSchoolVerificationRequired()
+                )
+            }
+        }
+    }
+
+    data class MemberView(
+        val user_id: Long?,
+        val user_code: String,
+        val name: String,
+        val student_id: String,
+        val role: String
+    ) {
+        companion object {
+            fun from(membership: CrewMembership, profile: AccountProfile?): MemberView {
+                return MemberView(
+                    user_id = membership.account.id,
+                    user_code = membership.account.publicCode ?: "",
+                    name = profile?.displayName ?: "",
+                    student_id = profile?.studentNumber ?: "",
+                    role = membership.role.name
+                )
+            }
+        }
+    }
+
+    data class ApplicationView(
+        val applicationId: Long?,
+        val applicationCode: String,
+        val userId: Long?,
+        val userCode: String,
+        val userName: String,
+        val userType: String,
+        val schoolName: String,
+        val studentId: String,
+        val universityVerificationStatus: String,
+        val profileImageUrl: String?,
+        val status: String,
+        val created_at: LocalDateTime?
+    ) {
+        companion object {
+            fun from(application: MembershipApplication, profile: AccountProfile?): ApplicationView {
+                return ApplicationView(
+                    applicationId = application.id,
+                    applicationCode = application.publicCode ?: "",
+                    userId = application.account.id,
+                    userCode = application.account.publicCode ?: "",
+                    userName = profile?.displayName ?: "",
+                    userType = application.account.userType.name,
+                    schoolName = profile?.school?.name ?: "",
+                    studentId = profile?.studentNumber ?: "",
+                    universityVerificationStatus = application.account.universityVerificationStatus.name,
+                    profileImageUrl = null,
+                    status = application.status.name,
+                    created_at = application.createdAt
+                )
+            }
+        }
+    }
+
+    data class MyApplicationView(
+        val application_id: Long?,
+        val application_code: String,
+        val crew_id: Long?,
+        val crew_code: String,
+        val crew_name: String,
+        val status: String,
+        val created_at: LocalDateTime?,
+        val processed_at: LocalDateTime?
+    ) {
+        companion object {
+            fun from(application: MembershipApplication): MyApplicationView {
+                return MyApplicationView(
+                    application_id = application.id,
+                    application_code = application.publicCode ?: "",
+                    crew_id = application.crew.id,
+                    crew_code = application.crew.publicCode ?: "",
+                    crew_name = application.crew.name,
+                    status = application.status.name,
+                    created_at = application.createdAt,
+                    processed_at = application.processedAt
+                )
+            }
+        }
+    }
+
+    data class CrewDiscoveryView(
+        val crewId: Long?,
+        val crewCode: String,
+        val crewName: String,
+        val schoolId: Long?,
+        val schoolName: String?,
+        val memberCount: Long,
+        val profileImageUrl: String?,
+        val schoolVerificationRequired: Boolean
+    ) {
+        companion object {
+            fun from(crew: CoreCrew, memberCount: Long): CrewDiscoveryView {
+                return CrewDiscoveryView(
+                    crewId = crew.id,
+                    crewCode = crew.publicCode ?: "",
+                    crewName = crew.name,
+                    schoolId = crew.affiliatedSchool?.id,
+                    schoolName = crew.affiliatedSchool?.name,
+                    memberCount = memberCount,
+                    profileImageUrl = crew.profileImageUrl,
+                    schoolVerificationRequired = crew.isSchoolVerificationRequired()
+                )
+            }
+        }
+    }
+
+    data class UsageView(
+        val user_id: Long?,
+        val name: String,
+        val usage_count: Long,
+        val profile_image_url: String?
+    )
+
+    data class CalendarDayView(
+        val date: LocalDate,
+        val occupancy_status: String
+    )
+
+    data class CalendarReservationView(
+        val date: LocalDate,
+        val status: String,
+        val reservation_id: Long?,
+        val reservation_code: String,
+        val waiting_order: Int?,
+        val teaching: Boolean
+    ) {
+        companion object {
+            fun from(booking: ReservationBooking): CalendarReservationView {
+                return CalendarReservationView(
+                    date = booking.reservationDay.reservationDate,
+                    status = booking.status.name.lowercase(Locale.ROOT),
+                    reservation_id = booking.id,
+                    reservation_code = booking.publicCode ?: "",
+                    waiting_order = booking.waitlistPosition,
+                    teaching = java.lang.Boolean.TRUE == booking.teachingRequested
+                )
+            }
+        }
+    }
+
+    data class CalendarView(
+        val calendar: List<CalendarDayView>,
+        val my_reservations: List<CalendarReservationView>
+    )
+
+    data class MyCalendarView(
+        val my_reservations: List<CalendarReservationView>,
+        val usage_count: Long
+    )
+}

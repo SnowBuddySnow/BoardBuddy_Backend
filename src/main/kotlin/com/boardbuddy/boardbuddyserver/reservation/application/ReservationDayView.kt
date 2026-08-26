@@ -1,0 +1,70 @@
+package com.boardbuddy.boardbuddyserver.reservation.application
+
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import java.time.LocalDate
+
+data class ReservationDayView(
+    val reservationDayId: Long?,
+    val crewId: Long?,
+    val reservationDate: LocalDate,
+    val capacityLimited: Boolean?,
+    val capacity: Int?,
+    val confirmedCount: Long,
+    val waitingCount: Long,
+    val canManageReservations: Boolean,
+    val reservations: List<ReservationBookingView>
+) {
+    companion object {
+        fun from(reservationDay: ReservationDay, canManageReservations: Boolean): ReservationDayView {
+            return ReservationDayView(
+                reservationDayId = reservationDay.id,
+                crewId = reservationDay.crew.id,
+                reservationDate = reservationDay.reservationDate,
+                capacityLimited = reservationDay.crew.capacityLimited,
+                capacity = reservationDay.crew.dailyCapacity,
+                confirmedCount = reservationDay.confirmedCount(),
+                waitingCount = reservationDay.waitingCount(),
+                canManageReservations = canManageReservations,
+                reservations = reservationDay.bookings
+                    .sortedWith(
+                        compareBy<ReservationBooking> { it.status }
+                            .thenBy(nullsLast()) { it.waitlistPosition }
+                            .thenBy(nullsLast()) { it.createdAt }
+                            .thenBy(nullsLast()) { it.id }
+                    )
+                    .map { booking -> ReservationBookingView.from(booking, canManageReservations) }
+            )
+        }
+    }
+
+    data class ReservationBookingView(
+        val reservationId: Long?,
+        val reservationCode: String?,
+        val participantAccountId: Long?,
+        val guestId: Long?,
+        val requestedByAccountId: Long?,
+        val status: ReservationStatus,
+        val waitlistPosition: Int?,
+        val paymentStatus: PaymentStatus?,
+        val managerMemo: String?
+    ) {
+        companion object {
+            fun from(booking: ReservationBooking, includeManagementDetails: Boolean): ReservationBookingView {
+                return ReservationBookingView(
+                    reservationId = booking.id,
+                    reservationCode = booking.publicCode,
+                    participantAccountId = booking.participantAccount?.id,
+                    guestId = booking.guest?.id,
+                    requestedByAccountId = booking.requestedByAccount.id,
+                    status = booking.status,
+                    waitlistPosition = booking.waitlistPosition,
+                    paymentStatus = if (includeManagementDetails) booking.paymentStatus else null,
+                    managerMemo = if (includeManagementDetails) booking.managerMemo else null
+                )
+            }
+        }
+    }
+}
