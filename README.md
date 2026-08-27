@@ -32,8 +32,9 @@ docker compose config
 docker compose up -d boardbuddy-mysql
 ```
 
-Atlas schema changes are intentionally not applied during application startup. Reconcile the
-database first, review the proposed SQL, and then start the backend:
+Atlas schema changes are intentionally not applied during application startup. Hibernate validates
+the result and refuses to start when an Atlas apply was missed or incomplete. Reconcile the database
+first, review the proposed SQL, and then start the backend:
 
 ```bash
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'

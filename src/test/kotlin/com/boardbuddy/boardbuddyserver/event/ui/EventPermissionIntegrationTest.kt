@@ -85,7 +85,7 @@ class EventPermissionIntegrationTest {
             registry.add("spring.datasource.username", mysql::getUsername)
             registry.add("spring.datasource.password", mysql::getPassword)
             registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)
-            registry.add("spring.jpa.hibernate.ddl-auto") { "none" }
+            registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
             registry.add("spring.jpa.database-platform") { "org.hibernate.dialect.MySQLDialect" }
             registry.add("spring.jpa.properties.hibernate.dialect") { "org.hibernate.dialect.MySQLDialect" }
         }

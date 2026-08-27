@@ -81,10 +81,10 @@ class ReservationBooking(
     var promotedAt: LocalDateTime? = null,
 
     @Column(name = "active_participant_key", insertable = false, updatable = false)
-    var activeParticipantKey: Int? = null,
+    var activeParticipantKey: Byte? = null,
 
     @Column(name = "active_guest_key", insertable = false, updatable = false)
-    var activeGuestKey: Int? = null,
+    var activeGuestKey: Byte? = null,
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)

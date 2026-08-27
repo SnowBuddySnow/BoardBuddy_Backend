@@ -51,6 +51,7 @@ CREATE TABLE `reservations` (
   KEY `idx_reservations_requested_by` (`requested_by_account_id`,`created_at`),
   KEY `idx_reservations_day_status_waitlist` (`reservation_day_id`,`status`,`waitlist_position`,`created_at`),
   KEY `idx_reservations_active_participant` (`participant_account_id`,`active_participant_key`),
+  KEY `idx_reservations_participant_created` (`participant_account_id`,`created_at`),
   KEY `idx_reservations_active_guest` (`guest_id`,`active_guest_key`),
   CONSTRAINT `fk_reservations_day` FOREIGN KEY (`reservation_day_id`) REFERENCES `reservation_days` (`id`),
   CONSTRAINT `fk_reservations_guest` FOREIGN KEY (`guest_id`) REFERENCES `guests` (`id`),

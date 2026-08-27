@@ -159,6 +159,7 @@ CREATE TABLE `crew_memberships` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_crew_memberships_active_account` (`account_id`,`active_key`),
   UNIQUE KEY `uq_crew_memberships_active_crew_account` (`crew_id`,`account_id`,`active_key`),
+  KEY `idx_crew_memberships_account_created` (`account_id`,`created_at`),
   KEY `idx_crew_memberships_crew_status` (`crew_id`,`status`),
   CONSTRAINT `fk_crew_memberships_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_crew_memberships_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),

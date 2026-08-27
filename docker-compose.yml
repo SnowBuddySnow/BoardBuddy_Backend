@@ -13,7 +13,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://boardbuddy-mysql:3306/${MYSQL_DATABASE:-boardbuddy}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-boardbuddy}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
-      SPRING_JPA_HIBERNATE_DDL_AUTO: none
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:-}
       SCHOOL_IMPORT_ENABLED: ${SCHOOL_IMPORT_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}

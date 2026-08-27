@@ -95,6 +95,7 @@ CREATE TABLE notification_deliveries (
 CREATE INDEX idx_notifications_feed ON notification_messages (published_at DESC, id DESC);
 CREATE INDEX idx_notification_account_targets_account ON notification_account_targets (account_id, notification_id);
 CREATE INDEX idx_notification_deliveries_pending ON notification_deliveries (status, created_at);
+CREATE INDEX idx_notification_receipts_account_created ON notification_receipts (account_id, created_at, notification_id);
 CREATE TABLE notification_crew_targets (
     id BIGINT NOT NULL AUTO_INCREMENT,
     notification_id BIGINT NOT NULL,

@@ -1,8 +1,9 @@
 # Declarative Database Schema
 
-Atlas owns the production schema. Hibernate uses `ddl-auto: none` and must not create or alter
-production objects. Git history for the desired SQL files is the schema history; this project does
-not maintain Atlas or Flyway versioned migration files.
+Atlas owns the production schema. Hibernate uses `ddl-auto: validate`: it must not create or alter
+production objects, but it prevents the application from starting against a missed or partially
+applied schema change. Git history for the desired SQL files is the schema history; this project
+does not maintain Atlas or Flyway versioned migration files.
 
 ## Source Layout
 
@@ -69,9 +70,9 @@ atlas schema apply --env deploy
 
 Archive the reviewed command output with the release record, take and verify a database backup,
 apply during the approved window, and start the application only after Atlas succeeds. Application
-startup never applies schema changes. Legacy `atlas_schema_revisions` and `flyway_schema_history`
-tables are excluded from declarative management so Atlas does not propose dropping deployment
-metadata unexpectedly.
+startup never applies schema changes; it only validates the result. Legacy `atlas_schema_revisions`
+and `flyway_schema_history` tables are excluded from declarative management so Atlas does not
+propose dropping deployment metadata unexpectedly.
 
 ## Destructive Changes
 

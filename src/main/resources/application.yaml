@@ -8,7 +8,8 @@ spring:
     password: ${DB_PASSWORD:boardbuddy}
   jpa:
     hibernate:
-      ddl-auto: none
+      # Atlas owns mutations; Hibernate only verifies that the applied schema matches the entities.
+      ddl-auto: validate
     show-sql: false  # SQL 쿼리 로그 비활성화 (성능 및 로그 가독성 향상)
     properties:
       hibernate:

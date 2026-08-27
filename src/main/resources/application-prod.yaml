@@ -9,7 +9,8 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: none
+      # Fail startup when the Atlas apply was missed or only partially completed.
+      ddl-auto: validate
     show-sql: false  # 프로덕션에서는 SQL 로그 비활성화
     properties:
       hibernate:
