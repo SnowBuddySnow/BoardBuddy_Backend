@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import java.time.LocalDateTime
 
 interface PhoneVerificationChallengeRepository : JpaRepository<PhoneVerificationChallenge, String> {
+    fun findAllByRequestedAccountIdOrderByCreatedAtAsc(accountId: Long): List<PhoneVerificationChallenge>
     fun countByRequestedAccountIdAndCreatedAtAfter(accountId: Long, after: LocalDateTime): Long
     fun countByNormalizedPhoneNumberAndCreatedAtAfter(phoneNumber: String, after: LocalDateTime): Long
 }

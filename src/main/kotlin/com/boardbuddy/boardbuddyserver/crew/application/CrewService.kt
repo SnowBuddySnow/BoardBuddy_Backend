@@ -161,6 +161,19 @@ class CrewService(
     }
 
     @Transactional
+    fun leaveCrew(accountId: Long, crewId: Long) {
+        val account = requireAccount(accountId)
+        val crew = requireCrew(crewId)
+        val membership = membershipRepository
+            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+            .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
+        if (membership.role == CrewRole.CREW_CAPTAIN) {
+            throw IllegalStateException("Crew captain must transfer captaincy before leaving the crew")
+        }
+        membership.leave(LocalDateTime.now(clock))
+    }
+
+    @Transactional
     fun processApplication(accountId: Long, crewId: Long, applicationId: Long, approve: Boolean) {
         val crew = requireManagedCrew(accountId, crewId)
         val processorAccount = requireAccount(accountId)

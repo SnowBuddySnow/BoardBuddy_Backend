@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.application.PersonalDataExportService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
@@ -31,7 +32,8 @@ class UserController(
     private val socialIdentityRepository: SocialIdentityRepository,
     private val phoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val membershipRepository: CrewMembershipRepository,
-    private val bookingRepository: ReservationBookingRepository
+    private val bookingRepository: ReservationBookingRepository,
+    private val personalDataExportService: PersonalDataExportService
 ) {
 
     @GetMapping("/me")
@@ -58,6 +60,13 @@ class UserController(
             )
             .map { MyReservationResponse.from(it) }
         return ApiResponse.success(200, "Current reservations", reservations)
+    }
+
+    @GetMapping("/me/personal-data")
+    fun personalData(
+        @CurrentAccount accountId: Long
+    ): ApiResponse<PersonalDataExportService.PersonalDataExport> {
+        return ApiResponse.success(200, "Personal data export", personalDataExportService.export(accountId))
     }
 
     @DeleteMapping("/me")

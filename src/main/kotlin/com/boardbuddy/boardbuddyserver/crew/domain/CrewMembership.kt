@@ -74,4 +74,13 @@ class CrewMembership(
     fun hasManagerAccess(): Boolean {
         return managerAccess || role == CrewRole.CREW_MANAGER
     }
+
+    fun leave(leftAt: LocalDateTime) {
+        if (status != CrewMembershipStatus.ACTIVE) {
+            throw IllegalStateException("Only an active crew membership can be left")
+        }
+        status = CrewMembershipStatus.LEFT
+        managerAccess = false
+        this.leftAt = leftAt
+    }
 }

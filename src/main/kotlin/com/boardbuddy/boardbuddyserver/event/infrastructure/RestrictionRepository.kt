@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.JpaRepository
 import java.time.LocalDateTime
 
 interface RestrictionRepository : JpaRepository<Restriction, Long> {
+    fun findAllByAccountIdOrderByCreatedAtAsc(accountId: Long): List<Restriction>
+
     fun existsByAccountAndTypeAndStatusAndStartsAtLessThanEqualAndEndsAtAfter(
         account: Account,
         type: RestrictionType,

@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import java.util.Optional
 
 interface EventOrganizerGroupInvitationRepository : JpaRepository<EventOrganizerGroupInvitation, Long> {
+    fun findAllByInvitedAccountIdOrderByCreatedAtAsc(accountId: Long): List<EventOrganizerGroupInvitation>
     fun findByInvitedAccountIdAndStatusOrderByCreatedAtDesc(
         accountId: Long,
         status: OrganizerGroupInvitationStatus

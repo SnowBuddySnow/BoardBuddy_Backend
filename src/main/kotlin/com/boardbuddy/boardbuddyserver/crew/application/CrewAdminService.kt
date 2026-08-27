@@ -44,7 +44,7 @@ class CrewAdminService(
         val requesterDetails = profileRepository.findAllById(requesterIds).associate { profile ->
             profile.accountId!! to toRequesterDetails(profile)
         }
-        val schoolList = if (developerAccess) schoolRepository.findAll() else listOf()
+        val schoolList = if (developerAccess) schoolRepository.findAllByActiveTrue() else listOf()
         return AdminCrewData(
             crews = visibleCrews.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }),
             schools = schoolList.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }),

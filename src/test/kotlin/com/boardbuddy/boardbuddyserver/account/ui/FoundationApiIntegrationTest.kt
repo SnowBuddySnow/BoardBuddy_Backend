@@ -189,6 +189,60 @@ class FoundationApiIntegrationTest {
     }
 
     @Test
+    fun personalDataExportIncludesCrewHistoryAndMemberCanLeaveCrew() {
+        val account = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val crew = crewRepository.saveAndFlush(
+            CoreCrew(
+                name = "Personal Export Crew",
+                status = CrewStatus.ACTIVE,
+                dailyCapacity = 1,
+                capacityLimited = false,
+                reservationPeriodLimitDays = 0,
+                crewPin = "1234",
+                crewPinHash = "hash"
+            )
+        )
+        val membership = crewMembershipRepository.saveAndFlush(
+            CrewMembership(
+                account = account,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                managerAccess = true,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now().minusDays(1)
+            )
+        )
+
+        mockMvc.perform(
+            get("/api/users/me/personal-data")
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.account.accountId").value(account.id))
+            .andExpect(jsonPath("$.data.crewMemberships[0].crewCode").value(crew.publicCode))
+            .andExpect(jsonPath("$.data.crewMemberships[0].status").value("ACTIVE"))
+
+        mockMvc.perform(
+            delete("/api/crews/{crewId}/membership", crew.id)
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+
+        val departed = crewMembershipRepository.findById(membership.id!!).orElseThrow()
+        assertThat(departed.status).isEqualTo(CrewMembershipStatus.LEFT)
+        assertThat(departed.managerAccess).isFalse()
+        assertThat(departed.leftAt).isNotNull()
+
+        mockMvc.perform(
+            get("/api/users/me/personal-data")
+                .header("Authorization", bearer(account))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.crewMemberships[0].status").value("LEFT"))
+            .andExpect(jsonPath("$.data.crewMemberships[0].leftAt").isNotEmpty)
+    }
+
+    @Test
     fun developerCanCompleteAndCleanupDisposableSignupAuditThroughProductionRoutes() {
         val developer = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         val school = schoolRepository.saveAndFlush(School(name = "Signup Audit University", active = true))

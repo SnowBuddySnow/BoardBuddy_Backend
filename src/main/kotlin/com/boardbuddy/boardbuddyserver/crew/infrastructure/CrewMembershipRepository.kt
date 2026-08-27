@@ -28,6 +28,8 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
 
     fun findAllByAccountIdAndStatus(accountId: Long, status: CrewMembershipStatus): List<CrewMembership>
 
+    fun findAllByAccountIdOrderByCreatedAtAsc(accountId: Long): List<CrewMembership>
+
     fun findAllByAccountIdInAndStatus(
         accountIds: Collection<Long>,
         status: CrewMembershipStatus

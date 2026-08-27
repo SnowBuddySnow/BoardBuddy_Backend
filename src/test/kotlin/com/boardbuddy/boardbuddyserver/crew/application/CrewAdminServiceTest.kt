@@ -247,7 +247,7 @@ class CrewAdminServiceTest {
         whenever(accountRepository.findById(99L)).thenReturn(Optional.of(developer))
         whenever(schoolManagementDeveloperAccess.isDeveloper(99L)).thenReturn(true)
         whenever(crewRepository.findAll()).thenReturn(listOf(crew))
-        whenever(schoolRepository.findAll()).thenReturn(listOf(school))
+        whenever(schoolRepository.findAllByActiveTrue()).thenReturn(listOf(school))
         whenever(profileRepository.findAllById(listOf(requester.id!!))).thenReturn(listOf(requesterProfile))
 
         val data = service.getAdminData(99L, false)

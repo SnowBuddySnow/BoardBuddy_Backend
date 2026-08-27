@@ -4,5 +4,6 @@ import com.boardbuddy.boardbuddyserver.notification.domain.NotificationAccountTa
 import org.springframework.data.jpa.repository.JpaRepository
 
 interface NotificationAccountTargetRepository : JpaRepository<NotificationAccountTarget, Long> {
+    fun findAllByAccountIdOrderByNotificationPublishedAtAsc(accountId: Long): List<NotificationAccountTarget>
     fun existsByNotification_IdAndAccount_Id(notificationId: Long, accountId: Long): Boolean
 }

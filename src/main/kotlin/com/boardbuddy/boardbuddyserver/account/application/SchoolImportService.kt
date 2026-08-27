@@ -31,6 +31,25 @@ class SchoolImportService(
     @Value("\${boardbuddy.school-management.import-enabled:false}")
     private var importEnabled: Boolean = false
 
+    @Transactional(readOnly = true)
+    fun listSchools(accountId: Long): List<SchoolCatalogItem> {
+        requireAccess(accountId)
+        return schoolRepository.findAll()
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            .map { school ->
+                SchoolCatalogItem(
+                    schoolCode = school.publicCode ?: "",
+                    name = school.name,
+                    active = school.active,
+                    aliases = aliasRepository.findAllBySchoolOrderByAliasAsc(school).map { it.alias },
+                    emailDomains = emailDomainRepository.findAllBySchoolOrderByDomainAsc(school).map { it.domain },
+                    externalIdentifiers = externalIdentifierRepository
+                        .findAllBySchoolOrderByAuthorityAscExternalIdAsc(school)
+                        .associate { it.authority to it.externalId }
+                )
+            }
+    }
+
     @Transactional
     fun importSchools(accountId: Long, inputs: List<SchoolInput>?, dryRun: Boolean): ImportResult {
         requireAccess(accountId)
@@ -277,6 +296,15 @@ class SchoolImportService(
         val schoolCode: String?,
         val name: String,
         val action: String,
+        val aliases: List<String>,
+        val emailDomains: List<String>,
+        val externalIdentifiers: Map<String, String>
+    )
+
+    data class SchoolCatalogItem(
+        val schoolCode: String,
+        val name: String,
+        val active: Boolean,
         val aliases: List<String>,
         val emailDomains: List<String>,
         val externalIdentifiers: Map<String, String>

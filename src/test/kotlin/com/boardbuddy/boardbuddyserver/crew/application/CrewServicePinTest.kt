@@ -23,7 +23,9 @@ import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.Optional
 
 @ExtendWith(MockitoExtension::class)
@@ -76,6 +78,32 @@ class CrewServicePinTest {
         assertThatThrownBy { service.resetPin(fixture.account.id!!, fixture.crew.id!!) }
             .isInstanceOf(ForbiddenException::class.java)
             .hasMessageContaining("captain")
+    }
+
+    @Test
+    fun memberCanLeaveCrew() {
+        val fixture = prepare(CrewRole.CREW_MEMBER)
+        val leftAt = Instant.parse("2026-08-28T03:00:00Z")
+        `when`(clock.instant()).thenReturn(leftAt)
+        `when`(clock.zone).thenReturn(ZoneOffset.UTC)
+
+        service.leaveCrew(fixture.account.id!!, fixture.crew.id!!)
+
+        assertThat(fixture.membership.status).isEqualTo(CrewMembershipStatus.LEFT)
+        assertThat(fixture.membership.managerAccess).isFalse()
+        assertThat(fixture.membership.leftAt).isEqualTo(LocalDateTime.ofInstant(leftAt, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun captainMustTransferCaptaincyBeforeLeavingCrew() {
+        val fixture = prepare(CrewRole.CREW_CAPTAIN)
+
+        assertThatThrownBy { service.leaveCrew(fixture.account.id!!, fixture.crew.id!!) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("transfer captaincy")
+
+        assertThat(fixture.membership.status).isEqualTo(CrewMembershipStatus.ACTIVE)
+        assertThat(fixture.membership.leftAt).isNull()
     }
 
     private fun prepare(role: CrewRole): Fixture {

@@ -10,6 +10,8 @@ import java.util.Optional
 
 interface EventOrganizerGroupInviteLinkRepository : JpaRepository<EventOrganizerGroupInviteLink, Long> {
 
+    fun findAllByCreatedByAccountIdOrderByCreatedAtAsc(accountId: Long): List<EventOrganizerGroupInviteLink>
+
     fun findByEventOrganizerGroupIdOrderByCreatedAtDesc(groupId: Long): List<EventOrganizerGroupInviteLink>
 
     fun findByTokenHash(tokenHash: String): Optional<EventOrganizerGroupInviteLink>

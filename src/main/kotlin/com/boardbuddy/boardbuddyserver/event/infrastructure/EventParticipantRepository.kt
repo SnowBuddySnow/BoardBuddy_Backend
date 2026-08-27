@@ -15,6 +15,7 @@ import java.util.Optional
 interface EventParticipantRepository : JpaRepository<EventParticipant, Long> {
     fun countByEventIdAndStatus(eventId: Long, status: ParticipantStatus): Long
     fun findByEventIdAndAccountId(eventId: Long, accountId: Long): Optional<EventParticipant>
+    fun findAllByAccountIdOrderByJoinedAtAsc(accountId: Long): List<EventParticipant>
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

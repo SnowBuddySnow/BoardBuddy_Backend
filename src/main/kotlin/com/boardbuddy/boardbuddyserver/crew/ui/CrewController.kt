@@ -91,6 +91,15 @@ class CrewController(
         return ApiResponse.success(200, "Crew application withdrawn", null)
     }
 
+    @DeleteMapping("/{crewId}/membership")
+    fun leaveCrew(
+        @CurrentAccount accountId: Long,
+        @PathVariable crewId: Long
+    ): ApiResponse<Void> {
+        crewService.leaveCrew(accountId, crewId)
+        return ApiResponse.success(200, "Crew membership ended", null)
+    }
+
     @PostMapping("/{crewId}/applications/{applicationId}/approve")
     fun process(
         @CurrentAccount accountId: Long,
