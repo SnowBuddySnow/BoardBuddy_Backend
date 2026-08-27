@@ -16,6 +16,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolAliasReposit
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
@@ -94,6 +95,9 @@ class FoundationApiIntegrationTest {
 
     @MockitoBean
     private lateinit var oauthProviderClient: OAuthProviderClient
+
+    @MockitoBean
+    private lateinit var developerAccess: SchoolManagementDeveloperAccess
 
     @Test
     fun accountRequestLifecyclePersistsThroughControllerServiceAndMySql() {
@@ -182,6 +186,67 @@ class FoundationApiIntegrationTest {
             .extracting(Account::status)
             .isEqualTo(AccountStatus.ACTIVE)
         assertThat(accountProfileRepository.findById(accountId)).isPresent
+    }
+
+    @Test
+    fun developerCanCompleteAndCleanupDisposableSignupAuditThroughProductionRoutes() {
+        val developer = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val school = schoolRepository.saveAndFlush(School(name = "Signup Audit University", active = true))
+        `when`(developerAccess.isDeveloper(developer.id)).thenReturn(true)
+
+        val auditResponse = mockMvc.perform(
+            post("/api/admin/signup-audits")
+                .header("Authorization", bearer(developer))
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
+            .andExpect(jsonPath("$.data.phoneNumber").value(Matchers.matchesPattern("0109\\d{7}")))
+            .andReturn()
+            .response
+            .contentAsString
+
+        val auditJson = objectMapper.readTree(auditResponse).path("data")
+        val auditAccountId = auditJson.path("accountId").asLong()
+        val auditAccessToken = auditJson.path("accessToken").asText()
+        val auditPhoneNumber = auditJson.path("phoneNumber").asText()
+
+        mockMvc.perform(
+            get("/api/schools")
+                .header("Authorization", bearer(auditAccessToken))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[?(@.id == ${school.id})]").exists())
+
+        val profilePayload = objectMapper.writeValueAsString(
+            mapOf(
+                "userType" to "KUSBF",
+                "displayName" to "Signup Audit",
+                "email" to null,
+                "schoolId" to school.id,
+                "studentNumber" to "AUDIT-$auditAccountId",
+                "gender" to "MALE",
+                "phoneNumber" to auditPhoneNumber
+            )
+        )
+        mockMvc.perform(
+            put("/api/accounts/{accountId}/profile", auditAccountId)
+                .header("Authorization", bearer(auditAccessToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(profilePayload)
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.accountId").value(auditAccountId))
+            .andExpect(jsonPath("$.data.userType").value("KUSBF"))
+
+        mockMvc.perform(
+            delete("/api/admin/signup-audits/{accountId}", auditAccountId)
+                .header("Authorization", bearer(developer))
+        )
+            .andExpect(status().isOk)
+
+        assertThat(accountRepository.findById(auditAccountId)).isEmpty
+        assertThat(accountProfileRepository.findById(auditAccountId)).isEmpty
+        assertThat(verifiedPhoneIdentityRepository.findByAccountId(auditAccountId)).isEmpty
     }
 
     @Test
