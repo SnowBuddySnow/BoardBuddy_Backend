@@ -1,0 +1,145 @@
+name: Backend CI/CD
+
+on:
+  push:
+    branches: [ develop, main ]
+  pull_request:
+    branches: [ develop, main ]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  verify:
+    name: Verify & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+
+      - name: Run Unit & Integration Tests
+        run: ./gradlew clean test integrationTest
+
+      - name: Install Atlas CLI
+        run: |
+          curl -sSf https://atlasgo.sh | sh
+
+      - name: Validate Atlas Declarative Schema
+        run: |
+          atlas schema validate --env local || atlas schema validate --src "file://src/main/resources/db/schema"
+
+      - name: Validate Docker Compose Config
+        run: docker compose config
+
+  deploy:
+    name: Build & Deploy
+    needs: verify
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Compute Image Tags
+        id: meta
+        run: |
+          REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          ENV_PREFIX="${{ github.ref == 'refs/heads/main' && 'prod' || 'stg' }}"
+          IMAGE_BASE="ghcr.io/${REPO_OWNER}/boardbuddy-backend"
+          TAG_SHA="${IMAGE_BASE}:${ENV_PREFIX}-${{ github.sha }}"
+          TAG_LATEST="${IMAGE_BASE}:${ENV_PREFIX}-latest"
+          
+          echo "image_base=${IMAGE_BASE}" >> $GITHUB_OUTPUT
+          echo "tag_sha=${TAG_SHA}" >> $GITHUB_OUTPUT
+          echo "tag_latest=${TAG_LATEST}" >> $GITHUB_OUTPUT
+          echo "env_prefix=${ENV_PREFIX}" >> $GITHUB_OUTPUT
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Backend Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.tag_sha }}
+            ${{ steps.meta.outputs.tag_latest }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Deploy to Remote Server via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          TARGET_IMAGE: ${{ steps.meta.outputs.tag_sha }}
+          ENV_NAME: ${{ steps.meta.outputs.env_prefix }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          envs: TARGET_IMAGE,ENV_NAME
+          script: |
+            set -euo pipefail
+            echo "==> Starting deployment of ${TARGET_IMAGE} (${ENV_NAME})..."
+
+            DEPLOY_DIR="/opt/boardbuddy"
+            cd "${DEPLOY_DIR}"
+
+            # 1. Pull immutable image
+            echo "==> Pulling target image..."
+            echo "${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+            docker pull "${TARGET_IMAGE}"
+
+            # 2. Update BACKEND_IMAGE in .env file
+            echo "==> Updating .env with BACKEND_IMAGE=${TARGET_IMAGE}"
+            if grep -q "^BACKEND_IMAGE=" .env; then
+              sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${TARGET_IMAGE}|" .env
+            else
+              echo "BACKEND_IMAGE=${TARGET_IMAGE}" >> .env
+            fi
+
+            # 3. Rolling update of backend container
+            echo "==> Restarting boardbuddy-backend service..."
+            docker compose up -d --no-build boardbuddy-backend
+
+            # 4. Verify Health Status
+            echo "==> Waiting for backend health check..."
+            HEALTHY=0
+            for i in $(seq 1 30); do
+              if docker compose exec -T boardbuddy-backend curl -fsS http://localhost:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
+                echo "==> Backend container is healthy and UP!"
+                HEALTHY=1
+                break
+              fi
+              echo "Attempt $i: waiting for application startup (5s)..."
+              sleep 5
+            done
+
+            if [ "${HEALTHY}" -ne 1 ]; then
+              echo "ERROR: Backend health check failed after timeout!"
+              docker compose logs --tail=100 boardbuddy-backend
+              exit 1
+            fi
+
+            # 5. Cleanup dangling images
+            docker image prune -af --filter "until=72h" || true
+            echo "==> Deployment completed successfully."

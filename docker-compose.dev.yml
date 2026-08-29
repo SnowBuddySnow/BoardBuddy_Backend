@@ -1,0 +1,17 @@
+services:
+  boardbuddy-backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      PHONE_VERIFICATION_REQUIRED: "false"
+      SOLAPI_ENABLED: "false"
+      SCHOOL_EMAIL_SMTP_ENABLED: "false"
+
+  boardbuddy-mysql:
+    # The backend reaches MySQL over boardbuddy-network. Do not publish the
+    # database in development, where another local MySQL may already own 3306.
+    ports: !reset []
+    volumes:
+      - db_data:/var/lib/mysql
+      # The MySQL image runs these files, in lexical order, only for a new
+      # development volume. Existing and deployed databases remain untouched.
+      - ./src/main/resources/db/schema:/docker-entrypoint-initdb.d:ro

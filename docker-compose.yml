@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: boardbuddy-backend:${TAG:-latest}
+    image: ${BACKEND_IMAGE:-boardbuddy-backend:${TAG:-latest}}
     container_name: boardbuddy-backend
     depends_on:
       boardbuddy-mysql:
@@ -60,6 +60,21 @@ services:
     restart: unless-stopped
     networks:
       - boardbuddy-network
+
+  boardbuddy-web:
+    image: ${WEB_IMAGE:-boardbuddy-web:${TAG:-latest}}
+    container_name: boardbuddy-web
+    depends_on:
+      boardbuddy-backend:
+        condition: service_healthy
+    environment:
+      BACKEND_UPSTREAM: http://boardbuddy-backend:8080
+    ports:
+      - "${WEB_PORT:-80}:80"
+    restart: unless-stopped
+    networks:
+      - boardbuddy-network
+
 
   boardbuddy-mysql:
     image: mysql:8.4.10
