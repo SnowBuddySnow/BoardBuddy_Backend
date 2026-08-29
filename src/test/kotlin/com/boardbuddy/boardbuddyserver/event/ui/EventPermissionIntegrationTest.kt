@@ -37,6 +37,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.hasItem
+import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
@@ -67,6 +68,15 @@ import java.util.concurrent.atomic.AtomicInteger
 class EventPermissionIntegrationTest {
 
     companion object {
+        @BeforeAll
+        @JvmStatic
+        fun setupTimezone() {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Seoul"))
+        }
+
+        private val KST = java.time.ZoneId.of("Asia/Seoul")
+        private fun nowKst(): LocalDateTime = LocalDateTime.now(KST).withNano(0)
+
         @Container
         val mysql = MySQLContainer("mysql:8.4")
             .withInitScripts(
@@ -344,12 +354,12 @@ class EventPermissionIntegrationTest {
         val group = saveOrganizerGroup()
         addGroupMembership(group, editor, EventOrganizerGroupRole.EVENT_GROUP_MANAGER)
 
-        val applicationStartsAt = LocalDateTime.now().plusHours(1).withNano(0)
+        val applicationStartsAt = nowKst().plusHours(1)
         val createPayload = objectMapper.writeValueAsString(
             mapOf(
                 "title" to "Editor Event",
                 "applicationStartsAt" to applicationStartsAt.toString(),
-                "startsAt" to LocalDateTime.now().plusDays(1).withNano(0).toString(),
+                "startsAt" to nowKst().plusDays(1).toString(),
                 "capacity" to 15,
                 "visibilityType" to "PUBLIC",
                 "joinPolicy" to "INSTANT",
@@ -494,7 +504,7 @@ class EventPermissionIntegrationTest {
             EventStatus.OPEN,
             false,
             null,
-            LocalDateTime.now().plusHours(1).withNano(0)
+            nowKst().plusHours(1)
         )
 
         mockMvc.perform(
