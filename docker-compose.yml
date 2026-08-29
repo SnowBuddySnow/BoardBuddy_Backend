@@ -1,3 +1,5 @@
+name: boardbuddy
+
 services:
   boardbuddy-backend:
     build:
