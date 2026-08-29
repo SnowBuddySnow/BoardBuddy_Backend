@@ -41,8 +41,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.testcontainers.containers.MySQLContainer
@@ -98,6 +100,29 @@ class FoundationApiIntegrationTest {
 
     @MockitoBean
     private lateinit var developerAccess: SchoolManagementDeveloperAccess
+
+    @Test
+    fun configuredWebOriginCanSendCredentialedApiRequests() {
+        mockMvc.perform(
+            options("/api/auth/refresh")
+                .header("Origin", "http://localhost:5173")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "Authorization, Content-Type")
+        )
+            .andExpect(status().isOk)
+            .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+            .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+    }
+
+    @Test
+    fun unknownWebOriginIsRejected() {
+        mockMvc.perform(
+            options("/api/auth/refresh")
+                .header("Origin", "https://untrusted.example")
+                .header("Access-Control-Request-Method", "POST")
+        )
+            .andExpect(status().isForbidden)
+    }
 
     @Test
     fun accountRequestLifecyclePersistsThroughControllerServiceAndMySql() {

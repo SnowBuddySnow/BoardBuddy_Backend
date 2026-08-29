@@ -61,6 +61,24 @@ Operational handoff and release readiness:
 - [Infrastructure handoff and OCI CI/CD plan](docs/infrastructure-handoff-and-oci-cicd-plan.md)
 - [API and critical-journey audit (2026-08-25)](docs/api-audit-2026-08-25.md)
 
+## Hosted web origins
+
+When Vercel calls the API directly, configure the backend with the exact frontend origins as a
+comma-separated value. Do not use `*` with credentialed requests.
+
+```dotenv
+# staging
+CORS_ALLOWED_ORIGINS=https://stg.boardbuddy.kr
+FRONTEND_BASE_URL=https://stg.boardbuddy.kr
+
+# production
+CORS_ALLOWED_ORIGINS=https://boardbuddy.kr,https://www.boardbuddy.kr
+FRONTEND_BASE_URL=https://boardbuddy.kr
+```
+
+Feature-preview origins should be added deliberately or tested through the persistent staging
+domain; the API does not trust every `*.vercel.app` deployment by default.
+
 Required runtime configuration is documented in `.env.example`. Production startup rejects missing or placeholder JWT/OAuth settings.
 
 The legacy server used H2/PostgreSQL and Redis/Redisson. The migrated backend targets MySQL with an Atlas-managed declarative SQL schema and database-level optimistic locking instead of Redis-based reservation locks.

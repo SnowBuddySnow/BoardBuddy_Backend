@@ -37,11 +37,9 @@ jobs:
           ATLAS_TOKEN: ${{ secrets.ATLAS_TOKEN }}
         run: |
           if [ -n "${ATLAS_TOKEN}" ]; then
-            echo "${ATLAS_TOKEN}" | atlas login --token-stdin 2>/dev/null || true
-            atlas schema validate --env local || true
-          else
-            echo "Atlas token not provided; skipping cloud view validation in CI."
+            echo "${ATLAS_TOKEN}" | atlas login --token-stdin
           fi
+          atlas schema validate --env local
 
       - name: Validate Docker Compose Config
         run: docker compose config
@@ -51,11 +49,17 @@ jobs:
     needs: verify
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    concurrency:
+      group: backend-deploy-${{ github.ref_name }}
+      cancel-in-progress: false
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -87,14 +91,24 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          platforms: linux/amd64,linux/arm64
           tags: |
             ${{ steps.meta.outputs.tag_sha }}
             ${{ steps.meta.outputs.tag_latest }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Validate Deployment Configuration
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          test -n "${SERVER_HOST}" || { echo "SERVER_HOST is required for this environment"; exit 1; }
+          test -n "${SERVER_USER}" || { echo "SERVER_USER is required for this environment"; exit 1; }
+          test -n "${SERVER_SSH_KEY}" || { echo "SERVER_SSH_KEY is required for this environment"; exit 1; }
+
       - name: Deploy to Remote Server via SSH
-        if: env.SERVER_HOST != ''
         uses: appleboy/ssh-action@v1.0.3
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
@@ -113,12 +127,19 @@ jobs:
             DEPLOY_DIR="/opt/boardbuddy"
             cd "${DEPLOY_DIR}"
 
+            # Serialize backend and any operator-driven releases on this host.
+            exec 9>"${DEPLOY_DIR}/.deploy.lock"
+            flock -w 600 9
+
             # 1. Pull immutable image
             echo "==> Pulling target image..."
             echo "${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker pull "${TARGET_IMAGE}"
 
-            # 2. Update BACKEND_IMAGE in .env file
+            # 2. Capture the running image for application rollback.
+            PREVIOUS_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend 2>/dev/null || true)
+
+            # 3. Update BACKEND_IMAGE in .env file
             echo "==> Updating .env with BACKEND_IMAGE=${TARGET_IMAGE}"
             if grep -q "^BACKEND_IMAGE=" .env; then
               sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${TARGET_IMAGE}|" .env
@@ -126,11 +147,11 @@ jobs:
               echo "BACKEND_IMAGE=${TARGET_IMAGE}" >> .env
             fi
 
-            # 3. Rolling update of backend container
+            # 4. Replace the backend container with the immutable candidate.
             echo "==> Restarting boardbuddy-backend service..."
             docker compose up -d --no-build boardbuddy-backend
 
-            # 4. Verify Health Status
+            # 5. Verify Health Status
             echo "==> Waiting for backend health check..."
             HEALTHY=0
             for i in $(seq 1 30); do
@@ -146,9 +167,14 @@ jobs:
             if [ "${HEALTHY}" -ne 1 ]; then
               echo "ERROR: Backend health check failed after timeout!"
               docker compose logs --tail=100 boardbuddy-backend
+              if [ -n "${PREVIOUS_IMAGE}" ]; then
+                echo "==> Restoring previous backend image ${PREVIOUS_IMAGE}..."
+                sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${PREVIOUS_IMAGE}|" .env
+                docker compose up -d --no-build boardbuddy-backend
+              fi
               exit 1
             fi
 
-            # 5. Cleanup dangling images
+            # 6. Cleanup dangling images only after the candidate is healthy.
             docker image prune -af --filter "until=72h" || true
             echo "==> Deployment completed successfully."
