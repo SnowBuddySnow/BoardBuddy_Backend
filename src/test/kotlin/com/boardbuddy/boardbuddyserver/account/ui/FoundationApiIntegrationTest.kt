@@ -502,7 +502,7 @@ class FoundationApiIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
-            registry.add("spring.datasource.url", mysql::getJdbcUrl)
+            registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
             registry.add("spring.datasource.username", mysql::getUsername)
             registry.add("spring.datasource.password", mysql::getPassword)
             registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)

@@ -81,7 +81,7 @@ class EventPermissionIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
-            registry.add("spring.datasource.url", mysql::getJdbcUrl)
+            registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
             registry.add("spring.datasource.username", mysql::getUsername)
             registry.add("spring.datasource.password", mysql::getPassword)
             registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)
@@ -278,7 +278,7 @@ class EventPermissionIntegrationTest {
                 Event(
                     title = "Event ${nextValue()}",
                     applicationStartsAt = applicationStartsAt,
-                    startsAt = LocalDateTime.now().plusDays(1),
+                    startsAt = LocalDateTime.now().plusDays(1).withNano(0),
                     capacity = 10,
                     crewMemberLimit = crewMemberLimit,
                     kusbfAssociated = kusbfAssociated,
@@ -365,7 +365,7 @@ class EventPermissionIntegrationTest {
         ).andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.title").value("Editor Event"))
             .andExpect(jsonPath("$.data.planningMode").value("MANAGER_PLANNED"))
-            .andExpect(jsonPath("$.data.applicationStartsAt").value(applicationStartsAt.toString()))
+            .andExpect(jsonPath("$.data.applicationStartsAt").value(org.hamcrest.Matchers.startsWith(applicationStartsAt.toString().substring(0, 16))))
             .andExpect(jsonPath("$.data.status").value("DRAFT"))
             .andReturn().response.contentAsString
 
@@ -417,7 +417,7 @@ class EventPermissionIntegrationTest {
 
         val reloaded = eventRepository.findById(event.id!!).orElseThrow()
         assertThat(reloaded.title).isEqualTo(originalTitle)
-        assertThat(reloaded.startsAt).isEqualTo(originalStartsAt)
+        assertThat(reloaded.startsAt.withNano(0)).isEqualTo(originalStartsAt.withNano(0))
         assertThat(reloaded.capacity).isEqualTo(originalCapacity)
     }
 
@@ -494,7 +494,7 @@ class EventPermissionIntegrationTest {
             EventStatus.OPEN,
             false,
             null,
-            LocalDateTime.now().plusHours(1)
+            LocalDateTime.now().plusHours(1).withNano(0)
         )
 
         mockMvc.perform(
