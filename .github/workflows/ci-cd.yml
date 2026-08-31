@@ -80,6 +80,8 @@ jobs:
       cancel-in-progress: false
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    env:
+      SERVER_HOST: ${{ github.ref == 'refs/heads/main' && '206.189.93.103' || '152.42.195.70' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v5
@@ -136,7 +138,6 @@ jobs:
 
       - name: Validate Deployment Configuration
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
         run: |
@@ -151,7 +152,7 @@ jobs:
           TARGET_IMAGE: ${{ steps.meta.outputs.tag_sha }}
           ENV_NAME: ${{ steps.meta.outputs.env_prefix }}
         with:
-          host: ${{ secrets.SERVER_HOST }}
+          host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
