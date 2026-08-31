@@ -1,6 +1,11 @@
 .git
 .gradle
 build
+!build/
+build/*
+!build/libs/
+build/libs/*
+!build/libs/*.jar
 out
 .idea
 .vscode
