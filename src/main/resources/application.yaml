@@ -32,6 +32,8 @@ logging:
     com.boardbuddy: INFO  # 애플리케이션 로그는 INFO 레벨
 
 boardbuddy:
+  build:
+    revision: ${APP_REVISION:local}
   web:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   school-management:

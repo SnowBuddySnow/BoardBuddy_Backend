@@ -82,6 +82,8 @@ jobs:
       name: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
     env:
       SERVER_HOST: ${{ github.ref == 'refs/heads/main' && '206.189.93.103' || '152.42.195.70' }}
+      PUBLIC_API_URL: ${{ github.ref == 'refs/heads/main' && 'https://api.boardbuddy.kr' || 'https://api-stg.boardbuddy.kr' }}
+      FRONTEND_ORIGIN: ${{ github.ref == 'refs/heads/main' && 'https://boardbuddy.kr' || 'https://stg.boardbuddy.kr' }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v5
@@ -148,15 +150,15 @@ jobs:
       - name: Deploy to Remote Server via SSH
         uses: appleboy/ssh-action@v1.0.3
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
           TARGET_IMAGE: ${{ steps.meta.outputs.tag_sha }}
           ENV_NAME: ${{ steps.meta.outputs.env_prefix }}
+          APP_REVISION: ${{ github.sha }}
         with:
           host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          envs: TARGET_IMAGE,ENV_NAME
+          envs: TARGET_IMAGE,ENV_NAME,APP_REVISION
           script: |
             set -euo pipefail
             echo "==> Starting deployment of ${TARGET_IMAGE} (${ENV_NAME})..."
@@ -204,6 +206,7 @@ jobs:
 
             echo "==> Updating deployment routing for ${ENV_NAME}"
             upsert_env BACKEND_IMAGE "${TARGET_IMAGE}"
+            upsert_env APP_REVISION "${APP_REVISION}"
             upsert_env FRONTEND_BASE_URL "${FRONTEND_BASE_URL}"
             upsert_env CORS_ALLOWED_ORIGINS "${CORS_ALLOWED_ORIGINS}"
 
@@ -238,3 +241,37 @@ jobs:
             # 6. Cleanup dangling images only after the candidate is healthy.
             docker image prune -af --filter "until=72h" || true
             echo "==> Deployment completed successfully."
+
+      - name: Verify Public Deployment
+        run: |
+          VERIFIED=0
+          for attempt in $(seq 1 30); do
+            INFO=$(curl --fail --silent --show-error --max-time 10 "${PUBLIC_API_URL}/actuator/info" || true)
+            if echo "${INFO}" | jq --exit-status --arg revision "${GITHUB_SHA}" '.revision == $revision' >/dev/null; then
+              VERIFIED=1
+              break
+            fi
+            echo "Attempt ${attempt}: public endpoint is not serving revision ${GITHUB_SHA} yet (5s)..."
+            sleep 5
+          done
+
+          if [ "${VERIFIED}" -ne 1 ]; then
+            echo "ERROR: ${PUBLIC_API_URL} is not routed to revision ${GITHUB_SHA}."
+            exit 1
+          fi
+
+          curl --fail --silent --show-error --max-time 10 \
+            "${PUBLIC_API_URL}/actuator/health" \
+            | jq --exit-status '.status == "UP"' >/dev/null
+
+          CORS_HEADERS=$(curl --silent --show-error --dump-header - --output /dev/null \
+            --request OPTIONS --max-time 10 \
+            "${PUBLIC_API_URL}/api/auth/social/kakao" \
+            --header "Origin: ${FRONTEND_ORIGIN}" \
+            --header 'Access-Control-Request-Method: POST' \
+            --header 'Access-Control-Request-Headers: Authorization, Content-Type')
+
+          echo "${CORS_HEADERS}" | tr -d '\r' \
+            | grep --fixed-strings --ignore-case "access-control-allow-origin: ${FRONTEND_ORIGIN}"
+          echo "${CORS_HEADERS}" | tr -d '\r' \
+            | grep --fixed-strings --ignore-case 'access-control-allow-credentials: true'

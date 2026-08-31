@@ -115,6 +115,13 @@ class FoundationApiIntegrationTest {
     }
 
     @Test
+    fun actuatorInfoExposesTheDeployedRevision() {
+        mockMvc.perform(get("/actuator/info"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.revision").value("integration-test-revision"))
+    }
+
+    @Test
     fun unknownWebOriginIsRejected() {
         mockMvc.perform(
             options("/api/auth/refresh")
@@ -527,6 +534,7 @@ class FoundationApiIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
+            registry.add("boardbuddy.build.revision") { "integration-test-revision" }
             registry.add("boardbuddy.web.allowed-origins") { "https://stg.boardbuddy.kr" }
             registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
             registry.add("spring.datasource.username", mysql::getUsername)
