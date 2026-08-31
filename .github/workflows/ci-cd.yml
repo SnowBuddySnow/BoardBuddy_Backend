@@ -175,13 +175,36 @@ jobs:
             # 2. Capture the running image for application rollback.
             PREVIOUS_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend 2>/dev/null || true)
 
-            # 3. Update BACKEND_IMAGE in .env file
-            echo "==> Updating .env with BACKEND_IMAGE=${TARGET_IMAGE}"
-            if grep -q "^BACKEND_IMAGE=" .env; then
-              sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${TARGET_IMAGE}|" .env
-            else
-              echo "BACKEND_IMAGE=${TARGET_IMAGE}" >> .env
-            fi
+            # 3. Keep non-secret environment routing aligned with the branch.
+            case "${ENV_NAME}" in
+              stg)
+                FRONTEND_BASE_URL="https://stg.boardbuddy.kr"
+                CORS_ALLOWED_ORIGINS="https://stg.boardbuddy.kr"
+                ;;
+              prod)
+                FRONTEND_BASE_URL="https://boardbuddy.kr"
+                CORS_ALLOWED_ORIGINS="https://boardbuddy.kr,https://www.boardbuddy.kr"
+                ;;
+              *)
+                echo "ERROR: Unsupported deployment environment: ${ENV_NAME}"
+                exit 1
+                ;;
+            esac
+
+            upsert_env() {
+              KEY="$1"
+              VALUE="$2"
+              if grep -q "^${KEY}=" .env; then
+                sed -i "s|^${KEY}=.*|${KEY}=${VALUE}|" .env
+              else
+                echo "${KEY}=${VALUE}" >> .env
+              fi
+            }
+
+            echo "==> Updating deployment routing for ${ENV_NAME}"
+            upsert_env BACKEND_IMAGE "${TARGET_IMAGE}"
+            upsert_env FRONTEND_BASE_URL "${FRONTEND_BASE_URL}"
+            upsert_env CORS_ALLOWED_ORIGINS "${CORS_ALLOWED_ORIGINS}"
 
             # 4. Replace the backend container with the immutable candidate.
             echo "==> Restarting boardbuddy-backend service..."
