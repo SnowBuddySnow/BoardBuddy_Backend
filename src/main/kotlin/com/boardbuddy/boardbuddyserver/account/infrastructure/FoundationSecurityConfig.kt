@@ -26,10 +26,13 @@ class FoundationSecurityConfig(
 ) {
 
     @Bean
-    fun foundationSecurityFilterChain(http: HttpSecurity): SecurityFilterChain {
+    fun foundationSecurityFilterChain(
+        http: HttpSecurity,
+        corsConfigurationSource: CorsConfigurationSource
+    ): SecurityFilterChain {
         http
             .csrf { it.disable() }
-            .cors { }
+            .cors { cors -> cors.configurationSource(corsConfigurationSource) }
             .sessionManagement { session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { auth ->
                 auth

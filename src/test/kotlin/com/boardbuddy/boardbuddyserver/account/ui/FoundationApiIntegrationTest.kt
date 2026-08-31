@@ -104,13 +104,13 @@ class FoundationApiIntegrationTest {
     @Test
     fun configuredWebOriginCanSendCredentialedApiRequests() {
         mockMvc.perform(
-            options("/api/auth/refresh")
-                .header("Origin", "http://localhost:5173")
+            options("/api/auth/social/kakao")
+                .header("Origin", "https://stg.boardbuddy.kr")
                 .header("Access-Control-Request-Method", "POST")
                 .header("Access-Control-Request-Headers", "Authorization, Content-Type")
         )
             .andExpect(status().isOk)
-            .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+            .andExpect(header().string("Access-Control-Allow-Origin", "https://stg.boardbuddy.kr"))
             .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
     }
 
@@ -527,6 +527,7 @@ class FoundationApiIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
+            registry.add("boardbuddy.web.allowed-origins") { "https://stg.boardbuddy.kr" }
             registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
             registry.add("spring.datasource.username", mysql::getUsername)
             registry.add("spring.datasource.password", mysql::getPassword)
