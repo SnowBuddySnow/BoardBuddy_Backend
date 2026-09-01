@@ -147,6 +147,17 @@ jobs:
           test -n "${SERVER_USER}" || { echo "SERVER_USER is required for this environment"; exit 1; }
           test -n "${SERVER_SSH_KEY}" || { echo "SERVER_SSH_KEY is required for this environment"; exit 1; }
 
+      - name: Sync Compose Definition
+        uses: appleboy/scp-action@v1.0.0
+        with:
+          host: ${{ env.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          source: docker-compose.yml
+          target: /opt/boardbuddy
+          overwrite: true
+
       - name: Deploy to Remote Server via SSH
         uses: appleboy/ssh-action@v1.0.3
         env:
@@ -210,9 +221,21 @@ jobs:
             upsert_env FRONTEND_BASE_URL "${FRONTEND_BASE_URL}"
             upsert_env CORS_ALLOWED_ORIGINS "${CORS_ALLOWED_ORIGINS}"
 
+            if ! docker compose config --images | grep --fixed-strings --line-regexp "${TARGET_IMAGE}" >/dev/null; then
+              echo "ERROR: Compose does not resolve boardbuddy-backend to ${TARGET_IMAGE}."
+              docker compose config --images
+              exit 1
+            fi
+
             # 4. Replace the backend container with the immutable candidate.
             echo "==> Restarting boardbuddy-backend service..."
             docker compose up -d --no-build boardbuddy-backend
+
+            RUNNING_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
+            if [ "${RUNNING_IMAGE}" != "${TARGET_IMAGE}" ]; then
+              echo "ERROR: boardbuddy-backend is running ${RUNNING_IMAGE}, expected ${TARGET_IMAGE}."
+              exit 1
+            fi
 
             # 5. Verify Health Status
             echo "==> Waiting for backend health check..."
@@ -235,6 +258,13 @@ jobs:
                 sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${PREVIOUS_IMAGE}|" .env
                 docker compose up -d --no-build boardbuddy-backend
               fi
+              exit 1
+            fi
+
+            INTERNAL_INFO=$(docker compose exec -T boardbuddy-backend curl -fsS http://localhost:8080/actuator/info)
+            if ! echo "${INTERNAL_INFO}" | grep --fixed-strings "\"revision\":\"${APP_REVISION}\"" >/dev/null; then
+              echo "ERROR: Healthy container does not report revision ${APP_REVISION}."
+              echo "${INTERNAL_INFO}"
               exit 1
             fi
 
