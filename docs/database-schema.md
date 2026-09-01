@@ -44,12 +44,12 @@ After editing one or more domain files:
 git diff -- src/main/resources/db/schema
 atlas schema validate --env local
 atlas schema inspect --env local --url env://schema.src
-atlas schema diff --env local --from env://url --to env://schema.src
 atlas schema apply --env local --dry-run
 atlas schema apply --env local
 ```
 
-`schema diff` and `schema apply --dry-run` print the proposed SQL without changing the target.
+`schema apply --dry-run` prints the proposed SQL without changing the target. Use this environment-aware
+plan rather than combining a database-scoped target URL with a realm-scoped `schema diff` invocation.
 The final `schema apply` prints the plan again and requires interactive approval. Do not use
 `--auto-approve` for shared, staging, or production databases.
 
@@ -68,7 +68,6 @@ development database or Atlas Cloud authentication is needed:
 ```bash
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@127.0.0.1:3306/boardbuddy'
 atlas schema validate --env deploy
-atlas schema diff --env deploy --from env://url --to env://schema.src
 atlas schema apply --env deploy --dry-run
 atlas schema apply --env deploy
 ```
@@ -87,8 +86,8 @@ foreign keys, and indexes remain eligible for routine apply. An authorized opera
 gated changes for review with:
 
 ```bash
-atlas schema diff --env deploy --from env://url --to env://schema.src --var allow_destructive=true
 atlas schema apply --env deploy --dry-run --var allow_destructive=true
+atlas schema apply --env deploy --var allow_destructive=true
 ```
 
 Use the same flag on the final interactive apply only after backup verification and explicit DBA

@@ -39,7 +39,6 @@ first, review the proposed SQL, and then start the backend:
 ```bash
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'
 atlas schema validate --env local
-atlas schema diff --env local --from env://url --to env://schema.src
 atlas schema apply --env local --dry-run
 atlas schema apply --env local
 docker compose up -d --build boardbuddy-backend

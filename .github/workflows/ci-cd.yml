@@ -188,8 +188,11 @@ jobs:
             # Install the reviewed candidate only after taking the deployment
             # lock. The previous definition and environment remain available
             # for a complete application rollback.
-            cp docker-compose.yml .docker-compose.yml.rollback
-            cp .env .env.rollback
+            ROLLBACK_COMPOSE="${DEPLOY_DIR}/.docker-compose.yml.rollback"
+            ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
+            PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend 2>/dev/null || true)
+            cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
+            cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
             cp "${INCOMING_COMPOSE}" docker-compose.yml
 
             DEPLOY_SUCCEEDED=0
@@ -201,8 +204,15 @@ jobs:
 
               set +e
               echo "==> Deployment failed; restoring the previous Compose definition and environment..."
-              cp .docker-compose.yml.rollback docker-compose.yml
-              cp .env.rollback .env
+              cd "${DEPLOY_DIR}"
+              cp "${ROLLBACK_COMPOSE}" docker-compose.yml
+              cp "${ROLLBACK_ENV}" .env
+              ROLLBACK_BACKEND_IMAGE=$(docker compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["boardbuddy-backend"]["image"])')
+              if [ -n "${PREVIOUS_BACKEND_IMAGE_ID}" ] && docker image inspect "${PREVIOUS_BACKEND_IMAGE_ID}" >/dev/null 2>&1; then
+                docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "${ROLLBACK_BACKEND_IMAGE}"
+              elif docker image inspect "${TARGET_IMAGE}" >/dev/null 2>&1; then
+                docker tag "${TARGET_IMAGE}" "${ROLLBACK_BACKEND_IMAGE}"
+              fi
               docker compose up -d --no-build boardbuddy-backend
               return "${STATUS}"
             }
@@ -280,7 +290,7 @@ jobs:
             mkdir -p backups
             BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
             echo "==> Backing up target database to ${BACKUP_PATH}..."
-            docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
+            docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers --no-tablespaces "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
             gzip -t "${BACKUP_PATH}"
 
             MYSQL_USER_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_USER"')
@@ -295,12 +305,10 @@ jobs:
             ATLAS_DB_URL="mysql://$(url_encode "${MYSQL_USER_VALUE}"):$(url_encode "${MYSQL_PASSWORD_VALUE}")@127.0.0.1:${MYSQL_HOST_PORT}/$(url_encode "${MYSQL_DATABASE_VALUE}")"
             export ATLAS_DB_URL
 
-            ATLAS_DIFF_PATH="${DEPLOY_DIR}/backups/atlas-diff-${APP_REVISION}.sql"
             ATLAS_PLAN_PATH="${DEPLOY_DIR}/backups/atlas-plan-${APP_REVISION}.sql"
             cd "${INCOMING_DIR}"
             ./atlas version
             ./atlas schema validate --env deploy
-            ./atlas schema diff --env deploy --from env://url --to env://schema.src | tee "${ATLAS_DIFF_PATH}"
             ./atlas schema apply --env deploy --dry-run | tee "${ATLAS_PLAN_PATH}"
             ./atlas schema apply --env deploy --auto-approve
 

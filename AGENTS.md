@@ -11,6 +11,6 @@ in your working update.
 - Never encode current `AUTO_INCREMENT` counters or other data-derived runtime values in desired
   schema files.
 - Keep Hibernate at `ddl-auto=validate`; application startup must not mutate shared schemas.
-- Preserve the stable MySQL volume and verified pre-deploy backup/diff/apply/validate ordering.
+- Preserve the stable MySQL volume and verified pre-deploy backup/dry-run/apply/convergence-check ordering.
 - Treat destructive schema changes and semantic data transformations as separately approved
   release operations.
