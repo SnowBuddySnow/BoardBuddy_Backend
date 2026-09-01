@@ -43,6 +43,7 @@ jobs:
             --volume "${GITHUB_WORKSPACE}/src/main/resources/db/schema:/docker-entrypoint-initdb.d:ro" \
             mysql:8.4
 
+          READY_STREAK=0
           for attempt in $(seq 1 60); do
             if [ "$(docker inspect --format='{{.State.Status}}' "${CONTAINER_NAME}")" = "exited" ]; then
               docker logs "${CONTAINER_NAME}"
@@ -56,7 +57,28 @@ jobs:
               2>/dev/null || true)
 
             if [ "${VIEW_COUNT}" = "4" ]; then
-              echo "Schema loaded successfully, including all ${VIEW_COUNT} views."
+              READY_STREAK=$((READY_STREAK + 1))
+            else
+              READY_STREAK=0
+            fi
+
+            # The MySQL image briefly exposes its initialization server before
+            # restarting into the final server. Require consecutive successful
+            # checks so validation does not race that restart.
+            if [ "${READY_STREAK}" -ge 3 ]; then
+              # Exercise the legacy-upgrade path, not only the fresh-schema
+              # no-op path, then prove a rerun is safe.
+              docker exec "${CONTAINER_NAME}" \
+                mysql --user=root --password=schema-check boardbuddy \
+                --execute="DROP TABLE school_email_verification_challenges;"
+              for pass in 1 2; do
+                for migration in src/main/resources/db/migrations/*.sql; do
+                  echo "Applying ${migration} (repeatability pass ${pass})"
+                  docker exec --interactive "${CONTAINER_NAME}" \
+                    mysql --user=root --password=schema-check boardbuddy < "${migration}"
+                done
+              done
+              echo "Schema and repeatable migrations loaded successfully, including all ${VIEW_COUNT} views."
               exit 0
             fi
 
@@ -154,8 +176,8 @@ jobs:
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          source: docker-compose.yml
-          target: /opt/boardbuddy
+          source: docker-compose.yml,src/main/resources/db/schema/*.sql,src/main/resources/db/migrations/*.sql
+          target: /opt/boardbuddy/.incoming
           overwrite: true
 
       - name: Deploy to Remote Server via SSH
@@ -181,15 +203,39 @@ jobs:
             exec 9>"${DEPLOY_DIR}/.deploy.lock"
             flock -w 600 9
 
+            INCOMING_DIR="${DEPLOY_DIR}/.incoming"
+            INCOMING_COMPOSE="${INCOMING_DIR}/docker-compose.yml"
+            test -f "${INCOMING_COMPOSE}"
+
+            # Install the reviewed candidate only after taking the deployment
+            # lock. The previous definition and environment remain available
+            # for a complete application rollback.
+            cp docker-compose.yml .docker-compose.yml.rollback
+            cp .env .env.rollback
+            cp "${INCOMING_COMPOSE}" docker-compose.yml
+
+            DEPLOY_SUCCEEDED=0
+            rollback_on_exit() {
+              STATUS=$?
+              if [ "${DEPLOY_SUCCEEDED}" -eq 1 ]; then
+                return
+              fi
+
+              set +e
+              echo "==> Deployment failed; restoring the previous Compose definition and environment..."
+              cp .docker-compose.yml.rollback docker-compose.yml
+              cp .env.rollback .env
+              docker compose up -d --no-build boardbuddy-backend
+              return "${STATUS}"
+            }
+            trap rollback_on_exit EXIT
+
             # 1. Pull immutable image
             echo "==> Pulling target image..."
             echo "${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
             docker pull "${TARGET_IMAGE}"
 
-            # 2. Capture the running image for application rollback.
-            PREVIOUS_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend 2>/dev/null || true)
-
-            # 3. Keep non-secret environment routing aligned with the branch.
+            # 2. Keep non-secret environment routing aligned with the branch.
             case "${ENV_NAME}" in
               stg)
                 FRONTEND_BASE_URL="https://stg.boardbuddy.kr"
@@ -227,6 +273,52 @@ jobs:
               exit 1
             fi
 
+            # 3. Start MySQL on the stable volume, back up any existing schema,
+            # initialize a clean database, and apply safe additive migrations.
+            echo "==> Preparing database..."
+            docker compose up -d --no-build boardbuddy-mysql
+
+            MYSQL_HEALTHY=0
+            for i in $(seq 1 60); do
+              MYSQL_STATUS=$(docker inspect --format='{{.State.Health.Status}}' boardbuddy-mysql 2>/dev/null || true)
+              if [ "${MYSQL_STATUS}" = "healthy" ]; then
+                MYSQL_HEALTHY=1
+                break
+              fi
+              if [ "${MYSQL_STATUS}" = "unhealthy" ]; then
+                echo "ERROR: MySQL container became unhealthy."
+                docker compose logs --tail=100 boardbuddy-mysql
+                exit 1
+              fi
+              echo "Attempt $i: waiting for MySQL startup (2s)..."
+              sleep 2
+            done
+            if [ "${MYSQL_HEALTHY}" -ne 1 ]; then
+              echo "ERROR: MySQL did not become healthy."
+              docker compose logs --tail=100 boardbuddy-mysql
+              exit 1
+            fi
+
+            TABLE_COUNT=$(docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE();"' 2>/dev/null)
+            if [ "${TABLE_COUNT}" -gt 0 ]; then
+              mkdir -p backups
+              BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
+              echo "==> Backing up existing database to ${BACKUP_PATH}..."
+              docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
+              gzip -t "${BACKUP_PATH}"
+            else
+              echo "==> Initializing clean database from the reviewed schema..."
+              for SCHEMA_FILE in "${INCOMING_DIR}"/src/main/resources/db/schema/*.sql; do
+                echo "Applying ${SCHEMA_FILE}"
+                docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < "${SCHEMA_FILE}"
+              done
+            fi
+
+            for MIGRATION_FILE in "${INCOMING_DIR}"/src/main/resources/db/migrations/*.sql; do
+              echo "Applying ${MIGRATION_FILE}"
+              docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < "${MIGRATION_FILE}"
+            done
+
             # 4. Replace the backend container with the immutable candidate.
             echo "==> Restarting boardbuddy-backend service..."
             docker compose up -d --no-build boardbuddy-backend
@@ -253,11 +345,6 @@ jobs:
             if [ "${HEALTHY}" -ne 1 ]; then
               echo "ERROR: Backend health check failed after timeout!"
               docker compose logs --tail=100 boardbuddy-backend
-              if [ -n "${PREVIOUS_IMAGE}" ]; then
-                echo "==> Restoring previous backend image ${PREVIOUS_IMAGE}..."
-                sed -i "s|^BACKEND_IMAGE=.*|BACKEND_IMAGE=${PREVIOUS_IMAGE}|" .env
-                docker compose up -d --no-build boardbuddy-backend
-              fi
               exit 1
             fi
 
@@ -270,6 +357,7 @@ jobs:
 
             # 6. Cleanup dangling images only after the candidate is healthy.
             docker image prune -af --filter "until=72h" || true
+            DEPLOY_SUCCEEDED=1
             echo "==> Deployment completed successfully."
 
       - name: Verify Public Deployment

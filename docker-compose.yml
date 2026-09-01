@@ -100,6 +100,10 @@ services:
 
 volumes:
   db_data:
+    # Keep the database attached even if the Compose project or checkout
+    # directory is renamed. Both staging's legacy data and a fresh production
+    # install use this host-local, stable volume name.
+    name: ${MYSQL_DATA_VOLUME:-boardbuddy_backend_db_data}
 
 networks:
   boardbuddy-network:
