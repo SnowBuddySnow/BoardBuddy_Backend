@@ -38,7 +38,6 @@ first, review the proposed SQL, and then start the backend:
 
 ```bash
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'
-atlas login
 atlas schema validate --env local
 atlas schema diff --env local --from env://url --to env://schema.src
 atlas schema apply --env local --dry-run
@@ -52,9 +51,13 @@ The SQL files in `src/main/resources/db/schema` are the complete desired MySQL s
 files directly and commit their Git diff; do not create versioned migration files. Atlas compares
 the directory with the target database and applies the reviewed declarative plan. The default
 policy omits destructive changes unless `--var allow_destructive=true` is supplied explicitly.
+The desired state intentionally contains no database views, so the workflow uses Atlas Open Source
+without an Atlas Cloud login or token.
 
 See [docs/database-schema.md](docs/database-schema.md) for domain ownership, STG/PROD commands,
 destructive-change handling, and manual data-migration rules.
+The no-views ownership decision is recorded in
+[ADR 0001](docs/architecture-decisions/0001-atlas-without-database-views.md).
 
 Operational handoff and release readiness:
 

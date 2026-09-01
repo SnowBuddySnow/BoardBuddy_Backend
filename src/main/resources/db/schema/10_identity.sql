@@ -14,7 +14,7 @@ CREATE TABLE `accounts` (
   UNIQUE KEY `uq_accounts_public_code` (`public_code`),
   KEY `idx_accounts_user_type` (`user_type`),
   CONSTRAINT `chk_accounts_status` CHECK ((`status` in (_utf8mb4'PENDING_PROFILE',_utf8mb4'ACTIVE',_utf8mb4'SUSPENDED',_utf8mb4'DELETED')))
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `social_identities` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `account_id` bigint NOT NULL,
@@ -30,7 +30,7 @@ CREATE TABLE `social_identities` (
   KEY `idx_social_identities_account` (`account_id`),
   CONSTRAINT `fk_social_identities_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER')))
-) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE verified_phone_identities (
     id BIGINT NOT NULL AUTO_INCREMENT,
     account_id BIGINT NOT NULL,

@@ -14,10 +14,17 @@ Atlas loads `src/main/resources/db/schema` in lexical order:
 - `30_events.sql`: organizer groups, events, consent, participants, attendance, and trust controls.
 - `40_reservations.sql`: guests, reservation days, and reservation bookings.
 - `50_notifications.sql`: messages, audiences, channels, receipts, devices, preferences, and delivery.
-- `90_views.sql`: cross-domain read projections, after every referenced table exists.
 
 The boundaries match the main Spring packages while keeping dependency order explicit. Cross-domain
 foreign keys remain in the owning table definition.
+
+Desired table definitions must not pin current `AUTO_INCREMENT` counters or other data-derived
+runtime state; those values belong to each target database and otherwise create perpetual diffs.
+
+Database views are prohibited by
+[ADR 0001](architecture-decisions/0001-atlas-without-database-views.md). Use repository queries,
+application projections, or explicit joins for read models. This keeps the entire managed schema
+within Atlas Open Source and avoids an Atlas Cloud login or token.
 
 ## Local Workflow
 
@@ -26,11 +33,10 @@ Start MySQL and configure Atlas with a URL-encoded password:
 ```bash
 docker compose up -d boardbuddy-mysql
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'
-atlas login
 ```
 
-Atlas login is required because the desired state includes database views. The local environment
-uses a temporary Docker-based MySQL 8.4 dev database to evaluate the SQL directory.
+No Atlas login is required. The local environment uses a temporary Docker-based MySQL 8.4 dev
+database to evaluate the SQL directory.
 
 After editing one or more domain files:
 
@@ -54,13 +60,12 @@ database server is not required. The MySQL port binds to loopback by default, wh
 connects over the private Compose network. Run Atlas on that host as a separate deployment step
 before starting the new application version.
 
-Supply the Atlas token and target URL through the deployment secret store. Atlas creates and
-removes a temporary Docker-based MySQL 8.4 dev database while calculating the plan, so no permanent
-development database is needed. Authentication is required because the desired state contains
-views:
+CI ships a pinned Atlas OSS binary and the target URL is assembled on the deployment host from the
+existing Compose MySQL environment without printing credentials. Atlas creates and removes a
+temporary Docker-based MySQL 8.4 dev database while calculating the plan, so no permanent
+development database or Atlas Cloud authentication is needed:
 
 ```bash
-export ATLAS_TOKEN='<atlas-token>'
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@127.0.0.1:3306/boardbuddy'
 atlas schema validate --env deploy
 atlas schema diff --env deploy --from env://url --to env://schema.src
@@ -76,9 +81,10 @@ propose dropping deployment metadata unexpectedly.
 
 ## Destructive Changes
 
-By default, Atlas omits table/schema/column/view drops, constraint and index removals, column or
-table modifications, and constraint renames. This prevents routine apply commands from executing
-common data-loss operations. An authorized operator can reveal such changes for review with:
+By default, Atlas omits table/schema/column drops, constraint and index removals, in-place
+column/foreign-key/index modifications, and constraint renames. Safe additive tables, columns,
+foreign keys, and indexes remain eligible for routine apply. An authorized operator can reveal the
+gated changes for review with:
 
 ```bash
 atlas schema diff --env deploy --from env://url --to env://schema.src --var allow_destructive=true

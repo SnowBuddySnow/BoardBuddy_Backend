@@ -10,7 +10,7 @@ CREATE TABLE `schools` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_schools_public_code` (`public_code`),
   UNIQUE KEY `uq_schools_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `school_aliases` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `school_id` bigint NOT NULL,

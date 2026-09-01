@@ -527,8 +527,7 @@ class FoundationApiIntegrationTest {
                 "db/schema/20_organization.sql",
                 "db/schema/30_events.sql",
                 "db/schema/40_reservations.sql",
-                "db/schema/50_notifications.sql",
-                "db/schema/90_views.sql"
+                "db/schema/50_notifications.sql"
             )
 
         @JvmStatic

@@ -28,66 +28,21 @@ jobs:
       - name: Run Unit & Integration Tests
         run: ./gradlew clean test integrationTest
 
-      - name: Validate Schema with Local MySQL
+      - name: Set up Atlas OSS
+        uses: ariga/setup-atlas@v0
+        with:
+          version: v1.3.0
+
+      - name: Validate Declarative Schema with Atlas
         run: |
-          CONTAINER_NAME="boardbuddy-schema-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          cleanup() {
-            docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-
-          docker run --detach \
-            --name "${CONTAINER_NAME}" \
-            --env MYSQL_ROOT_PASSWORD=schema-check \
-            --env MYSQL_DATABASE=boardbuddy \
-            --volume "${GITHUB_WORKSPACE}/src/main/resources/db/schema:/docker-entrypoint-initdb.d:ro" \
-            mysql:8.4
-
-          READY_STREAK=0
-          for attempt in $(seq 1 60); do
-            if [ "$(docker inspect --format='{{.State.Status}}' "${CONTAINER_NAME}")" = "exited" ]; then
-              docker logs "${CONTAINER_NAME}"
-              exit 1
-            fi
-
-            VIEW_COUNT=$(docker exec "${CONTAINER_NAME}" \
-              mysql --batch --skip-column-names \
-              --user=root --password=schema-check boardbuddy \
-              --execute="SELECT COUNT(*) FROM information_schema.views WHERE table_schema = 'boardbuddy';" \
-              2>/dev/null || true)
-
-            if [ "${VIEW_COUNT}" = "4" ]; then
-              READY_STREAK=$((READY_STREAK + 1))
-            else
-              READY_STREAK=0
-            fi
-
-            # The MySQL image briefly exposes its initialization server before
-            # restarting into the final server. Require consecutive successful
-            # checks so validation does not race that restart.
-            if [ "${READY_STREAK}" -ge 3 ]; then
-              # Exercise the legacy-upgrade path, not only the fresh-schema
-              # no-op path, then prove a rerun is safe.
-              docker exec "${CONTAINER_NAME}" \
-                mysql --user=root --password=schema-check boardbuddy \
-                --execute="DROP TABLE school_email_verification_challenges;"
-              for pass in 1 2; do
-                for migration in src/main/resources/db/migrations/*.sql; do
-                  echo "Applying ${migration} (repeatability pass ${pass})"
-                  docker exec --interactive "${CONTAINER_NAME}" \
-                    mysql --user=root --password=schema-check boardbuddy < "${migration}"
-                done
-              done
-              echo "Schema and repeatable migrations loaded successfully, including all ${VIEW_COUNT} views."
-              exit 0
-            fi
-
-            sleep 2
-          done
-
-          echo "Schema validation timed out."
-          docker logs "${CONTAINER_NAME}"
-          exit 1
+          atlas version
+          atlas schema validate --env ci
+          atlas schema inspect --env ci --url env://schema.src > "${RUNNER_TEMP}/boardbuddy-schema.hcl"
+          grep --fixed-strings 'table "accounts"' "${RUNNER_TEMP}/boardbuddy-schema.hcl"
+          if grep --ignore-case --recursive --line-number --include='*.sql' 'CREATE[[:space:]]\+VIEW' src/main/resources/db/schema; then
+            echo "ERROR: Database views are prohibited by ADR 0001."
+            exit 1
+          fi
 
       - name: Validate Docker Compose Config
         run: docker compose config
@@ -119,6 +74,11 @@ jobs:
 
       - name: Build Backend Jar
         run: ./gradlew --no-daemon bootJar -x test
+
+      - name: Set up Atlas OSS
+        uses: ariga/setup-atlas@v0
+        with:
+          version: v1.3.0
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -169,14 +129,22 @@ jobs:
           test -n "${SERVER_USER}" || { echo "SERVER_USER is required for this environment"; exit 1; }
           test -n "${SERVER_SSH_KEY}" || { echo "SERVER_SSH_KEY is required for this environment"; exit 1; }
 
-      - name: Sync Compose Definition
+      - name: Prepare Deployment Bundle
+        run: |
+          install -d .deploy-bundle/src/main/resources/db/schema
+          cp docker-compose.yml atlas.hcl .deploy-bundle/
+          cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
+          cp -L "$(command -v atlas)" .deploy-bundle/atlas
+          chmod 0755 .deploy-bundle/atlas
+
+      - name: Sync Deployment Definition
         uses: appleboy/scp-action@v1.0.0
         with:
           host: ${{ env.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
-          source: docker-compose.yml,src/main/resources/db/schema/*.sql,src/main/resources/db/migrations/*.sql
+          source: .deploy-bundle
           target: /opt/boardbuddy/.incoming
           overwrite: true
 
@@ -203,9 +171,19 @@ jobs:
             exec 9>"${DEPLOY_DIR}/.deploy.lock"
             flock -w 600 9
 
-            INCOMING_DIR="${DEPLOY_DIR}/.incoming"
+            INCOMING_DIR="${DEPLOY_DIR}/.incoming/.deploy-bundle"
             INCOMING_COMPOSE="${INCOMING_DIR}/docker-compose.yml"
             test -f "${INCOMING_COMPOSE}"
+            test -f "${INCOMING_DIR}/atlas.hcl"
+            test -x "${INCOMING_DIR}/atlas"
+
+            case "$(uname -m)" in
+              x86_64|amd64) ;;
+              *)
+                echo "ERROR: The pinned Atlas bundle targets linux/amd64, but the host is $(uname -m)."
+                exit 1
+                ;;
+            esac
 
             # Install the reviewed candidate only after taking the deployment
             # lock. The previous definition and environment remain available
@@ -273,8 +251,8 @@ jobs:
               exit 1
             fi
 
-            # 3. Start MySQL on the stable volume, back up any existing schema,
-            # initialize a clean database, and apply safe additive migrations.
+            # 3. Start MySQL on the stable volume, back it up, and let Atlas OSS
+            # reconcile the actual schema with this commit's desired state.
             echo "==> Preparing database..."
             docker compose up -d --no-build boardbuddy-mysql
 
@@ -299,25 +277,40 @@ jobs:
               exit 1
             fi
 
-            TABLE_COUNT=$(docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE" -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE();"' 2>/dev/null)
-            if [ "${TABLE_COUNT}" -gt 0 ]; then
-              mkdir -p backups
-              BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
-              echo "==> Backing up existing database to ${BACKUP_PATH}..."
-              docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
-              gzip -t "${BACKUP_PATH}"
-            else
-              echo "==> Initializing clean database from the reviewed schema..."
-              for SCHEMA_FILE in "${INCOMING_DIR}"/src/main/resources/db/schema/*.sql; do
-                echo "Applying ${SCHEMA_FILE}"
-                docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < "${SCHEMA_FILE}"
-              done
-            fi
+            mkdir -p backups
+            BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
+            echo "==> Backing up target database to ${BACKUP_PATH}..."
+            docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
+            gzip -t "${BACKUP_PATH}"
 
-            for MIGRATION_FILE in "${INCOMING_DIR}"/src/main/resources/db/migrations/*.sql; do
-              echo "Applying ${MIGRATION_FILE}"
-              docker compose exec -T boardbuddy-mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"' < "${MIGRATION_FILE}"
-            done
+            MYSQL_USER_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_USER"')
+            MYSQL_PASSWORD_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_PASSWORD"')
+            MYSQL_DATABASE_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_DATABASE"')
+            MYSQL_HOST_PORT=$(docker inspect --format='{{(index (index .NetworkSettings.Ports "3306/tcp") 0).HostPort}}' boardbuddy-mysql)
+
+            url_encode() {
+              printf '%s' "$1" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))'
+            }
+
+            ATLAS_DB_URL="mysql://$(url_encode "${MYSQL_USER_VALUE}"):$(url_encode "${MYSQL_PASSWORD_VALUE}")@127.0.0.1:${MYSQL_HOST_PORT}/$(url_encode "${MYSQL_DATABASE_VALUE}")"
+            export ATLAS_DB_URL
+
+            ATLAS_DIFF_PATH="${DEPLOY_DIR}/backups/atlas-diff-${APP_REVISION}.sql"
+            ATLAS_PLAN_PATH="${DEPLOY_DIR}/backups/atlas-plan-${APP_REVISION}.sql"
+            cd "${INCOMING_DIR}"
+            ./atlas version
+            ./atlas schema validate --env deploy
+            ./atlas schema diff --env deploy --from env://url --to env://schema.src | tee "${ATLAS_DIFF_PATH}"
+            ./atlas schema apply --env deploy --dry-run | tee "${ATLAS_PLAN_PATH}"
+            ./atlas schema apply --env deploy --auto-approve
+
+            POST_APPLY_PLAN=$(./atlas schema apply --env deploy --dry-run)
+            echo "${POST_APPLY_PLAN}"
+            if echo "${POST_APPLY_PLAN}" | grep --fixed-strings 'Planning migration statements' >/dev/null; then
+              echo "ERROR: Atlas still reports pending schema changes after apply."
+              exit 1
+            fi
+            cd "${DEPLOY_DIR}"
 
             # 4. Replace the backend container with the immutable candidate.
             echo "==> Restarting boardbuddy-backend service..."

@@ -11,10 +11,12 @@ session or chat history.
 
 - Do not edit application source, Compose files, or schema files directly on a server. Make changes
   in the local repositories, commit them, and deploy a traceable artifact.
-- Application startup does not modify the database. Hibernate remains `ddl-auto: none`; Atlas owns
+- Application startup does not modify the database. Hibernate remains `ddl-auto: validate`; Atlas owns
   the desired MySQL schema in `src/main/resources/db/schema`.
 - Atlas is declarative in this project. The SQL directory is the complete desired state, not a set
   of numbered migrations. Data changes that Atlas cannot infer need a reviewed one-off runbook.
+- The schema intentionally contains no database views. Atlas Open Source runs without Atlas Cloud
+  authentication; future agents must follow ADR 0001 before changing this decision.
 - A deployment must reconcile and verify the database before starting code that depends on the new
   schema. The application image and schema plan must come from the same commit.
 - Existing accepted crew memberships are not revoked when a captain enables the school-verification
