@@ -191,11 +191,14 @@ jobs:
             ROLLBACK_COMPOSE="${DEPLOY_DIR}/.docker-compose.yml.rollback"
             ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
             PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend 2>/dev/null || true)
+            PREVIOUS_BACKEND_HEALTH=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' boardbuddy-backend 2>/dev/null || true)
             cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
             cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
             cp "${INCOMING_COMPOSE}" docker-compose.yml
 
             DEPLOY_SUCCEEDED=0
+            ATLAS_USER_VALUE=""
+            MYSQL_ROOT_PASSWORD_VALUE=""
             rollback_on_exit() {
               STATUS=$?
               if [ "${DEPLOY_SUCCEEDED}" -eq 1 ]; then
@@ -204,16 +207,19 @@ jobs:
 
               set +e
               echo "==> Deployment failed; restoring the previous Compose definition and environment..."
+              if [ -n "${ATLAS_USER_VALUE}" ] && [ -n "${MYSQL_ROOT_PASSWORD_VALUE}" ]; then
+                docker exec boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "DROP USER IF EXISTS '${ATLAS_USER_VALUE}'@'%';" >/dev/null 2>&1 || true
+              fi
               cd "${DEPLOY_DIR}"
               cp "${ROLLBACK_COMPOSE}" docker-compose.yml
               cp "${ROLLBACK_ENV}" .env
-              ROLLBACK_BACKEND_IMAGE=$(docker compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["boardbuddy-backend"]["image"])')
-              if [ -n "${PREVIOUS_BACKEND_IMAGE_ID}" ] && docker image inspect "${PREVIOUS_BACKEND_IMAGE_ID}" >/dev/null 2>&1; then
+              if [ "${PREVIOUS_BACKEND_HEALTH}" = "healthy" ] && [ -n "${PREVIOUS_BACKEND_IMAGE_ID}" ] && docker image inspect "${PREVIOUS_BACKEND_IMAGE_ID}" >/dev/null 2>&1; then
+                ROLLBACK_BACKEND_IMAGE=$(docker compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["boardbuddy-backend"]["image"])')
                 docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "${ROLLBACK_BACKEND_IMAGE}"
-              elif docker image inspect "${TARGET_IMAGE}" >/dev/null 2>&1; then
-                docker tag "${TARGET_IMAGE}" "${ROLLBACK_BACKEND_IMAGE}"
+                docker compose up -d --no-build boardbuddy-backend
+              else
+                echo "==> No previously healthy backend is available to restart."
               fi
-              docker compose up -d --no-build boardbuddy-backend
               return "${STATUS}"
             }
             trap rollback_on_exit EXIT
@@ -290,19 +296,27 @@ jobs:
             mkdir -p backups
             BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
             echo "==> Backing up target database to ${BACKUP_PATH}..."
-            docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" --single-transaction --routines --triggers --no-tablespaces "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
+            docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --no-tablespaces "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
             gzip -t "${BACKUP_PATH}"
 
-            MYSQL_USER_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_USER"')
-            MYSQL_PASSWORD_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_PASSWORD"')
+            MYSQL_ROOT_PASSWORD_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_ROOT_PASSWORD"')
             MYSQL_DATABASE_VALUE=$(docker compose exec -T boardbuddy-mysql sh -lc 'printf %s "$MYSQL_DATABASE"')
             MYSQL_HOST_PORT=$(docker inspect --format='{{(index (index .NetworkSettings.Ports "3306/tcp") 0).HostPort}}' boardbuddy-mysql)
+
+            if ! printf '%s' "${MYSQL_DATABASE_VALUE}" | grep -Eq '^[A-Za-z0-9_]+$'; then
+              echo "ERROR: MYSQL_DATABASE contains unsupported identifier characters."
+              exit 1
+            fi
+
+            ATLAS_USER_VALUE=atlas_deployer
+            ATLAS_PASSWORD_VALUE=$(openssl rand -hex 32)
+            docker compose exec -T boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "CREATE USER IF NOT EXISTS '${ATLAS_USER_VALUE}'@'%' IDENTIFIED BY '${ATLAS_PASSWORD_VALUE}'; ALTER USER '${ATLAS_USER_VALUE}'@'%' IDENTIFIED BY '${ATLAS_PASSWORD_VALUE}'; GRANT ALL PRIVILEGES ON \`${MYSQL_DATABASE_VALUE}\`.* TO '${ATLAS_USER_VALUE}'@'%';"
 
             url_encode() {
               printf '%s' "$1" | python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))'
             }
 
-            ATLAS_DB_URL="mysql://$(url_encode "${MYSQL_USER_VALUE}"):$(url_encode "${MYSQL_PASSWORD_VALUE}")@127.0.0.1:${MYSQL_HOST_PORT}/$(url_encode "${MYSQL_DATABASE_VALUE}")"
+            ATLAS_DB_URL="mysql://$(url_encode "${ATLAS_USER_VALUE}"):$(url_encode "${ATLAS_PASSWORD_VALUE}")@127.0.0.1:${MYSQL_HOST_PORT}/$(url_encode "${MYSQL_DATABASE_VALUE}")"
             export ATLAS_DB_URL
 
             ATLAS_PLAN_PATH="${DEPLOY_DIR}/backups/atlas-plan-${APP_REVISION}.sql"
@@ -318,6 +332,8 @@ jobs:
               echo "ERROR: Atlas still reports pending schema changes after apply."
               exit 1
             fi
+            docker compose exec -T boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "DROP USER IF EXISTS '${ATLAS_USER_VALUE}'@'%';"
+            ATLAS_USER_VALUE=""
             cd "${DEPLOY_DIR}"
 
             # 4. Replace the backend container with the immutable candidate.
