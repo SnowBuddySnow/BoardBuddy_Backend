@@ -1,0 +1,22 @@
+[Unit]
+Description=BoardBuddy encrypted MySQL backup to Cloudflare R2
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=/etc/boardbuddy/r2-backup.env
+ExecStart=/usr/local/libexec/boardbuddy/boardbuddy-r2-backup
+TimeoutStartSec=2h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadWritePaths=/var/lib/boardbuddy-backup /opt/boardbuddy/.deploy.lock -/var/lib/node_exporter/textfile_collector
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

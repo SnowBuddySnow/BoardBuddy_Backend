@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if command -v shasum >/dev/null 2>&1; then
+  if [[ "$#" -eq 0 ]]; then
+    shasum -a 256
+  else
+    shasum -a 256 "$@"
+  fi
+elif [[ "$#" -eq 0 ]]; then
+  /usr/bin/sha256sum
+else
+  /usr/bin/sha256sum "$@"
+fi

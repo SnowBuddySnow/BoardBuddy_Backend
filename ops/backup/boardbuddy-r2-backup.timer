@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the BoardBuddy R2 backup daily
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 Asia/Seoul
+RandomizedDelaySec=30m
+Persistent=true
+Unit=boardbuddy-r2-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -47,6 +47,11 @@ jobs:
       - name: Validate Docker Compose Config
         run: docker compose config
 
+      - name: Validate Operations Scripts
+        run: |
+          find ops -type f -name '*.sh' -exec bash -n {} +
+          ops/backup/test/smoke-test.sh
+
   deploy:
     name: Build & Deploy
     needs: verify
@@ -132,10 +137,19 @@ jobs:
       - name: Prepare Deployment Bundle
         run: |
           install -d .deploy-bundle/src/main/resources/db/schema
+          install -d .deploy-bundle/ops/backup
           cp docker-compose.yml atlas.hcl .deploy-bundle/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
+          cp \
+            ops/backup/boardbuddy-r2-backup.service \
+            ops/backup/boardbuddy-r2-backup.sh \
+            ops/backup/boardbuddy-r2-backup.timer \
+            ops/backup/install-r2-backup.sh \
+            ops/backup/r2-backup.env.example \
+            .deploy-bundle/ops/backup/
           cp -L "$(command -v atlas)" .deploy-bundle/atlas
           chmod 0755 .deploy-bundle/atlas
+          chmod 0755 .deploy-bundle/ops/backup/*.sh
 
       - name: Sync Deployment Definition
         uses: appleboy/scp-action@v1.0.0
@@ -332,6 +346,17 @@ jobs:
               echo "ERROR: Atlas still reports pending schema changes after apply."
               exit 1
             fi
+
+            # Publish the converged desired schema under the immutable app
+            # revision. Backups share this deployment lock and hash only the
+            # atomic schema-current target, never the mutable incoming bundle.
+            SCHEMA_RELEASE_DIR="${DEPLOY_DIR}/schema-releases/${APP_REVISION}"
+            install -d "${SCHEMA_RELEASE_DIR}"
+            cp src/main/resources/db/schema/*.sql "${SCHEMA_RELEASE_DIR}/"
+            printf '%s\n' "${APP_REVISION}" > "${SCHEMA_RELEASE_DIR}/REVISION"
+            ln -sfn "${SCHEMA_RELEASE_DIR}" "${DEPLOY_DIR}/schema-current.next"
+            mv -Tf "${DEPLOY_DIR}/schema-current.next" "${DEPLOY_DIR}/schema-current"
+
             docker compose exec -T boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "DROP USER IF EXISTS '${ATLAS_USER_VALUE}'@'%';"
             ATLAS_USER_VALUE=""
             cd "${DEPLOY_DIR}"

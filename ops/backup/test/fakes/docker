@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+arguments="$*"
+case "${arguments}" in
+  *'printf %s "$MYSQL_DATABASE"'*)
+    printf 'boardbuddy'
+    ;;
+  *'SELECT VERSION();'*)
+    printf '8.4.10\n'
+    ;;
+  *'SELECT table_name FROM information_schema.tables'*)
+    printf 'accounts\nsocial_identities\n'
+    ;;
+  *'printf %s "${APP_REVISION:-unknown}"'*)
+    printf 'abcdef1234567890'
+    ;;
+  *mysqldump*)
+    printf '%s\n' \
+      'SET FOREIGN_KEY_CHECKS=0;' \
+      'INSERT INTO accounts VALUES (1);' \
+      'INSERT INTO social_identities VALUES (1);' \
+      'SET FOREIGN_KEY_CHECKS=1;'
+    ;;
+  *)
+    echo "Unexpected fake docker invocation" >&2
+    exit 1
+    ;;
+esac

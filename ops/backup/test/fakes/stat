@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+target="${!#}"
+if /usr/bin/stat -c '%s' "${target}" >/dev/null 2>&1; then
+  /usr/bin/stat -c '%s' "${target}"
+else
+  /usr/bin/stat -f '%z' "${target}"
+fi
