@@ -72,7 +72,7 @@ class CrewMembership(
     }
 
     fun hasManagerAccess(): Boolean {
-        return managerAccess || role == CrewRole.CREW_MANAGER
+        return managerAccess || role == CrewRole.CREW_MANAGER || role == CrewRole.CREW_CAPTAIN
     }
 
     fun leave(leftAt: LocalDateTime) {

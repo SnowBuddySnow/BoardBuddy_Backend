@@ -837,6 +837,56 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
+    fun captainInheritsManagerAndEventManagerAccessWithoutStoredFlagsOrAssignments() {
+        val crew = saveCrew(saveSchool())
+        val captain = saveAccount()
+        makeCrewRoleWithoutEventManagerAssignment(captain, crew, CrewRole.CREW_CAPTAIN)
+
+        mockMvc.perform(
+            get("/api/operations/context")
+                .header("Authorization", bearer(captain))
+        ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.permissions[?(@ == 'RESERVATIONS_MANAGE')]").exists())
+            .andExpect(jsonPath("$.data.permissions[?(@ == 'EVENT_GROUPS_CREATE')]").exists())
+            .andExpect(jsonPath("$.data.permissions[?(@ == 'PARTIES_CREATE')]").exists())
+
+        mockMvc.perform(
+            get("/api/operations/crews/{crewId}/members", crew.id)
+                .header("Authorization", bearer(captain))
+        ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].crewRole").value("CREW_CAPTAIN"))
+            .andExpect(jsonPath("$.data[0].eventManager").value(true))
+
+        val groupResponse = mockMvc.perform(
+            post("/api/dashboard/organizer-groups")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(mapOf("name" to "Captain Group")))
+        ).andExpect(status().isCreated)
+            .andReturn().response.contentAsString
+        val groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong()
+
+        mockMvc.perform(
+            post("/api/dashboard/events")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        mapOf(
+                            "title" to "Captain Event",
+                            "startsAt" to LocalDateTime.now().plusDays(3).withNano(0).toString(),
+                            "capacity" to 20,
+                            "kusbfAssociated" to false,
+                            "visibilityType" to "PUBLIC",
+                            "joinPolicy" to "INSTANT",
+                            "organizerGroupId" to groupId
+                        )
+                    )
+                )
+        ).andExpect(status().isCreated)
+    }
+
+    @Test
     fun ownerCanTransferGroupOwnershipToAnotherManagerAndMemberListShowsNames() {
         val ownerSchool = saveSchool()
         val targetSchool = saveSchool()

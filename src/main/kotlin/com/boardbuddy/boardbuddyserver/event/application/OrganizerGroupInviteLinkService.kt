@@ -6,6 +6,7 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
@@ -161,7 +162,9 @@ class OrganizerGroupInviteLinkService(
             return Eligibility(false, "The crew is not active")
         }
 
-        if (eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)) {
+        if (membership.role == CrewRole.CREW_CAPTAIN ||
+            eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)
+        ) {
             return Eligibility(true, "Eligible as an assigned event manager")
         }
         val crewLeader = membership.hasManagerAccess()

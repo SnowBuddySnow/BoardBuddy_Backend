@@ -284,7 +284,7 @@ class UserAdminService(
                     membership.crew.name,
                     membership.role,
                     membership.hasManagerAccess(),
-                    eventManager
+                    eventManager || membership.role == CrewRole.CREW_CAPTAIN
                 )
             }
         }

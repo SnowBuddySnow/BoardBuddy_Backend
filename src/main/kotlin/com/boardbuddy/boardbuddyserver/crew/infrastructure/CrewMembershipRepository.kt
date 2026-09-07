@@ -55,11 +55,14 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
             FROM CrewMembership membership
             WHERE membership.status = :membershipStatus
               AND membership.crew.status = :crewStatus
-              AND EXISTS (
-                    SELECT assignment.id
-                    FROM CrewEventManagerAssignment assignment
-                    WHERE assignment.crew = membership.crew
-                      AND assignment.account = membership.account
+              AND (
+                    membership.role = com.boardbuddy.boardbuddyserver.crew.domain.CrewRole.CREW_CAPTAIN
+                    OR EXISTS (
+                        SELECT assignment.id
+                        FROM CrewEventManagerAssignment assignment
+                        WHERE assignment.crew = membership.crew
+                          AND assignment.account = membership.account
+                    )
               )
               AND NOT EXISTS (
                     SELECT groupMembership.id

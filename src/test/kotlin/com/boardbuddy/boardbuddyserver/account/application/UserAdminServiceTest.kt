@@ -246,7 +246,7 @@ class UserAdminServiceTest {
     }
 
     @Test
-    fun captainCanLoseManagerAccessWithoutLosingCaptainDesignation() {
+    fun captainRetainsInheritedManagerAccessWhenStoredFlagIsCleared() {
         val user = activeAccount(12L)
         val crew = testCrew(id = 5L, name = "Flexible Crew")
         val membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN)
@@ -262,11 +262,11 @@ class UserAdminServiceTest {
         assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         val summary = updated.crewMemberships.single()
         assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        assertThat(summary.isCrewManager).isFalse()
+        assertThat(summary.isCrewManager).isTrue()
     }
 
     @Test
-    fun captainCanLoseEventManagerAccessWithoutLosingCaptainDesignation() {
+    fun captainRetainsInheritedEventManagerAccessWhenAssignmentIsRemoved() {
         val developer = activeAccount(99L)
         val user = activeAccount(12L)
         val crew = testCrew(id = 5L, name = "Flexible Crew")
@@ -292,7 +292,7 @@ class UserAdminServiceTest {
         assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         val summary = updated.crewMemberships.single()
         assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        assertThat(summary.isEventManager).isFalse()
+        assertThat(summary.isEventManager).isTrue()
         verify(eventManagerAssignmentRepository).delete(assignment)
     }
 
