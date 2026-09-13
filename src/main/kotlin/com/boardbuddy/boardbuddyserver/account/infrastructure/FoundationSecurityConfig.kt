@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.infrastructure
 
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.common.config.WebCorsProperties
+import com.boardbuddy.boardbuddyserver.common.config.PrometheusScrapeAuthenticationFilter
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -21,6 +22,7 @@ import tools.jackson.databind.ObjectMapper
 @EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class)
 class FoundationSecurityConfig(
     private val jwtAuthenticationFilter: FoundationJwtAuthenticationFilter,
+    private val prometheusScrapeAuthenticationFilter: PrometheusScrapeAuthenticationFilter,
     private val objectMapper: ObjectMapper,
     private val webCorsProperties: WebCorsProperties
 ) {
@@ -36,6 +38,8 @@ class FoundationSecurityConfig(
             .sessionManagement { session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { auth ->
                 auth
+                    .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
+                    .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
                     .requestMatchers(
                         "/api/auth/**",
                         "/api/accounts/school-email-verifications/activate",
@@ -54,6 +58,7 @@ class FoundationSecurityConfig(
                 }
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(prometheusScrapeAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
 
         return http.build()
     }

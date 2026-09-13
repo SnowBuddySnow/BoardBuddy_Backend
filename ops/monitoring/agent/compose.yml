@@ -1,0 +1,35 @@
+name: boardbuddy-monitoring-agent
+
+services:
+  alloy:
+    image: grafana/alloy:v1.18.0
+    restart: unless-stopped
+    user: "0:0"
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+    environment:
+      OBSERVABILITY_ENVIRONMENT: ${OBSERVABILITY_ENVIRONMENT:?set staging or production}
+      LOKI_PUSH_URL: ${LOKI_PUSH_URL:?set the private monitoring-server push URL}
+      LOKI_INGEST_USERNAME: ${LOKI_INGEST_USERNAME:-boardbuddy-agent}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ${MONITORING_AGENT_SECRETS_DIR:-/etc/boardbuddy/monitoring-agent/secrets}:/run/secrets:ro
+      - backend-logs:/var/log/boardbuddy:ro
+      - /var/log/caddy:/var/log/caddy:ro
+      - alloy-data:/var/lib/alloy/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 192m
+    cpus: 0.25
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+volumes:
+  backend-logs:
+    external: true
+    name: ${BACKEND_LOG_VOLUME:-boardbuddy_backend_logs}
+  alloy-data:

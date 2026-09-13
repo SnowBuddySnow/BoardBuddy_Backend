@@ -1,0 +1,55 @@
+# Run on a monitoring host attached to the same private VPC.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+rule_files:
+  - /etc/prometheus/rules.yml
+scrape_configs:
+  - job_name: boardbuddy-node
+    honor_labels: true
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/*.json]
+  - job_name: boardbuddy-backend-staging
+    metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /run/secrets/staging-metrics-token
+    static_configs:
+      - targets: ["10.104.0.2:9091"]
+        labels:
+          environment: staging
+          service: boardbuddy-backend
+  - job_name: boardbuddy-backend-production
+    metrics_path: /actuator/prometheus
+    authorization:
+      credentials_file: /run/secrets/production-metrics-token
+    static_configs:
+      - targets: ["10.104.0.3:9091"]
+        labels:
+          environment: production
+          service: boardbuddy-backend
+  - job_name: boardbuddy-public-health
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: [https://api-stg.boardbuddy.kr/actuator/health]
+        labels:
+          environment: staging
+      - targets: [https://api.boardbuddy.kr/actuator/health]
+        labels:
+          environment: production
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+  - job_name: boardbuddy-monitoring
+    static_configs:
+      - targets: [prometheus:9090]
+        labels: {component: prometheus}
+      - targets: [loki:3100]
+        labels: {component: loki}
+      - targets: [grafana:3000]
+        labels: {component: grafana}

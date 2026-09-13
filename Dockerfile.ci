@@ -11,7 +11,8 @@ WORKDIR /app
 
 COPY build/libs/BoardBuddy_Backend-*.jar /app/app.jar
 
-RUN chown -R boardbuddy:boardbuddy /app
+RUN mkdir -p /var/log/boardbuddy \
+    && chown -R boardbuddy:boardbuddy /app /var/log/boardbuddy
 
 USER boardbuddy
 
