@@ -26,9 +26,11 @@ returns 404 for query and administration paths.
 The current staging host has only 961 MiB RAM, 24 GB disk, and was already using
 980 MiB swap during the 2026-09-14 audit. It cannot safely run this stack, even
 with the staging application stopped. Resize it before deployment to at least
-2 vCPU, 4 GB RAM, and 50 GB disk; 80 GB disk provides safer log/event headroom.
-Take a provider snapshot before any irreversible disk resize. Prometheus is
-bounded to 15 days or 2 GB, Loki retains production logs for
+2 vCPU and 4 GB RAM. The current disk has 16 GB free, which is sufficient for an
+initial low-volume rollout with the committed retention limits and disk alert.
+Prefer a reversible CPU/RAM-only resize first. Expand to 50–80 GB only if measured
+growth requires it, and take a provider snapshot before an irreversible disk
+resize. Prometheus is bounded to 15 days or 2 GB, Loki retains production logs for
 7 days and staging logs for 3 days, and GlitchTip retains events for 30 days.
 Disk-pressure alerts remain necessary because Loki's filesystem store cannot
 enforce a disk-size quota.
@@ -205,8 +207,8 @@ but they still belong in deployment configuration, not source control.
 
 ## Remaining work before closing issue 2
 
-- Resize `boardbuddy-stg` to at least 2 vCPU, 4 GB RAM, and 50 GB disk after
-  taking a provider snapshot.
+- Resize `boardbuddy-stg` to at least 2 vCPU and 4 GB RAM. Keep the current disk
+  initially and expand it only when measured retention usage warrants it.
 - Bind both node exporters and both backend metrics listeners to their private
   VPC addresses, allowing ports 9100 and 9091 only from `10.104.0.2`.
 - Select the real alert destination. Add Alertmanager routing only after its
