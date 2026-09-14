@@ -154,6 +154,7 @@ jobs:
             ops/monitoring/boardbuddy-container-metrics.timer \
             ops/monitoring/collect-container-metrics.sh \
             ops/monitoring/install-node-exporter.sh \
+            ops/monitoring/manage-staging-workload.sh \
             ops/monitoring/node-exporter.service \
             .deploy-bundle/ops/monitoring/
           cp \
@@ -215,6 +216,16 @@ jobs:
                 exit 1
                 ;;
             esac
+
+            # Keep the already-installed textfile collector aligned with the
+            # deployed alert rules. The staging-only control command shares
+            # this deployment lock and never affects the monitoring project.
+            install -m 0755 "${INCOMING_DIR}/ops/monitoring/collect-container-metrics.sh" \
+              /usr/local/sbin/boardbuddy-collect-container-metrics
+            if [ "${ENV_NAME}" = stg ]; then
+              install -m 0755 "${INCOMING_DIR}/ops/monitoring/manage-staging-workload.sh" \
+                /usr/local/sbin/boardbuddy-staging-workload
+            fi
 
             # Install the reviewed candidate only after taking the deployment
             # lock. The previous definition and environment remain available
@@ -452,3 +463,35 @@ jobs:
             | grep --fixed-strings --ignore-case "access-control-allow-origin: ${FRONTEND_ORIGIN}"
           echo "${CORS_HEADERS}" | tr -d '\r' \
             | grep --fixed-strings --ignore-case 'access-control-allow-credentials: true'
+
+      - name: Restore Disabled Staging Workload State
+        if: always() && github.ref == 'refs/heads/develop'
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ env.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          script: |
+            set -euo pipefail
+            STATE_FILE=/etc/boardbuddy/staging-workload.state
+            STATE=$(cat "${STATE_FILE}" 2>/dev/null || printf disabled)
+            if [ "${STATE}" = enabled ]; then
+              echo '==> Staging workload is intentionally enabled; leaving it running.'
+              exit 0
+            fi
+            if [ "${STATE}" != disabled ]; then
+              echo "ERROR: Unsupported staging workload state: ${STATE}"
+              exit 1
+            fi
+            echo '==> Restoring intentionally disabled staging workload state.'
+            install -d -m 0755 /etc/boardbuddy
+            printf 'disabled\n' >"${STATE_FILE}"
+            chmod 0644 "${STATE_FILE}"
+            cd /opt/boardbuddy
+            exec 9>/opt/boardbuddy/.deploy.lock
+            flock -w 600 9
+            docker compose stop --timeout 30 boardbuddy-backend boardbuddy-mysql
+            if [ -x /usr/local/sbin/boardbuddy-collect-container-metrics ]; then
+              /usr/local/sbin/boardbuddy-collect-container-metrics
+            fi

@@ -38,25 +38,25 @@ groups:
         annotations:
           summary: 'Expected backup metrics are missing on {{ $labels.host }}'
       - alert: BoardBuddyBackendUnreachable
-        expr: up{job=~"boardbuddy-backend-.+"} == 0
+        expr: (up{job=~"boardbuddy-backend-.+"} == 0) and on(environment) (boardbuddy_workload_enabled{job="boardbuddy-node"} == 1)
         for: 2m
         labels: {severity: critical}
         annotations:
           summary: 'Backend metrics unavailable in {{ $labels.environment }}'
       - alert: BoardBuddyContainerMissing
-        expr: boardbuddy_container_present{job="boardbuddy-node"} == 0
+        expr: (boardbuddy_container_present{job="boardbuddy-node"} == 0) and on(instance) (boardbuddy_workload_enabled{job="boardbuddy-node"} == 1)
         for: 2m
         labels: {severity: critical}
         annotations:
           summary: 'Expected container {{ $labels.container }} is missing on {{ $labels.host }}'
       - alert: BoardBuddyContainerNotRunning
-        expr: (boardbuddy_container_running{job="boardbuddy-node"} == 0) and on(instance, container) (boardbuddy_container_present{job="boardbuddy-node"} == 1)
+        expr: (boardbuddy_container_running{job="boardbuddy-node"} == 0) and on(instance, container) (boardbuddy_container_present{job="boardbuddy-node"} == 1) and on(instance) (boardbuddy_workload_enabled{job="boardbuddy-node"} == 1)
         for: 2m
         labels: {severity: critical}
         annotations:
           summary: 'Container {{ $labels.container }} is not running on {{ $labels.host }}'
       - alert: BoardBuddyContainerUnhealthy
-        expr: (boardbuddy_container_healthy{job="boardbuddy-node"} == 0) and on(instance, container) (boardbuddy_container_running{job="boardbuddy-node"} == 1)
+        expr: (boardbuddy_container_healthy{job="boardbuddy-node"} == 0) and on(instance, container) (boardbuddy_container_running{job="boardbuddy-node"} == 1) and on(instance) (boardbuddy_workload_enabled{job="boardbuddy-node"} == 1)
         for: 3m
         labels: {severity: critical}
         annotations:
@@ -80,7 +80,7 @@ groups:
         annotations:
           summary: 'Backend p95 latency exceeds two seconds in {{ $labels.environment }}'
       - alert: BoardBuddyPublicHealthFailed
-        expr: probe_success{job="boardbuddy-public-health"} == 0
+        expr: (probe_success{job="boardbuddy-public-health"} == 0) and on(environment) (boardbuddy_workload_enabled{job="boardbuddy-node"} == 1)
         for: 2m
         labels: {severity: critical}
         annotations:

@@ -21,6 +21,8 @@ docker compose version >/dev/null
 
 install -d -m 0755 "${TARGET_DIR}" "${TARGET_DIR}/targets"
 install -d -m 0700 "${CONFIG_DIR}" "${SECRETS_DIR}"
+install -m 0755 "${SOURCE_DIR}/manage-staging-workload.sh" \
+  /usr/local/sbin/boardbuddy-staging-workload
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   install -m 0600 "${SOURCE_DIR}/monitoring.env.example" "${ENV_FILE}"

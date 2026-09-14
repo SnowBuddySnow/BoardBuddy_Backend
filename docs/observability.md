@@ -4,35 +4,46 @@ Status: configuration in development. Node exporter 1.11.1 and the container
 metrics timer were installed on both application hosts on 2026-09-13 and verified
 loopback-only; the central stack and application integrations are not deployed.
 
-Hosting decision: use a separate, self-hosted monitoring server (confirmed
-2026-09-12). Its address, domain, and alert destination remain to be configured.
-Keep application-host agents independent of central service outages.
+Hosting decision: run the self-hosted monitoring stack on `boardbuddy-stg`
+(revised 2026-09-14). Keep the monitoring Compose project continuously running,
+but allow the staging backend and staging MySQL containers to be disabled between
+test sessions. Production remains independent and continuously running.
 
 The existing DigitalOcean private VPC is the service network. Staging is
 `10.104.0.2` and production is `10.104.0.3`; neither host currently has Tailscale.
 
 ## Topology
 
-Run Prometheus, Loki, Grafana, and GlitchTip on the dedicated monitoring server.
+Run Prometheus, Loki, Grafana, and GlitchTip on `boardbuddy-stg` as the separate
+`boardbuddy-monitoring` Compose project. Never stop Docker, Caddy, or the whole
+staging host when disabling the staging application workload.
 Keep ports 3000, 8000, and 9090 on loopback. Bind the log-ingest proxy's port
-3100 only to that server's private VPC address and permit it only from the
-two application hosts (`10.104.0.2` and `10.104.0.3`). Loki itself is not published: the
+3100 only to staging's private VPC address (`10.104.0.2`) and permit it only from
+the two application hosts (`10.104.0.2` and `10.104.0.3`). Loki itself is not published: the
 proxy accepts only `/loki/api/v1/push`, requires Basic authentication, and
 returns 404 for query and administration paths.
 
-A practical starting size is 2 vCPU, 4 GB RAM, and at least 40 GB of persistent
-disk. Prometheus is bounded to 15 days or 2 GB, Loki retains production logs for
+The current staging host has only 961 MiB RAM, 24 GB disk, and was already using
+980 MiB swap during the 2026-09-14 audit. It cannot safely run this stack, even
+with the staging application stopped. Resize it before deployment to at least
+2 vCPU, 4 GB RAM, and 50 GB disk; 80 GB disk provides safer log/event headroom.
+Take a provider snapshot before any irreversible disk resize. Prometheus is
+bounded to 15 days or 2 GB, Loki retains production logs for
 7 days and staging logs for 3 days, and GlitchTip retains events for 30 days.
 Disk-pressure alerts remain necessary because Loki's filesystem store cannot
 enforce a disk-size quota.
 
+When the staging application is enabled, use a smaller staging JVM and MySQL
+buffer where practical (for example `-Xms128m -Xmx384m` and a 128 MB InnoDB
+buffer). The production limits remain unchanged.
+
 ## Host and backup metrics
 
 Run node_exporter as an unprivileged native Linux service on both application hosts.
-The committed unit defaults to loopback. To allow a separate Prometheus host,
-set `NODE_EXPORTER_LISTEN` to the host's private VPC address and port 9100 in
-`/etc/boardbuddy/node-exporter.env`. Permit it only from the monitoring server's
-private address. Never use 0.0.0.0 or open public port 9100.
+The committed unit defaults to loopback. To allow Prometheus running in a Docker
+network on staging, set `NODE_EXPORTER_LISTEN` to each host's private VPC address
+and port 9100 in `/etc/boardbuddy/node-exporter.env`. Permit it only from
+`10.104.0.2`. Never use 0.0.0.0 or open public port 9100.
 
 `ops/monitoring/install-node-exporter.sh` installs node_exporter 1.11.1 for
 Linux amd64 or arm64, verifies the release archive against its committed SHA-256,
@@ -53,11 +64,11 @@ confirm node_exporter returns the three boardbuddy_backup metrics. Do not seed
 fake success metrics. Staging backups are optional until their schedule is enabled;
 set `backup_expected=true` in its target file when they are expected.
 
-The separate Compose project provides a bounded Prometheus store, exposed only
+The monitoring Compose project provides a bounded Prometheus store, exposed only
 on loopback. Replace the target addresses with private addresses reachable from
-that container. Tailnet DNS on a host is not proof of resolution inside Docker;
-verify both targets from the monitoring container before acceptance. Use an SSH
-tunnel for the local UI.
+that container. Staging and production targets are `10.104.0.2` and `10.104.0.3`.
+Verify both from the Prometheus container before acceptance. Use an SSH tunnel
+for the local Grafana UI.
 
 Host-down, low-memory, disk-pressure, failed/stale backup, missing expected backup
 metrics, backend health/error/latency, public health, TLS expiry, and central
@@ -66,7 +77,33 @@ essential: threshold comparisons alone cannot alert on a series that never exist
 Alerts currently appear in Prometheus only; notification delivery requires
 Alertmanager routing and a selected destination.
 
-## Central server installation
+## Staging application lifecycle
+
+The desired state is stored in
+`/etc/boardbuddy/staging-workload.state`. A missing state file defaults to
+`disabled`. The installed control command takes the same deployment lock as CI:
+
+```sh
+sudo boardbuddy-staging-workload status
+sudo boardbuddy-staging-workload on
+sudo boardbuddy-staging-workload off
+```
+
+`on` starts only `boardbuddy-mysql` and `boardbuddy-backend`, waits until Compose
+reports them healthy, then marks the workload enabled. `off` marks it disabled
+before stopping those two containers. It does not remove containers, images,
+volumes, databases, logs, monitoring services, Caddy, or the host.
+
+Develop-branch CI still starts MySQL temporarily to back up and reconcile the
+schema with Atlas, starts the candidate backend, and verifies the public revision.
+Its final step reads the desired-state file and stops the staging application
+again when the state is disabled. An explicitly enabled test session stays on
+across deployments. The node-exporter textfile metric
+`boardbuddy_workload_enabled` suppresses only expected staging backend, public
+health, and application-container alerts while disabled. Host, disk, memory,
+backup, production, and central-monitoring alerts remain active.
+
+## Monitoring installation on staging
 
 Copy `monitoring.env.example` to the documented root-owned configuration location,
 create the required secret files, and run `install-monitoring.sh`. Add
@@ -82,10 +119,16 @@ shows host/backend availability, backup freshness, memory, disk, HTTP rate and
 p95 latency. Reach the loopback UI through an SSH tunnel until HTTPS is ready.
 
 The central stack probes both public API health URLs from outside the application
-hosts. It alerts independently on an unhealthy edge/API route and on TLS
+containers. It alerts independently on an unhealthy edge/API route and on TLS
 certificates with fewer than 14 days remaining. Comparing these probes with the
 private backend scrape distinguishes Caddy/DNS/TLS failures from an application
 process failure.
+
+The existing host Caddy remains the only public listener on ports 80 and 443.
+Add an HTTPS virtual host such as `errors.boardbuddy.kr` that proxies to
+`127.0.0.1:8000`; do not publish GlitchTip's container port publicly. Keep Grafana
+loopback-only initially. The monitoring installer also installs
+`boardbuddy-staging-workload` but does not stop the currently running application.
 
 GlitchTip 6.2.6 and PostgreSQL 17.6 are behind the explicit `glitchtip` Compose
 profile. The low-volume setup uses PostgreSQL for task queue, cache, and sessions,
@@ -106,7 +149,7 @@ random token in each application host's `/opt/boardbuddy/.env` as
 `METRICS_SCRAPE_TOKEN`, and write the corresponding values to the central
 server's root-owned `staging-metrics-token` and `production-metrics-token` files.
 Set `METRICS_BIND_IP` to the application host's private VPC address and permit
-port 9091 only from the monitoring server's private address. The normal API port
+port 9091 only from staging's private address (`10.104.0.2`). The normal API port
 binds to loopback for Caddy.
 
 ## Restricted log collection
@@ -122,7 +165,7 @@ logging secrets and identity data.
 Generate one random ingest password locally. Put the raw value in
 `/etc/boardbuddy/monitoring-agent/secrets/loki-ingest-password` on each application
 host. Put only its Caddy hash in
-`/etc/boardbuddy/monitoring/secrets/loki-ingest-password-hash` on the central server.
+`/etc/boardbuddy/monitoring/secrets/loki-ingest-password-hash` on staging.
 Do not paste either value into an issue or chat:
 
 ```sh
@@ -130,7 +173,7 @@ openssl rand -base64 36
 docker run --rm -it caddy:2.10.2-alpine caddy hash-password
 ```
 
-Set `MONITORING_BIND_IP` in the central `monitoring.env` to its private VPC IPv4.
+Set `MONITORING_BIND_IP=10.104.0.2` in the central `monitoring.env`.
 On each application host, copy `agent.env.example` to
 `/etc/boardbuddy/monitoring-agent/agent.env`, set its environment and private Loki
 push URL, and run `ops/monitoring/agent/install-agent.sh` as root. The backend must
@@ -150,7 +193,7 @@ and keeps tracing disabled. Configure these values separately on each backend:
 ```dotenv
 OBSERVABILITY_ENVIRONMENT=staging # production on the production host
 METRICS_SCRAPE_TOKEN=<different-random-value-per-environment>
-METRICS_BIND_IP=<this-host-tailscale-ip>
+METRICS_BIND_IP=<this-host-private-vpc-ip>
 GLITCHTIP_DSN=<matching-backend-project-dsn>
 ```
 
@@ -162,14 +205,16 @@ but they still belong in deployment configuration, not source control.
 
 ## Remaining work before closing issue 2
 
-- Provision the selected monitoring server in the same DigitalOcean VPC and
-  provide its SSH host/user and private address.
+- Resize `boardbuddy-stg` to at least 2 vCPU, 4 GB RAM, and 50 GB disk after
+  taking a provider snapshot.
+- Bind both node exporters and both backend metrics listeners to their private
+  VPC addresses, allowing ports 9100 and 9091 only from `10.104.0.2`.
 - Select the real alert destination. Add Alertmanager routing only after its
   receiver type is known; no notification credential belongs in this repository.
 - Create the GlitchTip projects, configure their four DSNs, SMTP, HTTPS, and
   source-map upload credentials, then verify a controlled staging exception.
-- Deploy the node exporters and log agents, test an alert and recovery in staging,
-  and record central and application-host resource use before production rollout.
+- Deploy the monitoring stack and log agents, test workload on/off plus an alert
+  and recovery in staging, and record resource use before production rollout.
 
 Run `docker compose -f ops/monitoring/compose.yml config --quiet` and the monitoring
 validation workflow before deployment. Atlas remains the sole schema owner. This
