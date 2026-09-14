@@ -73,6 +73,13 @@ class Account(
         this.status = AccountStatus.DELETED
     }
 
+    fun recover(profileCompleted: Boolean) {
+        if (this.status != AccountStatus.DELETED) {
+            throw IllegalStateException("Only deleted accounts can be recovered")
+        }
+        this.status = if (profileCompleted) AccountStatus.ACTIVE else AccountStatus.PENDING_PROFILE
+    }
+
     override fun publicCodePrefix(): String {
         return "US"
     }

@@ -1,7 +1,11 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
@@ -42,6 +46,9 @@ class OAuthAccountServiceTest {
     private lateinit var accountRepository: AccountRepository
 
     @Resource
+    private lateinit var accountProfileRepository: AccountProfileRepository
+
+    @Resource
     private lateinit var socialIdentityRepository: SocialIdentityRepository
 
     @Test
@@ -63,6 +70,29 @@ class OAuthAccountServiceTest {
         val second = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
 
         assertThat(second.accountId).isEqualTo(first.accountId)
+        assertThat(accountRepository.count()).isEqualTo(1)
+        assertThat(socialIdentityRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun verifiedOAuthLoginReactivatesSoftDeletedAccount() {
+        val first = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+        val deleted = accountRepository.findById(first.accountId!!).orElseThrow()
+        accountProfileRepository.save(
+            AccountProfile(
+                account = deleted,
+                displayName = "Recovered user",
+                gender = ProfileGender.FEMALE
+            )
+        )
+        deleted.activate()
+        deleted.delete()
+        accountRepository.saveAndFlush(deleted)
+
+        val recovered = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+
+        assertThat(recovered.accountId).isEqualTo(first.accountId)
+        assertThat(recovered.status).isEqualTo(AccountStatus.ACTIVE)
         assertThat(accountRepository.count()).isEqualTo(1)
         assertThat(socialIdentityRepository.count()).isEqualTo(1)
     }
