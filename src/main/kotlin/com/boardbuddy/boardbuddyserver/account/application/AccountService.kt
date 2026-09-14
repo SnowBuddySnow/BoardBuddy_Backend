@@ -30,7 +30,16 @@ class AccountService(
 
     fun registerOrFindSocialAccount(command: SocialAccountCommand): Account {
         val existing = findSocialAccount(command)
-        if (existing != null) return existing
+        if (existing != null) {
+            if (existing.status == AccountStatus.DELETED) {
+                // Account deletion is currently a reversible soft delete: retained profiles and
+                // provider identities make creating a second account unsafe. A fresh, verified
+                // provider login is therefore the recovery proof for the original account.
+                existing.recover(accountProfileRepository.existsById(existing.id!!))
+                return accountRepository.save(existing)
+            }
+            return existing
+        }
 
         val transaction = TransactionTemplate(transactionManager)
         return try {
