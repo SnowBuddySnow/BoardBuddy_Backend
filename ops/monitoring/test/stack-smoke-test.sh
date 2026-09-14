@@ -31,8 +31,25 @@ curl_ready() {
     --retry 30 --retry-delay 2 --retry-all-errors "$@"
 }
 
+wait_for_monitoring_host_metrics() {
+  local response
+  for _ in $(seq 1 30); do
+    response="$(curl --silent --show-error --get \
+      --data-urlencode 'query=up{job="boardbuddy-monitoring-node"}' \
+      "http://127.0.0.1:${SMOKE_PROMETHEUS_PORT}/api/v1/query" || true)"
+    if jq --exit-status '.data.result | any(.value[1] == "1")' \
+      <<<"${response}" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  echo 'ERROR: Prometheus did not scrape the monitoring host node exporter.' >&2
+  return 1
+}
+
 compose up --detach --wait --wait-timeout 120
 curl_ready "http://127.0.0.1:${SMOKE_PROMETHEUS_PORT}/-/ready" >/dev/null
+wait_for_monitoring_host_metrics
 curl_ready "http://127.0.0.1:${SMOKE_GRAFANA_PORT}/api/health" |
   jq --exit-status '.database == "ok"' >/dev/null
 curl_ready "http://127.0.0.1:${SMOKE_GLITCHTIP_PORT}/" >/dev/null

@@ -7,14 +7,14 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
-      - --storage.tsdb.retention.size=2GB
+      - --storage.tsdb.retention.size=1GB
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./rules.yml:/etc/prometheus/rules.yml:ro
       - ./targets:/etc/prometheus/targets:ro
       - ${MONITORING_SECRETS_DIR:-/etc/boardbuddy/monitoring/secrets}:/run/secrets:ro
       - prometheus-data:/prometheus
-    mem_limit: 512m
+    mem_limit: 384m
     cpus: 0.5
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -25,7 +25,7 @@ services:
     volumes:
       - ./loki.yml:/etc/loki/loki.yml:ro
       - loki-data:/loki
-    mem_limit: 384m
+    mem_limit: 256m
     cpus: 0.5
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -59,6 +59,19 @@ services:
     cpus: 0.2
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
+  monitoring-node-exporter:
+    image: prom/node-exporter:v1.11.1
+    restart: unless-stopped
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($$|/)
+    volumes:
+      - /:/host:ro
+    mem_limit: 64m
+    cpus: 0.1
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
   grafana:
     image: grafana/grafana:13.2.0
     restart: unless-stopped
@@ -75,7 +88,7 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - ${MONITORING_SECRETS_DIR:-/etc/boardbuddy/monitoring/secrets}:/run/secrets:ro
       - grafana-data:/var/lib/grafana
-    mem_limit: 384m
+    mem_limit: 256m
     cpus: 0.5
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -96,7 +109,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-    mem_limit: 512m
+    mem_limit: 384m
     cpus: 0.5
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -128,18 +141,18 @@ services:
       ENABLE_OBSERVABILITY_API: "false"
       GLITCHTIP_ENABLE_MCP: "false"
       GLITCHTIP_ENABLE_LOGS: "false"
-      GLITCHTIP_RETENTION_DAYS: "30"
-      GLITCHTIP_EVENT_RETENTION_DAYS: "30"
-      GLITCHTIP_FILE_RETENTION_DAYS: "30"
-      VTASKS_CONCURRENCY: "4"
-      DATABASE_POOL_MAX_SIZE: "4"
+      GLITCHTIP_RETENTION_DAYS: "14"
+      GLITCHTIP_EVENT_RETENTION_DAYS: "14"
+      GLITCHTIP_FILE_RETENTION_DAYS: "14"
+      VTASKS_CONCURRENCY: "2"
+      DATABASE_POOL_MAX_SIZE: "2"
       LOG_LEVEL: INFO
       VALKEY_URL: ""
     volumes:
       - glitchtip-uploads:/code/uploads
       - ${MONITORING_SECRETS_DIR:-/etc/boardbuddy/monitoring/secrets}:/run/secrets:ro
-    mem_limit: 768m
-    cpus: 1.0
+    mem_limit: 512m
+    cpus: 0.75
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
 volumes:

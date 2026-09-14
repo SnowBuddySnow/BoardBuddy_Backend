@@ -5,7 +5,7 @@
     {
       "type": "stat", "title": "Host targets up", "id": 1,
       "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
-      "targets": [{"expr": "sum(up{job=\"boardbuddy-node\"})", "refId": "A"}]
+      "targets": [{"expr": "sum(up{job=~\"boardbuddy-(node|monitoring-node)\"})", "refId": "A"}]
     },
     {
       "type": "stat", "title": "Backend targets up", "id": 2,
@@ -27,13 +27,13 @@
       "type": "timeseries", "title": "Available memory", "id": 5,
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
       "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []},
-      "targets": [{"expr": "node_memory_MemAvailable_bytes{job=\"boardbuddy-node\"} / node_memory_MemTotal_bytes", "legendFormat": "{{host}}", "refId": "A"}]
+      "targets": [{"expr": "node_memory_MemAvailable_bytes{job=~\"boardbuddy-(node|monitoring-node)\"} / node_memory_MemTotal_bytes", "legendFormat": "{{host}}", "refId": "A"}]
     },
     {
       "type": "timeseries", "title": "Root filesystem available", "id": 6,
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
       "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}, "overrides": []},
-      "targets": [{"expr": "node_filesystem_avail_bytes{job=\"boardbuddy-node\",mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"boardbuddy-node\",mountpoint=\"/\"}", "legendFormat": "{{host}}", "refId": "A"}]
+      "targets": [{"expr": "node_filesystem_avail_bytes{job=~\"boardbuddy-(node|monitoring-node)\",mountpoint=\"/\"} / node_filesystem_size_bytes{job=~\"boardbuddy-(node|monitoring-node)\",mountpoint=\"/\"}", "legendFormat": "{{host}}", "refId": "A"}]
     },
     {
       "type": "timeseries", "title": "Backend requests", "id": 7,

@@ -9,6 +9,12 @@ scrape_configs:
     honor_labels: true
     file_sd_configs:
       - files: [/etc/prometheus/targets/*.json]
+  - job_name: boardbuddy-monitoring-node
+    static_configs:
+      - targets: [monitoring-node-exporter:9100]
+        labels:
+          environment: monitoring
+          host: boardbuddy-monitoring
   - job_name: boardbuddy-backend-staging
     metrics_path: /actuator/prometheus
     authorization:

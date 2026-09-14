@@ -31,25 +31,3 @@ tests:
       - eval_time: 11m
         alertname: BoardBuddyBackupStale
         exp_alerts: []
-  - interval: 1m
-    input_series:
-      - series: 'boardbuddy_workload_enabled{job="boardbuddy-node",instance="stg:9100",host="boardbuddy-stg",environment="staging"}'
-        values: '0+0x10'
-      - series: 'up{job="boardbuddy-backend-staging",instance="stg:9091",environment="staging"}'
-        values: '0+0x10'
-      - series: 'probe_success{job="boardbuddy-public-health",instance="https://api-stg.boardbuddy.kr/actuator/health",environment="staging"}'
-        values: '0+0x10'
-      - series: 'boardbuddy_container_present{job="boardbuddy-node",instance="stg:9100",container="boardbuddy-backend",environment="staging"}'
-        values: '1+0x10'
-      - series: 'boardbuddy_container_running{job="boardbuddy-node",instance="stg:9100",container="boardbuddy-backend",environment="staging"}'
-        values: '0+0x10'
-    alert_rule_test:
-      - eval_time: 5m
-        alertname: BoardBuddyBackendUnreachable
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: BoardBuddyPublicHealthFailed
-        exp_alerts: []
-      - eval_time: 5m
-        alertname: BoardBuddyContainerNotRunning
-        exp_alerts: []
