@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
@@ -9,12 +10,13 @@ import org.springframework.stereotype.Service
 class OAuthAccountService(
     private val oauthProviderClient: OAuthProviderClient,
     private val accountService: AccountService,
+    private val accountDeletionService: AccountDeletionService,
     private val jwtService: FoundationJwtService
 ) {
 
     fun login(provider: SocialLoginProvider, providerAccessToken: String): OAuthLoginResult {
         val userInfo = oauthProviderClient.fetchUserInfo(provider, providerAccessToken)
-        val account = accountService.registerOrFindSocialAccount(
+        var account = accountService.registerOrFindSocialAccount(
             SocialAccountCommand(
                 userInfo.provider,
                 userInfo.providerUserId,
@@ -22,6 +24,17 @@ class OAuthAccountService(
                 userInfo.profileImageUrl
             )
         )
+        if (account.status == AccountStatus.DELETED) {
+            accountDeletionService.eraseLegacyDeletedAccount(account.id!!)
+            account = accountService.registerOrFindSocialAccount(
+                SocialAccountCommand(
+                    userInfo.provider,
+                    userInfo.providerUserId,
+                    userInfo.email,
+                    userInfo.profileImageUrl
+                )
+            )
+        }
 
         return OAuthLoginResult(
             account.id,
