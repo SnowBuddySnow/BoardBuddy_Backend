@@ -81,5 +81,18 @@ Temporary Items
 ### Uploads ###
 uploads/
 
+### Terraform ###
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+terraform.tfvars
+*.auto.tfvars
+!*.tfvars.example
+backend.hcl
+!backend.hcl.example
+
 ## 테스트 데이터 ##
 data.sql

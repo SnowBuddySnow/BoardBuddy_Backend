@@ -1,8 +1,12 @@
 # Infrastructure Handoff And OCI CI/CD Plan
 
+> **Superseded:** BoardBuddy remains on DigitalOcean. Do not execute the OCI architecture or
+> migration steps in this historical document. The active import-first infrastructure definition
+> and current inventory are in `infra/digitalocean/README.md`.
+
 Last reviewed: 2026-08-25 (Asia/Seoul)
 
-This is the operational source of truth for the current staging incident, the move to Oracle Cloud
+This was the operational source of truth for the staging incident and the proposed move to Oracle Cloud
 Infrastructure (OCI), and the CI/CD work that must happen before the next unattended deployment.
 It is intentionally explicit so a future agent does not need to rediscover decisions from an SSH
 session or chat history.
