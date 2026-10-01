@@ -47,8 +47,10 @@ environment is not accidentally disconnected.
 Keep API tokens, R2 keys, `terraform.tfvars`, `backend.hcl`, plans, and state files out of Git.
 
 The R2 bucket is private, uses Standard storage, and is separate from the production database
-backup bucket. R2 does not support S3 object versioning, so retain an independent state backup
-before any future apply or state-changing maintenance operation.
+backup bucket. R2 does not support S3 object versioning. Before any future apply or state-changing
+maintenance operation, run `bash scripts/backup-state.sh BACKUP_DIRECTORY 580147022` from this
+Terraform directory and retain an encrypted, off-device copy of the validated snapshot. Do not
+rely on the live R2 state object or a laptop-only copy as the sole recovery source.
 
 ## GitHub Environment configuration
 
@@ -74,7 +76,9 @@ Configure these variables in `staging` before using the manual plan workflow:
 | `DO_PROJECT_ID` | `b84a8128-3281-4317-bc21-2cf71e2e28c3` |
 
 Store `DO_API_TOKEN`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` as GitHub Environment
-secrets. The plan workflow fails closed until the Droplet has been imported into remote state.
+secrets. The plan workflow fails closed unless the imported Droplet ID and state key match the
+selected environment. It prints only allowlisted, non-secret Droplet field changes and reports
+drift as a failed run; it never applies a plan. Review the exact change before any manual apply.
 
 ## Initialize and import staging
 
