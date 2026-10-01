@@ -80,6 +80,11 @@ jobs:
               exit 1
             fi
           done
+          expected_state_key="boardbuddy/${{ inputs.environment }}/terraform.tfstate"
+          if [[ "${TF_STATE_KEY}" != "${expected_state_key}" ]]; then
+            echo "ERROR: TF_STATE_KEY does not match ${expected_state_key}." >&2
+            exit 1
+          fi
 
       - name: Initialize Remote State
         env:
@@ -108,11 +113,20 @@ jobs:
       - name: Validate Configuration
         run: terraform validate
 
-      - name: Require Completed Droplet Import
+      - name: Verify Imported Droplet Identity
         run: |
-          if ! terraform state show digitalocean_droplet.app >/dev/null 2>&1; then
-            echo "ERROR: digitalocean_droplet.app is not in remote state." >&2
-            echo "Run the reviewed one-time import from infra/digitalocean before planning." >&2
+          set -Eeuo pipefail
+          state_id="$(terraform state pull | jq -er '
+            [.resources[]?
+              | select(.mode == "managed" and .type == "digitalocean_droplet" and .name == "app")
+              | .instances[]?.attributes.id | tostring]
+            | if length == 1 then .[0] else empty end
+          ')" || {
+            echo "ERROR: Expected exactly one imported digitalocean_droplet.app instance." >&2
+            exit 1
+          }
+          if [[ "${state_id}" != "${TF_VAR_existing_droplet_id}" ]]; then
+            echo "ERROR: Imported Droplet ID does not match DO_DROPLET_ID." >&2
             exit 1
           fi
 
@@ -137,15 +151,9 @@ jobs:
               ;;
           esac
 
-          terraform show -json "${plan_path}" | jq -r '
-            [.resource_changes[]? | select(.change.actions != ["no-op"])] as $changes
-            | if ($changes | length) == 0 then
-                "No infrastructure changes."
-              else
-                ($changes[] | "\(.change.actions | join(","))\t\(.address)")
-              end
-          '
+          terraform show -json "${plan_path}" | jq -r -f scripts/plan-summary.jq
 
           if [[ ${plan_status} -eq 2 ]]; then
-            echo "Terraform detected infrastructure changes. Review this run before any manual apply."
+            echo "ERROR: Terraform detected infrastructure changes. Review the field changes before any manual apply." >&2
+            exit 2
           fi

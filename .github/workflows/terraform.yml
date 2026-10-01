@@ -46,6 +46,12 @@ jobs:
       - name: Run Offline Contract Tests
         run: terraform test
 
+      - name: Check Helper Script Syntax
+        run: bash -n scripts/backup-state.sh tests/plan-summary-test.sh
+
+      - name: Test Plan Review Summary
+        run: bash tests/plan-summary-test.sh
+
       - name: Verify Provider Lock Platforms
         run: |
           terraform providers lock \
