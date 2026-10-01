@@ -3,6 +3,14 @@ name: Backend CI/CD
 on:
   push:
     branches: [ develop, main ]
+    paths-ignore:
+      - 'infra/digitalocean/**'
+      - '.github/workflows/terraform.yml'
+      - '.github/workflows/terraform-plan.yml'
+      - '.github/workflows/ci-cd.yml'
+      - '.gitignore'
+      - 'README.md'
+      - 'docs/**'
   pull_request:
     branches: [ develop, main ]
 
