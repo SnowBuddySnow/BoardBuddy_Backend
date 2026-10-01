@@ -48,13 +48,26 @@ Keep API tokens, R2 keys, `terraform.tfvars`, `backend.hcl`, plans, and state fi
 
 The R2 bucket is private, uses Standard storage, and is separate from the production database
 backup bucket. R2 does not support S3 object versioning. Before any future apply or state-changing
-maintenance operation, run `bash scripts/backup-state.sh BACKUP_DIRECTORY 580147022` from this
-Terraform directory and retain an encrypted, off-device copy of the validated snapshot. Do not
+maintenance operation, run `bash scripts/backup-state.sh BACKUP_DIRECTORY 580147022 AGE_RECIPIENT`
+from this Terraform directory (`age` and `jq` are required). The helper encrypts the validated state
+to the public recipient, removes its temporary plaintext, and retains only a `0600` `.age` archive.
+Upload that archive off-device and verify a downloaded copy before proceeding. Do not
 rely on the live R2 state object or a laptop-only copy as the sole recovery source.
+
+An encrypted staging snapshot was archived and downloaded successfully on 2026-10-01 to the existing
+private `boardbuddy-db-backup` bucket under `boardbuddy/infrastructure/staging/terraform/`.
+Its decrypted SHA-256 matched the original state. This prefix is separate from the production MySQL
+backup prefix; no backup credentials were copied to staging. See [State recovery](state-recovery.md)
+for the exact recovery point, verification and retention limitations.
 
 ## GitHub Environment configuration
 
 Configure these variables in `staging` before using the manual plan workflow:
+
+The `staging` Environment allows branches `develop` and `main` (verified 2026-10-01). After the
+workflow is merged to the default `main` branch, dispatch it from `main` with `environment=staging`.
+This policy permits other workflows on `main` to request staging Environment secrets too. Production
+planning remains unconfigured until production is adopted in a separate state.
 
 | Variable | Staging value |
 | --- | --- |
@@ -79,6 +92,9 @@ Store `DO_API_TOKEN`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY` as GitHub E
 secrets. The plan workflow fails closed unless the imported Droplet ID and state key match the
 selected environment. It prints only allowlisted, non-secret Droplet field changes and reports
 drift as a failed run; it never applies a plan. Review the exact change before any manual apply.
+
+See [SSH firewall cutover](ssh-cutover.md) for the verified access dependency that must be resolved
+before restricting the current shared firewall.
 
 ## Initialize and import staging
 

@@ -47,10 +47,21 @@ jobs:
         run: terraform test
 
       - name: Check Helper Script Syntax
-        run: bash -n scripts/backup-state.sh tests/plan-summary-test.sh
+        run: |
+          for script in scripts/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
 
       - name: Test Plan Review Summary
         run: bash tests/plan-summary-test.sh
+
+      - name: Install State Encryption Tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+
+      - name: Test Encrypted State Snapshots
+        run: bash tests/backup-state-test.sh
 
       - name: Verify Provider Lock Platforms
         run: |

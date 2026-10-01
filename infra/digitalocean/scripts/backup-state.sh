@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ $# -ne 2 ]]; then
-  echo "Usage: $0 BACKUP_DIRECTORY EXPECTED_DROPLET_ID" >&2
+if [[ $# -ne 3 ]]; then
+  echo "Usage: $0 BACKUP_DIRECTORY EXPECTED_DROPLET_ID AGE_RECIPIENT" >&2
   exit 2
 fi
 
@@ -13,6 +13,7 @@ backup_dir="$(cd "$1" && pwd -P)" || {
   exit 1
 }
 expected_id="$2"
+age_recipient="$3"
 terraform_bin="${TERRAFORM_BIN:-terraform}"
 
 if [[ "${backup_dir}" == "${repo_root}" || "${backup_dir}" == "${repo_root}/"* ]]; then
@@ -25,8 +26,9 @@ if [[ ! "${expected_id}" =~ ^[1-9][0-9]+$ ]]; then
 fi
 
 umask 077
-snapshot="$(mktemp "${backup_dir}/boardbuddy-staging-$(date -u +%Y%m%dT%H%M%SZ).tfstate.XXXXXXXX")"
-cleanup() { rm -f -- "${snapshot}"; }
+snapshot="$(mktemp "${backup_dir}/boardbuddy-droplet-${expected_id}-$(date -u +%Y%m%dT%H%M%SZ).tfstate.XXXXXXXX")"
+encrypted_snapshot="${snapshot}.age"
+cleanup() { rm -f -- "${snapshot}" "${encrypted_snapshot}"; }
 trap cleanup EXIT
 
 "${terraform_bin}" state pull > "${snapshot}"
@@ -40,8 +42,10 @@ if ! jq -e --arg expected_id "${expected_id}" '
   exit 1
 fi
 
-chmod 0600 "${snapshot}"
+age --encrypt --recipient "${age_recipient}" --output "${encrypted_snapshot}" "${snapshot}"
+chmod 0600 "${encrypted_snapshot}"
+rm -f -- "${snapshot}"
 trap - EXIT
-printf 'Validated state snapshot: %s\n' "${snapshot}"
-shasum -a 256 "${snapshot}"
-echo 'Keep a separate encrypted, off-device copy before any state-changing operation.'
+printf 'Validated encrypted state snapshot: %s\n' "${encrypted_snapshot}"
+shasum -a 256 "${encrypted_snapshot}"
+echo 'Upload this encrypted snapshot off-device and verify a downloaded copy before any state-changing operation.'
