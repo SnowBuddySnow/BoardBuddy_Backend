@@ -22,6 +22,28 @@ R2 alone does not provide this access route. On 2026-10-03 the account required 
 its Free checkout displayed a saved card, terms acceptance and authorization for overage billing.
 Enrollment must be completed by the account owner; it was not activated by this implementation.
 
+### Domain prerequisite — not yet approved
+
+On 2026-10-03 public DNS returned `ns.gabia.co.kr`, `ns1.gabia.co.kr` and `ns.gabia.net` as the
+authoritative nameservers for `boardbuddy.kr`; the Cloudflare account's Domains overview displayed
+no configured domains. The existing API A records still point directly to the two Droplets.
+The [published-tunnel prerequisites](https://developers.cloudflare.com/tunnel/get-started/) require
+a domain on Cloudflare. Zero Trust activation alone will not make the planned SSH hostnames usable.
+
+For a Free-plan published SSH route, either select another domain already managed by Cloudflare or
+review a full DNS-hosting migration of `boardbuddy.kr` from Gabia. Moving DNS hosting does not require
+moving the registrar or changing web/API hosting, but an incomplete record transfer can interrupt
+the app or email. Inventory all records in the existing DNS dashboard, including mail, verification,
+wildcard, CAA and DNSSEC settings; preserve current application routes as DNS-only records initially;
+then separately approve the exact record set, assigned nameservers, verification and rollback plan
+before any nameserver change. Do not rely on an automatic DNS scan as a complete inventory.
+
+[Partial CNAME setup](https://developers.cloudflare.com/dns/zone-setups/partial-setup/) keeps the
+existing authoritative DNS provider but requires a Business or Enterprise plan. Do not purchase a
+plan or substitute an unreviewed access architecture. No domain was added or DNS changed by this PR.
+
+### Access policies
+
 Protect each hostname with Access **before** publishing a tunnel route to `ssh://localhost:22`.
 Use an Allow policy for the exact approved operator identity and a Service Auth policy including
 only that environment's named CI service token. Never use Everyone, Bypass, or Any Service Token.
