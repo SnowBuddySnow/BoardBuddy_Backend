@@ -17,8 +17,9 @@ downloaded and decrypted as a stream. The decrypted SHA-256 matched the original
 The upload used the production host's existing bucket-scoped credential. Only encrypted bytes were
 sent to that host, and its temporary ciphertext file was removed after upload verification. The
 matching private `age` identity stays on the operator machine at
-`~/.config/boardbuddy/prod-backup-age-key.txt`; keep its second recovery copy in the existing secret
-store. Neither the private identity nor backup-bucket credentials belong on staging or in this repo.
+`~/.config/boardbuddy/prod-backup-age-key.txt`; ensure a second recovery copy is stored off-device in
+the approved secret store. That second copy has not been verified. Neither the private identity nor
+backup-bucket credentials belong on staging or in this repo.
 
 ## Create the next recovery point
 
@@ -53,8 +54,10 @@ The drill above verified object recovery and decryption; it did not overwrite th
 
 The live state and archive are in separate private buckets in the same Cloudflare account. The
 archive protects against a lost laptop or accidental live-state overwrite, but is not an independent
-provider/account recovery copy. The MySQL bucket-lock rule covers only
-`boardbuddy/production/mysql/`; it does not protect this new infrastructure prefix. Add a separate
-reviewed lock rule scoped to `boardbuddy/infrastructure/` before relying on deletion protection.
+provider/account recovery copy. On 2026-10-01 the approved enabled bucket-lock rule
+`protect-infrastructure-state-14d` was verified with prefix `boardbuddy/infrastructure/` and
+14-day retention. The separate `protect-production-backups-14d` rule remains scoped to
+`boardbuddy/production/mysql/`. The infrastructure rule does not cover objects after its retention
+window or protect against loss of this Cloudflare account.
 Never lock the live Terraform state key or its `.tflock` key: Terraform must be able to update/delete
 them. No archive expiration is configured by this change.
