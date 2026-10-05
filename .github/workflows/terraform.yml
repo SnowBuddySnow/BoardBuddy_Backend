@@ -46,6 +46,9 @@ jobs:
       - name: Run Offline Contract Tests
         run: terraform test
 
+      - name: Test Production Example Configuration
+        run: terraform test -var-file=production.tfvars.example -test-directory=tests/production
+
       - name: Check Helper Script Syntax
         run: |
           for script in scripts/*.sh tests/*.sh; do

@@ -39,7 +39,7 @@ variable "droplet_size" {
 }
 
 variable "droplet_image" {
-  description = "Image slug matching the existing Droplet's operating system."
+  description = "Image ID or slug matching the existing Droplet's operating system; ignored for updates during adoption."
   type        = string
 }
 

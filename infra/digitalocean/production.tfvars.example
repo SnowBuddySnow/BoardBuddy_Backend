@@ -1,0 +1,23 @@
+# Read-only inventory verified on 2026-10-06. Preparation only; not imported.
+environment         = "production"
+existing_droplet_id = "596061416"
+droplet_name        = "boardbuddy-prod"
+region              = "sgp1"
+droplet_size        = "s-2vcpu-4gb"
+# The API reports this image ID with a null slug. Image changes are ignored
+# during adoption; this is not a replacement or rebuild configuration.
+droplet_image = "235153036"
+vpc_uuid      = "48c16264-839e-466d-8321-6db37edb812c"
+
+# Production already has IPv6 enabled. Do not copy staging's false value.
+ipv6_enabled       = true
+monitoring_enabled = true
+backups_enabled    = false
+tags               = ["prod"]
+ssh_key_fingerprints = [
+  "a3:4f:49:53:2a:88:72:94:47:2d:5c:3b:59:53:25:56",
+]
+
+# Audit only: the shared firewall and project remain unmanaged.
+known_firewall_id = "7540b32e-4dc5-43de-b248-725900713ce9"
+known_project_id  = "b84a8128-3281-4317-bc21-2cf71e2e28c3"

@@ -8,6 +8,12 @@ Staging adoption completed on 2026-09-29: Droplet `580147022` is in the R2-backe
 reviewed tag-only in-place update was applied, and a follow-up plan showed no changes. Do not
 repeat the import for staging; use the manual plan workflow to check for drift.
 
+Production inventory and offline adoption configuration were prepared on 2026-10-06. Production
+has a larger Droplet and enabled IPv6; do not reuse the staging examples. See
+[Production adoption preparation](production-adoption.md) for its separate backend, verified
+baseline, and unexecuted approval/import/recovery gates. This preparation did not import production
+or enable its GitHub Terraform plan.
+
 ## Inventoried staging baseline
 
 Read-only inventory on 2026-09-28 found:
