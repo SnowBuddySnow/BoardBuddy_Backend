@@ -1,13 +1,14 @@
 # Production adoption
 
-Status on 2026-10-06: the approved state-only import of existing Droplet `596061416` completed in
-the separate production backend. The first encrypted recovery point was uploaded, downloaded,
-and decrypted with matching checksums. No Terraform apply, server rebuild, application release,
-schema operation, DNS change, or firewall change was performed. Existing tags remain `["prod"]`.
+Status on 2026-10-06: production adoption completed in its separate backend. The approved tags-only
+apply added `boardbuddy`, `production`, and `terraform`, retaining `prod`. A locked follow-up plan
+returned exit `0` with no resource or output changes, and the encrypted serial-2 recovery point was
+uploaded, downloaded, and decrypted successfully. No server rebuild, resize, application release,
+schema operation, DNS change, firewall change, or paid-backup activation was performed.
 Production's GitHub Environment currently has no Terraform variables or R2/DO API secrets;
 the manual production plan therefore remains disabled by its existing fail-closed checks.
 
-## Verified baseline
+## Inventoried pre-adoption baseline
 
 Read-only DigitalOcean API and host checks found:
 
@@ -20,7 +21,7 @@ Read-only DigitalOcean API and host checks found:
 | Public / private IPv4 | `206.189.93.103` / `10.104.0.3` |
 | IPv6 | enabled; `2400:6180:0:d2:0:3:1e1c:d000` |
 | Monitoring / automated Droplet backups | enabled / disabled |
-| Existing tags | `["prod"]` |
+| Pre-adoption tags | `["prod"]` |
 | Attached block-storage volumes / Reserved IP | none / none |
 | Project | `b84a8128-3281-4317-bc21-2cf71e2e28c3`; association verified |
 | Shared firewall | `7540b32e-4dc5-43de-b248-725900713ce9`, attached to both environments |
@@ -85,9 +86,30 @@ Keep credentials in operator/GitHub secret storage, not HCL, shell history, logs
   staging compatibility plan with the shared guard returned exit `0` with no infrastructure changes.
   See [state recovery](state-recovery.md) for the verified archive and its limitations.
 
-Do not repeat the import. Review and merge the preservation guard before considering a tag-only
-apply. Refresh and re-review the exact saved plan after any configuration or live inventory change.
-Import approval does not authorize applying the proposed tags or configuring GitHub secrets.
+The preservation guard was merged in PR #9 at `b82cdcb4fe3680274bd2631181ed6a78d540a824`.
+Do not repeat the import or apply the historical adoption plans. Future drift still requires an
+exact plan review and separate apply approval. Import/apply approval does not authorize GitHub secrets.
+
+## Completed tags-only apply
+
+- Separate approval covered only the three management tags on existing Droplet `596061416`.
+  The exact saved plan's SHA-256 was
+  `67cb29ed602cec484f65faf6a4f0733a25c59445c390da182afe3aa9df3e2dd8`.
+- Immediately before apply, the state matched the freshly downloaded and decrypted serial-1
+  recovery point. The production backend/default workspace, unchanged inventory, and empty lock
+  were rechecked. No firewall matched the new tags and there were no load balancers.
+- Apply succeeded: `0 added, 1 changed, 0 destroyed`. State is now serial `2` with the same lineage
+  and exactly one managed `digitalocean_droplet.app`, ID `596061416`. Current tags are
+  `["boardbuddy", "prod", "production", "terraform"]`.
+- The locked follow-up plan had no resource or output changes. DigitalOcean inventory comparison
+  found no differences except tags; shared firewall rules and attachments remained identical.
+- Public/internal health stayed `UP`, both containers stayed healthy, the application revision
+  remained `2f8c2e19e7f378a22007fd012af3878dc00431be`, the stable MySQL volume was unchanged, and
+  the active backup schedule retained its successful last result.
+- The new off-device recovery point passed exact ciphertext size/hash and decrypted checksum,
+  serial/lineage/Droplet/tag checks. A stable full-state fingerprint matched three live reads;
+  only Terraform's unordered validation-result collections are sorted for that comparison.
+  See [state recovery](state-recovery.md) for the object key and checksum distinction.
 
 ## Operator gates
 
@@ -170,6 +192,8 @@ terraform validate
 terraform test
 terraform test -var-file=production.tfvars.example -test-directory=tests/production
 bash tests/plan-summary-test.sh
+bash tests/state-canonical-test.sh
+bash tests/backup-state-test.sh
 ```
 
 Run them in an offline-only checkout/data directory, not an initialized remote-state session.

@@ -8,10 +8,10 @@ Staging adoption completed on 2026-09-29: Droplet `580147022` is in the R2-backe
 reviewed tag-only in-place update was applied, and a follow-up plan showed no changes. Do not
 repeat the import for staging; use the manual plan workflow to check for drift.
 
-Production's approved state-only import completed on 2026-10-06 in its separate backend, with a
-downloaded-and-decrypted encrypted recovery point. Its guarded live plan proposes tags only; no
-apply or GitHub Terraform secret configuration has been performed. Production has a larger Droplet
-and enabled IPv6; do not reuse the staging examples or repeat its import. See
+Production adoption completed on 2026-10-06 in its separate backend: the approved tags-only update
+was applied, a locked follow-up plan showed no changes, and the encrypted serial-2 recovery point
+was downloaded and decrypted successfully. GitHub production Terraform secrets remain unconfigured.
+Production has a larger Droplet and enabled IPv6; do not reuse the staging examples or repeat its import. See
 [Production adoption](production-adoption.md) for the evidence and remaining approval gates.
 
 ## Inventoried staging baseline
@@ -61,11 +61,12 @@ to the public recipient, removes its temporary plaintext, and retains only a `06
 Upload that archive off-device and verify a downloaded copy before proceeding. Do not
 rely on the live R2 state object or a laptop-only copy as the sole recovery source.
 
-An encrypted staging snapshot was archived and downloaded successfully on 2026-10-01 to the existing
-private `boardbuddy-db-backup` bucket under `boardbuddy/infrastructure/staging/terraform/`.
-Its decrypted SHA-256 matched the original state. This prefix is separate from the production MySQL
-backup prefix; no backup credentials were copied to staging. See [State recovery](state-recovery.md)
-for the exact recovery point, verification and retention limitations.
+Encrypted staging and production snapshots were archived and downloaded successfully to the existing
+private `boardbuddy-db-backup` bucket under separate infrastructure prefixes. Exact decrypted archive
+checksums matched, and production's current full-state comparison also matched after sorting only
+unordered validation-result collections. These prefixes are separate from production MySQL backups;
+no backup credentials were copied to staging. See [State recovery](state-recovery.md) for the exact
+recovery points, stable comparison procedure and retention limitations.
 
 ## GitHub Environment configuration
 
@@ -126,9 +127,9 @@ renaming, or moving the Droplet. Small in-place metadata changes such as adding 
 
 ## Next reviewed stages
 
-After a clean import plan:
+Both existing Droplets are now adopted with clean baseline plans. Remaining reviewed stages:
 
-1. adopt production in a separate state;
+1. authorize production's plan-only GitHub Environment credentials and verify its manual workflow;
 2. replace the shared open-SSH firewall with restricted per-environment policy;
 3. add Reserved IPs and update DNS deliberately;
 4. design persistent database storage and migration before attaching a volume;
