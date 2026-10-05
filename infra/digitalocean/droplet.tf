@@ -13,9 +13,10 @@ resource "digitalocean_droplet" "app" {
   lifecycle {
     prevent_destroy = true
 
-    # These creation-time fields cannot be reconstructed safely from the UI.
-    # Keep them unchanged while the existing Droplet is adopted. Remove an
-    # entry only after its imported state and replacement impact are reviewed.
-    ignore_changes = [image, ssh_keys, user_data, volume_ids]
+    # Creation-time fields cannot be reconstructed safely from the UI. The
+    # provider also defaults the deletion-only graceful_shutdown field to false
+    # after import; preserve its unrecorded value rather than normalize it.
+    # Remove an entry only after its imported state and impact are reviewed.
+    ignore_changes = [image, ssh_keys, user_data, volume_ids, graceful_shutdown]
   }
 }

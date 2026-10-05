@@ -17,7 +17,7 @@ changed_summary="$(jq -n '
     }
   }]}
 ' | jq -r -f "${summary_filter}")"
-test "${changed_summary}" = $'update\tdigitalocean_droplet.app\n  tags: ["stg"] -> ["boardbuddy","staging","stg","terraform"]'
+test "${changed_summary}" = $'update\tdigitalocean_droplet.app\n  tags: ["stg"] -> ["boardbuddy","staging","stg","terraform"]\n  other changed fields (values omitted): user_data'
 if [[ "${changed_summary}" == *do-not-print* ]]; then
   echo 'ERROR: Plan summary revealed a non-allowlisted field.' >&2
   exit 1
@@ -33,7 +33,31 @@ production_summary="$(jq -n '
     }
   }]}
 ' | jq -r -f "${summary_filter}")"
-test "${production_summary}" = $'update\tdigitalocean_droplet.app\n  tags: ["prod"] -> ["boardbuddy","prod","production","terraform"]'
+test "${production_summary}" = $'update\tdigitalocean_droplet.app\n  tags: ["prod"] -> ["boardbuddy","prod","production","terraform"]\n  other changed fields (values omitted): user_data'
+
+shutdown_summary="$(jq -n '
+  {resource_changes: [{
+    address: "digitalocean_droplet.app",
+    change: {
+      actions: ["update"],
+      before: {graceful_shutdown: null},
+      after: {graceful_shutdown: false}
+    }
+  }]}
+' | jq -r -f "${summary_filter}")"
+test "${shutdown_summary}" = $'update\tdigitalocean_droplet.app\n  graceful_shutdown: null -> false'
+
+unlisted_summary="$(jq -n '
+  {resource_changes: [{
+    address: "digitalocean_droplet.app",
+    change: {
+      actions: ["update"],
+      before: {user_data: "private-before"},
+      after: {user_data: "private-after"}
+    }
+  }]}
+' | jq -r -f "${summary_filter}")"
+test "${unlisted_summary}" = $'update\tdigitalocean_droplet.app\n  other changed fields (values omitted): user_data'
 
 ipv6_summary="$(jq -n '
   {resource_changes: [{

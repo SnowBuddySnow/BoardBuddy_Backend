@@ -8,11 +8,11 @@ Staging adoption completed on 2026-09-29: Droplet `580147022` is in the R2-backe
 reviewed tag-only in-place update was applied, and a follow-up plan showed no changes. Do not
 repeat the import for staging; use the manual plan workflow to check for drift.
 
-Production inventory and offline adoption configuration were prepared on 2026-10-06. Production
-has a larger Droplet and enabled IPv6; do not reuse the staging examples. See
-[Production adoption preparation](production-adoption.md) for its separate backend, verified
-baseline, and unexecuted approval/import/recovery gates. This preparation did not import production
-or enable its GitHub Terraform plan.
+Production's approved state-only import completed on 2026-10-06 in its separate backend, with a
+downloaded-and-decrypted encrypted recovery point. Its guarded live plan proposes tags only; no
+apply or GitHub Terraform secret configuration has been performed. Production has a larger Droplet
+and enabled IPv6; do not reuse the staging examples or repeat its import. See
+[Production adoption](production-adoption.md) for the evidence and remaining approval gates.
 
 ## Inventoried staging baseline
 
@@ -40,6 +40,7 @@ environment is not accidentally disconnected.
 
 - `prevent_destroy` protects the imported Droplet.
 - Creation-time image, SSH-key, user-data, and volume fields are ignored during initial adoption.
+- The imported deletion-only `graceful_shutdown` option is also preserved rather than normalized.
 - No firewall, Reserved IP, volume, backup, DNS, or project resource is created by this root yet.
 - Import is an explicit operator command. CI only validates and plans.
 - Never approve a plan that creates or replaces `digitalocean_droplet.app`.
@@ -73,7 +74,8 @@ Configure these variables in `staging` before using the manual plan workflow:
 The `staging` Environment allows branches `develop` and `main` (verified 2026-10-01). After the
 workflow is merged to the default `main` branch, dispatch it from `main` with `environment=staging`.
 This policy permits other workflows on `main` to request staging Environment secrets too. Production
-planning remains unconfigured until production is adopted in a separate state.
+is now imported in its own state, but GitHub planning remains unconfigured pending separate approval
+to install the production Terraform variables and secrets.
 
 | Variable | Staging value |
 | --- | --- |

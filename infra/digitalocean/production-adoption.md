@@ -1,10 +1,11 @@
-# Production adoption preparation
+# Production adoption
 
-Status on 2026-10-06: inventory and offline configuration only. This change does not import a
-Droplet, write remote state, configure GitHub secrets, apply a plan, or change DNS/firewalls.
+Status on 2026-10-06: the approved state-only import of existing Droplet `596061416` completed in
+the separate production backend. The first encrypted recovery point was uploaded, downloaded,
+and decrypted with matching checksums. No Terraform apply, server rebuild, application release,
+schema operation, DNS change, or firewall change was performed. Existing tags remain `["prod"]`.
 Production's GitHub Environment currently has no Terraform variables or R2/DO API secrets;
 the manual production plan therefore remains disabled by its existing fail-closed checks.
-The presence or absence of a production R2 state object has not yet been verified.
 
 ## Verified baseline
 
@@ -56,7 +57,39 @@ staging Droplet again, or reuse staging's `.terraform` backend metadata. A diffe
 separates state, but does not itself restrict a bucket-wide credential to that environment.
 Keep credentials in operator/GitHub secret storage, not HCL, shell history, logs, or Git.
 
-## Reviewed operator sequence (not executed)
+## Completed import evidence
+
+- Authenticated R2 checks established that the production state key returned HTTP 404 and its
+  prefix contained no objects or lock files. The default workspace in a fresh production-only
+  data directory also had no state. There was no prior production state to back up.
+- The import recorded exactly one managed resource, `digitalocean_droplet.app`, with ID
+  `596061416`, state serial `1`, and lineage `7be52e3e-a532-bdc2-15f1-cdd433bb8e5c`.
+- State access used an approved 24-hour Object Read & Write operator key scoped only to
+  `boardbuddy-terraform-state`. It expires on 2026-10-07 and was not installed in GitHub.
+  Bucket-wide scope still allows access to both environment prefixes; it is not prefix isolation.
+- Staging state remained unchanged: length `3722`, ETag `a5f1743669b5d74f617970fb2d7f95eb`, and
+  last-modified `2026-09-29T12:25:47Z`. Production state is present and its temporary lock was released.
+- The initial live plan also proposed `graceful_shutdown: null -> false`. The
+  [pinned provider source](https://github.com/digitalocean/terraform-provider-digitalocean/blob/v2.102.0/digitalocean/droplet/resource_droplet.go)
+  defaults this deletion-only option to false; the update implementation does not act on it.
+  The adoption lifecycle now preserves it with `ignore_changes`. The plan summary explicitly
+  includes that field and reports other changed field names without printing their values.
+- A locked live plan with the preservation guard passed an exact comparison of every resource
+  attribute except tags: one in-place update, no create/delete/replacement, and no unknown fields.
+  Its only proposed resource change is `["prod"]` to
+  `["boardbuddy", "prod", "production", "terraform"]`. The saved plan remains private;
+  SHA-256 is `5e8e872b953e714bcbc8c18330d6090fb9efd8c5ee98f61cf0e8a1d76ec7f576`.
+- The DigitalOcean inventory still matches the pre-import baseline; both containers are healthy,
+  the stable MySQL volume is unchanged, and the backup timer and last successful result are intact.
+  Internal and public health remain `UP` at the same application revision. A separate locked
+  staging compatibility plan with the shared guard returned exit `0` with no infrastructure changes.
+  See [state recovery](state-recovery.md) for the verified archive and its limitations.
+
+Do not repeat the import. Review and merge the preservation guard before considering a tag-only
+apply. Refresh and re-review the exact saved plan after any configuration or live inventory change.
+Import approval does not authorize applying the proposed tags or configuring GitHub secrets.
+
+## Operator gates
 
 1. Obtain approval specifically for importing existing production Droplet `596061416` into the
    production state. Import approval is not approval to apply metadata or infrastructure changes.
@@ -78,9 +111,10 @@ Keep credentials in operator/GitHub secret storage, not HCL, shell history, logs
    saved plan with `-var-file=production.tfvars.example`. Keep the plan private and review its
    allowlisted field summary using `scripts/plan-summary.jq`, not public raw state/plan JSON.
 7. Stop for any create, delete, replacement, resize, rename, region/VPC, IPv6, monitoring, backup,
-   or unexpected resource change. The anticipated **unverified** resource update is tags only:
-   `["prod"]` to `["boardbuddy", "prod", "production", "terraform"]`. No live plan has established
-   that result yet. Computed outputs may also be recorded in state.
+   or unexpected resource change. The guarded post-import live plan verified a tags-only resource
+   update: `["prod"]` to `["boardbuddy", "prod", "production", "terraform"]`.
+   Computed outputs may also be recorded in state. Review all changed attribute names in private
+   plan JSON; an allowlisted summary alone is not proof that every other attribute is unchanged.
 8. Immediately after import, use `scripts/backup-state.sh` with expected ID `596061416` and the
    existing public `age` recipient. Upload to a new object under
    `boardbuddy/infrastructure/production/terraform/` in the private archive bucket; verify a
