@@ -23,4 +23,28 @@ if [[ "${changed_summary}" == *do-not-print* ]]; then
   exit 1
 fi
 
+production_summary="$(jq -n '
+  {resource_changes: [{
+    address: "digitalocean_droplet.app",
+    change: {
+      actions: ["update"],
+      before: {tags: ["prod"], ipv6: true, user_data: "do-not-print"},
+      after: {tags: ["boardbuddy", "prod", "production", "terraform"], ipv6: true, user_data: "still-do-not-print"}
+    }
+  }]}
+' | jq -r -f "${summary_filter}")"
+test "${production_summary}" = $'update\tdigitalocean_droplet.app\n  tags: ["prod"] -> ["boardbuddy","prod","production","terraform"]'
+
+ipv6_summary="$(jq -n '
+  {resource_changes: [{
+    address: "digitalocean_droplet.app",
+    change: {
+      actions: ["update"],
+      before: {ipv6: true},
+      after: {ipv6: false}
+    }
+  }]}
+' | jq -r -f "${summary_filter}")"
+test "${ipv6_summary}" = $'update\tdigitalocean_droplet.app\n  ipv6: true -> false'
+
 echo 'Plan summary contract passed.'
