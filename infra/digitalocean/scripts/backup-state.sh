@@ -42,10 +42,14 @@ if ! jq -e --arg expected_id "${expected_id}" '
   exit 1
 fi
 
+raw_sha256="$(shasum -a 256 "${snapshot}" | awk '{print $1}')"
+canonical_sha256="$(jq -S -f "${script_dir}/state-canonical.jq" "${snapshot}" | shasum -a 256 | awk '{print $1}')"
 age --encrypt --recipient "${age_recipient}" --output "${encrypted_snapshot}" "${snapshot}"
 chmod 0600 "${encrypted_snapshot}"
 rm -f -- "${snapshot}"
 trap - EXIT
 printf 'Validated encrypted state snapshot: %s\n' "${encrypted_snapshot}"
 shasum -a 256 "${encrypted_snapshot}"
+printf 'Decrypted archive SHA-256 (exact bytes): %s\n' "${raw_sha256}"
+printf 'Canonical state SHA-256 (stable comparison): %s\n' "${canonical_sha256}"
 echo 'Upload this encrypted snapshot off-device and verify a downloaded copy before any state-changing operation.'

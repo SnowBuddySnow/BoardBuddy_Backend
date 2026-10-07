@@ -1,4 +1,4 @@
-# Read-only inventory verified on 2026-10-06. Preparation only; not imported.
+# Production adoption completed on 2026-10-06. Do not repeat its import.
 environment         = "production"
 existing_droplet_id = "596061416"
 droplet_name        = "boardbuddy-prod"

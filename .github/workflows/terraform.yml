@@ -58,6 +58,9 @@ jobs:
       - name: Test Plan Review Summary
         run: bash tests/plan-summary-test.sh
 
+      - name: Test Stable State Comparison
+        run: bash tests/state-canonical-test.sh
+
       - name: Install State Encryption Tool
         run: |
           sudo apt-get update -qq

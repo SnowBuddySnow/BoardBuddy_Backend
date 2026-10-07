@@ -43,6 +43,27 @@ the local and R2 recovery copies remain. No private identity or new Terraform st
 copied to the host. The limitations of the same-account archive and unverified second private-key
 recovery copy still apply.
 
+### Post-apply production recovery point (current)
+
+The approved tags-only apply on 2026-10-06 produced state serial `2`, retaining lineage
+`7be52e3e-a532-bdc2-15f1-cdd433bb8e5c` and sole managed Droplet `596061416`. Its new encrypted
+archive was uploaded without overwriting serial `1`, then downloaded and decrypted. Exact bytes,
+identity and tags matched the snapshot. A stable full-state fingerprint matched three live reads;
+the locked post-apply plan had no changes. No live-state restore was performed.
+
+| Property | Value |
+| --- | --- |
+| Bucket | `boardbuddy-db-backup` |
+| Object | `boardbuddy/infrastructure/production/terraform/boardbuddy-production-20261005T181721Z-609ba8760f710081.tfstate.age` |
+| Encrypted bytes | `3959` |
+| Encrypted SHA-256 | `609ba8760f710081562f7a6640a47860f7d07432bb41ba4ca4f080390909d8f6` |
+| Decrypted archive SHA-256 (exact bytes) | `c59e836d5558947b05ff5f8f1695c226a39fb131f468897f1c97f24bf94070eb` |
+| Canonical full-state SHA-256 | `688b65f71fde4102f92441feb708118761b0538ee2781783647766e9056349d1` |
+
+Only ciphertext passed through the production host with its existing backup-bucket credential;
+its temporary upload file and empty directory were removed after verification. Operator and R2
+copies remain, including the earlier serial-1 recovery point.
+
 ## Create the next recovery point
 
 From an initialized Terraform directory, with state credentials already loaded securely:
@@ -58,6 +79,32 @@ new key under `boardbuddy/infrastructure/<environment>/terraform/`. Never overwr
 recovery point. Verify remote ciphertext size and SHA-256, then download and decrypt it on the operator
 machine to confirm its state identity and checksum. Record that object key and verification before
 any apply, import, state move or other state-changing maintenance.
+
+## Stable live-state comparison
+
+Exact ciphertext and decrypted archive checksums verify the downloaded artifact's bytes. Do not
+assume a repeated `terraform state pull` has the same byte checksum: Terraform 1.12.2
+[re-encodes address-keyed check-result maps without sorting their entries](https://github.com/hashicorp/terraform/blob/v1.12.2/internal/states/statefile/version4.go#L574).
+That was observed after production apply; the only differences were validation-result ordering,
+not serial, lineage, resource values, outputs, check membership, statuses or failure messages.
+
+For live-content comparison, `scripts/state-canonical.jq` sorts only these check collections and
+`jq -S` sorts JSON object keys. Every value and other array is preserved. Do not discard
+`check_results` entirely; that would hide real validation changes. The snapshot helper retains
+the original plaintext bytes only until encryption and prints both exact and canonical checksums.
+
+From the intended initialized backend, with credentials loaded securely:
+
+```bash
+archive_sha="$(age --decrypt --identity /path/to/operator-backup-age-identity /path/to/downloaded.tfstate.age \
+  | jq -S -f scripts/state-canonical.jq | shasum -a 256 | awk '{print $1}')"
+live_sha="$(terraform state pull \
+  | jq -S -f scripts/state-canonical.jq | shasum -a 256 | awk '{print $1}')"
+test "$archive_sha" = "$live_sha"
+```
+
+Use a fail-closed shell (`set -Eeuo pipefail`) for these pipelines. Never print intermediate state
+JSON or upload it to public logs/artifacts. A mismatch requires investigation, not state overwrite.
 
 ## Restore procedure
 
