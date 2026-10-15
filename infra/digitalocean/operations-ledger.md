@@ -1,7 +1,7 @@
 # BoardBuddy infrastructure operations ledger
 
 Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
-Local application-readiness record updated: **2026-10-15, Asia/Seoul**; this did not refresh
+Application deployment record updated: **2026-10-16, Asia/Seoul**; this did not refresh
 the historical provider/DNS/credential snapshots below.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
 from the initial assessment through DigitalOcean adoption, recovery, CI, DNS cutover and temporary
@@ -11,8 +11,8 @@ This is a reconstructed operational record, not a complete provider audit-log ex
 agent actions, owner actions, published code and unfinished work. It contains no credential values,
 private keys, raw Terraform state or private account exports. Historical verification is not a
 promise that an asset is still unchanged: recheck the relevant baseline before the next mutation.
-This document and the latest DNS/hardening notes are being packaged for the October 15 staging PR;
-publication/deployment status is tracked in entry 11. Earlier entries retain their historical status.
+The ledger/DNS/hardening notes were published to staging develop in backend PR #11. Entry 12 records
+the subsequent verified deployment. Earlier entries retain their historical status and dates.
 
 ## Read this first
 
@@ -24,7 +24,7 @@ publication/deployment status is tracked in entry 11. Earlier entries retain the
 | Before **2026-12-10** | Gabia displayed this domain-expiration date. DNS migration did not renew or transfer the domain. | Owner verifies renewal/auto-renew and payment status at Gabia. Renewal has not been performed here. |
 | Before **2027-01-05** | Production R2 plan key expires. It can modify/delete objects in **both** state prefixes. | Rotate only the intended state-bucket key, update both production R2 secret fields together, test locking/plan, then revoke the old key. |
 | Now: release-policy decision | `main` is unprotected; production has no required-reviewer gate. Normal application pushes to `main` still deploy automatically. | Separately approve and implement the desired branch/release protections. IaC-only path exclusions are not a general approval gate. |
-| Before temporary application release | Owner approved staging on October 15. Isolated candidate passes 125 unit / 69 integration / 72 frontend tests. Hosted Docker/Atlas CI, live schema preflight and staging acceptance remain pending. | Follow [event release readiness](../../docs/event-release-readiness.md); do not promote automatically. Existing staging OAuth redirect flags point to production and need provider-aware acceptance before real sign-in tests. |
+| Before staging acceptance / production promotion | Staging backend `0dc68ef` and web `cb809df` are live. Hosted tests/Atlas/deployment and routing/health smoke checks pass; authenticated event/provider/scheduler acceptance remains pending. | Follow [event release readiness](../../docs/event-release-readiness.md), designate test accounts and validate B01–B09. Do not promote automatically. Redirect flags are a configuration follow-up, not proof the current token-based Kakao login is broken. |
 | Before schema-changing releases | The preserved release script still invokes Atlas with `--auto-approve`, contrary to the shared-database approval guidance. | Resolve the schema-plan approval policy separately; a green Terraform plan does not approve database changes. |
 | Now: sensitive local files | Three older plaintext staging-state snapshots remain locally with mode `0600`, inside a `0700` directory. | Verify encrypted recovery first, then approve targeted cleanup. No files were deleted during this record-keeping turn. |
 | Now: DNS propagation/mail | Cloudflare now shows activation; eight records remain DNS-only. One resolver still returned cached Gabia NS. Email delivery has not been tested. | Keep the Gabia zone intact and aligned during propagation; verify Resend status and an owner-approved mail test. Do not repeat the registrar change. |
@@ -359,6 +359,68 @@ service identity. An approval for one phase did not authorize later applies, sec
   Record their exact PR/run/revision links before calling the release deployed. Production stays gated
   on separate acceptance and owner approval.
 
+### 12. Verified staging deployment — 2026-10-16, Asia/Seoul
+
+- **Actor/authority:** agent continued the owner's staging-only “sure deploy now” authorization,
+  using existing gh authentication, staging pinned SSH and an already-authenticated regular Chrome
+  Vercel session. The owner did not need another login. No new credential, provider registration,
+  billing, DNS, firewall, Terraform apply, production release or release-policy change was performed.
+- **Publication/hosted gates:** created/assigned/attached backend [PR #11](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/11)
+  and web [PR #3](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/3), both targeting develop.
+  Backend [PR CI](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/38711408674)
+  passed real Docker/MySQL tests and pinned Atlas, with separate Terraform format/test/security CI
+  green (no apply). Web [PR CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/38711414176)
+  passed. No required review/check was bypassed or policy altered.
+- **Merge timing / ambiguous network outcomes:** web merged `2026-10-15T14:16:51Z` to `cb809df`.
+  Initial backend GraphQL merge timed out; fresh REST reads confirmed it still open before one
+  SHA-pinned REST merge retry. That retry's connection reset, but a follow-up read established it
+  **had merged** at `2026-10-15T16:53:55Z` to `0dc68ef`. Agent did not issue another blind merge.
+- **Backend before/after:** healthy previous revision `2b77889` → healthy `0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`.
+  [Staging run 38772811402](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/38772811402)
+  passed all post-merge verification/build/deploy steps; finished `2026-10-15T17:07:46Z`.
+  New tag `ghcr.io/snowbuddysnow/boardbuddy-backend:stg-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`,
+  observed RepoDigest `sha256:b3968348177bdae0615e3e340fe09eded6c6dac4c1dc1f15e42c85df14464b2c`.
+- **Database evidence:** read-only preflight and saved deployment plan both report schema synced/no
+  changes; desired SQL hashes match before/after. Verified new pre-deploy gzip backup integrity,
+  12,534 bytes, mode 0600, exact path
+  `/opt/boardbuddy/backups/pre-deploy-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71.sql.gz`.
+  Stable MySQL volume and Hibernate validate preserved. Routine release executed backup/dry-run/
+  no-change apply/convergence; no structural/data transformation or database restore was performed.
+  This proves gzip integrity, **not a restore drill or independent/off-device recovery**.
+- **Frontend before/after:** merge/post-merge CI succeeded, but automatic Vercel deployment was not
+  observed; live staging remained `b2c5a36`. In regular Chrome agent selected project `board-buddy`,
+  Create Deployment, develop; UI resolved exact `cb809df` and **Preview**, then agent created one
+  Preview deployment. [Vercel 3Xhet9fFSHg4SjNwh2oGznFfkhcf](https://vercel.com/ijake-16s-projects/board-buddy/3Xhet9fFSHg4SjNwh2oGznFfkhcf)
+  is Ready, source develop/cb809df, created `2026-10-15T17:21:56Z`; GitHub deployment `7099510926`
+  reports success. Existing aliases include `stg.boardbuddy.kr`, branch alias and generated
+  `board-buddy-rekipd2pn-ijake-16s-projects.vercel.app`. No production promotion/domain edit occurred.
+  Missing automatic deployment trigger remains unresolved; integration settings were not modified.
+- **Live smoke:** public API UP and exact revision, correct-origin CORS 200 with allow-credentials,
+  unrelated-origin CORS 403. New public frontend bundle `index-BX-Ko-ob.js` contains the event fixes,
+  `v1.0.0+cb809df` and staging API URL, not production API. An isolated 390×844 Chrome session
+  loaded/reloaded landing, displayed matching revision, had no console errors and initialized Kakao
+  SDK. Screenshot retained locally under web `output/playwright/staging-release/`; dashboard proof
+  captured in chat. No authenticated journey, event mutation, provider message or payment was run.
+- **Correction/limits:** source inspection confirms current Kakao SDK token login does not consume
+  the runtime redirect-URI field. Production-host redirect flags remain a configuration follow-up,
+  **not proven login failure**. Real login/domain authorization, onboarding/refresh, real scheduler,
+  organizer/applicant/private-answer/payment-state journeys and Safari acceptance still need
+  designated owner-approved staging accounts. SDK initialization is not a successful login.
+- **Rollback:** previous backend tag `stg-2b7788906166b876934f53816f5f793ced65a657`, RepoDigest
+  `sha256:1d90fdda7b9e57019526728917b3d790c8fb3680dba74f038565278d79fad661`.
+  Normal deployment pruning removed the old local image; pull from registry is required. Prior
+  Vercel Preview `Bcmq1hxiFRAWrKDeF2jA522kiUMw` / `b2c5a36`. No rollback or database overwrite
+  was performed. Preserve new consent/payment data during any separately approved recovery.
+- **Unchanged production:** backend main ref `23e7075`, public production revision `2f8c2e1`;
+  web main `7d1fd37`, Vercel production deployment `2PYH7MdecCbg3E4X8T2TVFfpKca6` retained.
+  Original owner-dirty checkouts remain unchanged; only new release worktrees were committed/pushed.
+  Retain them for follow-up; do not reset originals or reuse their leftover copies as a new release.
+- **Decision/follow-up:** staging deployment complete; production promotion **NO-GO pending
+  acceptance and separate approval**. Complete B01–B09 with designated accounts; no real SMS/email
+  or payment without specific approval. Record this follow-up on docs-only branch
+  `docs/staging-release-record` from deployed `0dc68ef`; docs-only develop merge is excluded from
+  application deployment. Current record does not approve future mutations or unattended monitoring.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
@@ -370,6 +432,8 @@ Merge timestamps below are GitHub UTC, not inferred from commit dates or chat cl
 | [#8](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/8), 2026-10-05 15:46:23Z | Production adoption baseline | `5f7c19340e9d1d8d52a33cc520c2a6de289e9111` |
 | [#9](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/9), 2026-10-05 18:01:24Z | Preserve imported deletion default and adoption/recovery record | `b82cdcb4fe3680274bd2631181ed6a78d540a824` |
 | [#10](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/10), 2026-10-07 20:44:13Z | Stable recovery fingerprints/tests and production completion record | `23e70752a628bd77c8e8fb3d3c7ee34755689c98` |
+| [Backend #11](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/11), 2026-10-15 16:53:55Z | Event fixes, published safeguards synced to develop, operations history; staging deployed | `0dc68ef2887d8f88dac3fdd09f90695bfb45ea71` |
+| [Web #3](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/3), 2026-10-15 14:16:51Z | Event-only fixes to develop; manually created Vercel Preview, not production | `cb809df8cf1b3628159a708adbb77696480d1451` |
 
 - [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
   successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.
