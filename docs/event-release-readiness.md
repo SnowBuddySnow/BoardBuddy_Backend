@@ -1,0 +1,292 @@
+# Event release readiness: staging, then limited production
+
+Owner: Jake. Prepared **2026-10-09, America/Los_Angeles**.
+Latest local validation: **2026-10-15, Asia/Seoul**. Historical provider checks retain their original dates.
+Initial authorization: prepare/test the event process; staging first, then prepare a limited production
+launch immediately after validation. On October 15 the owner answered **“sure deploy now”** to the
+focused-staging-PR proposal. This authorizes the staging release below, **not production or automatic promotion**.
+Material actions are recorded in the [operations ledger](../infra/digitalocean/operations-ledger.md).
+
+## Current verdict
+
+**Local unit, real-MySQL and synthetic-browser checks pass; staging and production are not yet validated.**
+
+### Isolated staging candidate — October 15
+
+- Backend `fix/event-staging-release` starts at remote `develop` `2b77889`, retains its account-deletion
+  fixes, and merges already-published `main` `23e7075` deployment safeguards in `8b296f9`. Event code/test
+  commit: `b918611ef66b9df1e965fb824253af747bfed54f`.
+- Frontend branch of the same name starts at remote `develop` `d8bafe6`. Event-only commit: `7987ac0`.
+  Original dirty checkouts are untouched. Fresh remote checks establish that the two account-guidance
+  commits were already on remote `develop`; they are not newly published by this release.
+- Exact clean-checkout validation: backend **125 unit + 69 integration tests**, no failures/errors/skips,
+  `bootJar`; frontend **72 tests**, build/lint (eight existing warnings), 13 timezone tests in LA and Seoul.
+  Counts differ from the earlier dirty-checkout results below because develop retains account tests
+  and unrelated uncommitted frontend tests were excluded. Local pnpm was 10.23.0; hosted CI must use
+  the pinned 11.9.0. No lockfile/dependency changes were made.
+- Live baseline: staging API `UP`, revision `2b77889`, previous image
+  `ghcr.io/snowbuddysnow/boardbuddy-backend:stg-2b7788906166b876934f53816f5f793ced65a657`,
+  image ID `sha256:1d90fdda7b9e57019526728917b3d790c8fb3680dba74f038565278d79fad661`.
+  All five deployed desired-SQL checksums match this candidate. Atlas read-only preflight is pending.
+- Staging configuration finding: both existing OAuth redirect URI flags point at production hosts;
+  school-email SMTP is disabled and SOLAPI is enabled. **Do not run a real OAuth/message test or claim
+  onboarding acceptance** without reconciling provider registration and owner-approved test accounts.
+  This release does not silently change provider credentials/redirect registrations.
+- Publication, hosted Docker/Atlas CI, actual deployment and B01–B09 acceptance remain pending at this
+  snapshot. Neither branch targets production `main`.
+
+| Gate | Observed result | What it does not prove |
+| --- | --- | --- |
+| Backend unit tests / packaging | Native-runner full build: 123 unit tests, 0 failures/errors/skips; executable JAR built | Deployed environment or real-browser/API journeys |
+| Real-MySQL integration | 69 passing tests: 41 event-scenario executions (17 families), 20 event-role tests, 8 foundation API tests; none skipped | Used disposable native MySQL **8.4.9**, not the deployed patch/image or CI Docker runtime |
+| Frontend tests | `pnpm test`: 74 passing tests across six files | HTTP contracts use mocked transport; not real browser/API acceptance |
+| Frontend build / lint | `pnpm build` and `pnpm lint` succeed; eight existing hook warnings; ~798 KB main JS chunk | Actual mobile performance still needs staging checks |
+| Rendered local browser | Seven synthetic scenarios pass, including cancellation; opening-before/after checks pass in LA and Seoul Chrome contexts | Browser HTTP responses are fixtures, not a real backend, authentication or scheduler |
+| Event timestamps | 13 helper tests pass under both `TZ=America/Los_Angeles` and `TZ=Asia/Seoul` | Host/admin editors and background-tab behavior still need browser acceptance |
+| Deployment / backup helpers | Both existing smoke scripts pass with local fakes | Live SSH, successful live backups, recovery, or working alert delivery |
+| Compose / Atlas | Compose configuration parses (`--quiet`); local credential variables deliberately unset. Atlas not installed; Docker still unavailable after approved restart | No live configuration validation or pinned Atlas/Docker CI pass was performed |
+| Staging browser / production launch | Not performed in this preparation | No new deployment, real payment, email/SMS send or infrastructure change occurred |
+
+Prepared backend branch: `test/event-release-scenarios`, based on freshly fetched remote `main`
+`23e70752a628bd77c8e8fb3d3c7ee34755689c98`. Changes are **uncommitted/unpublished**.
+Frontend checks ran in the existing dirty checkout based on `d8bafe6`; unrelated owner edits were
+preserved. Freeze/review the intended frontend scope before selecting its release commit.
+Neither base revision alone identifies these uncommitted candidates.
+
+Local fixes: active join retries no longer compete with their own event/crew slot or require a
+second invitation; reapplication clears stale cancellation metadata. Consent validation rejects
+non-decimal JS numeric forms and oversized text before submission. Participant-page timestamps
+interpret offset-free API times in Asia/Seoul, display Korean time explicitly, and avoid overflowing
+very long signup-opening timers. No schema, dependency, CI policy or provider setting changed.
+
+October 15 additions: fixed mobile bottom navigation covering the join button, approval-required
+copy falsely promising a held seat/confirmed participation, stale consent UI after expiry-on-submit,
+and a payment badge that claimed confirmation was pending without receiving a payment-status field.
+Ordinary validation failures preserve the user's answers. `App.tsx` already contained owner edits;
+only its event-detail bottom-navigation exclusion was added in this phase.
+
+Real MySQL exposed three admission races: two applicants taking one seat, concurrent approvals
+overbooking, and same-account retries hitting a duplicate-key error. Event/participant locks are
+retained; only the relevant join, approval and final-submission transactions use READ_COMMITTED.
+Cancellation/status writes now lock the participant to preserve committed consent metadata.
+Parallel final submissions return complete evidence rather than an old empty snapshot. These are
+application transaction changes, **not a global database-isolation or schema change**. The observed
+snapshot behavior matches [MySQL's isolation documentation](https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html).
+
+## Automated event scenarios
+
+The current domain uses organizer groups and event participants. Older event-design proposals are
+not acceptance evidence for features that are not implemented. The paid-event flow is **manual
+bank transfer plus manager reconciliation**, not an automated payment processor.
+
+`EventApiIntegrationTest` exercises Spring HTTP/security/services/repositories with disposable
+MySQL 8.4, the desired SQL schema, Hibernate `validate`, synthetic accounts and a controllable clock.
+It is deliberately not wrapped in a test transaction: expiry's HTTP 400 must still commit cancellation.
+No external payment, mail, SMS or live database is called.
+
+| ID | Scenario / required invariant |
+| --- | --- |
+| EV-A01 | Instant registration → temporary consent hold → saved/resumed draft → atomic final sheet → JOINED/UNPAID → manager PAID. Repeated join/final submission creates no extra participant/evidence and preserves PAID. Bank/chat data stay hidden before eligibility. |
+| EV-A02 | One malformed answer rejects the entire final sheet; no partial evidence, draft survives. |
+| EV-A03 | Stale document hash, duplicate/foreign item and refused mandatory consent reject without creating evidence. |
+| EV-A04 | At the exact consent deadline, submission fails but cancellation and capacity release commit; another account can apply. |
+| EV-A05 | Abandoned consent expires through the scanning service, without a new client request. |
+| EV-A06 | Approval-required consent ends in PENDING, not JOINED; approval cannot bypass consent; payment access waits for approval. |
+| EV-A07 | Cancellation releases capacity and hides bank details; reapplication reuses the same row and clears cancellation reason. |
+| EV-A08 | After any participant exists, payment and consent documents cannot be replaced underneath them. |
+| EV-A09 | Sequential approvals cannot oversell the last seat; losing application stays PENDING. |
+| EV-A10 | Two simultaneous applicants for the final seat: one succeeds, one is rejected, occupied capacity = 1. Repeated five times. |
+| EV-A11 | Two simultaneous joins from one account: both return success, only one participant/occupied slot. Repeated five times. |
+| EV-A12 | Private phone answers masked by default; unauthorized read/reveal/export denied; successful authorized reveal requires a reason and creates an audit entry. |
+| EV-A13 | Event deletion cannot erase finalized consent evidence; closing preserves participant/evidence rows. |
+| EV-A14 | Two simultaneous manager approvals for the final seat: one succeeds, one is rejected; one application stays PENDING. Repeated five times. |
+| EV-A15 | Simultaneous final submissions both return complete evidence with no duplicate rows. Repeated five times. |
+| EV-A16 | Applicant cancellation racing final submission retains any committed evidence and its completion timestamp, and releases capacity. Repeated five times. |
+| EV-A17 | Manager cancellation racing final submission retains committed consent metadata and releases capacity. Repeated five times. |
+
+`EventServiceTest` adds eight fast retry/removal/capacity regressions (EV-R01–R08). These use mocks,
+not database locks. Run the existing `EventPermissionIntegrationTest` and all other integration
+classes too: the new suite uses a certified crew captain/group-owner fixture and does not replace
+the broader role tests. The original admin-only fixture was correctly rejected and was repaired,
+not accommodated by weakening production permissions.
+Five repetitions increase race exposure; they are not a proof under arbitrary load.
+
+Frontend scenarios cover mandatory/optional answers, malformed formats, text limits, numeric/date
+boundaries, server-returned JOINED/PENDING/CONSENT_PENDING states, version/hash submission,
+saved drafts, authenticated keepalive **draft** writes, expiry/payment-denial errors, cancellation,
+and offset-free/offset-bearing event timestamps. They do not test rendered components end to end.
+
+## Gate 1: finish local validation
+
+From the backend candidate checkout (Java toolchain 25 is configured by Gradle), CI/default mode
+uses disposable Testcontainers MySQL. Do not restart Docker or unrelated containers without approval:
+
+```bash
+./gradlew clean test integrationTest bootJar
+bash ops/deploy/test/smoke-test.sh
+bash ops/backup/test/smoke-test.sh
+```
+
+When Docker is unavailable, an **already installed MySQL 8.4** can run the same integration classes:
+
+```bash
+bash ops/test/run-native-integration.sh test integrationTest bootJar --rerun-tasks
+```
+
+This command passed locally on October 15: 123 unit + 69 integration tests. The runner initializes
+a new `/tmp/boardbuddy-native-mysql.*` data directory, private socket, random loopback port/password,
+and separate synthetic database per class; checks server version and exact data-directory identity
+before DDL; stops/removes only its own disposable server/data afterward. It never sources credential
+files or connects to the normal local MySQL service. Three unit guards reject partial configuration,
+the normal 3306 port and a non-disposable directory. Test JWT signing is synthetic and mail/SMS are
+disabled in both modes. Runtime failure logs may remain privately under `build/native-mysql/`.
+
+Owner explicitly approved a Docker Desktop restart on October 15. CLI restart/start returned, but
+Desktop status/engine stayed unavailable and desktop inspection timed out. No factory reset,
+Docker-data deletion, service reconfiguration or further repeated restarts were attempted. Other
+local containers are **not assumed running**; owner should inspect Docker Desktop's startup problem.
+
+For a focused iteration before the full suite:
+
+```bash
+./gradlew integrationTest --tests 'com.boardbuddy.boardbuddyserver.event.ui.EventApiIntegrationTest'
+```
+
+From the selected frontend candidate checkout:
+
+```bash
+pnpm test
+pnpm lint
+pnpm build
+TZ=America/Los_Angeles pnpm exec vitest run src/lib/eventDateTime.test.ts
+TZ=Asia/Seoul pnpm exec vitest run src/lib/eventDateTime.test.ts
+```
+
+Do not skip integration tests or substitute H2 to claim concurrency passed. Native mode runs the
+same real-MySQL scenarios but does not certify the container image/Atlas path. Any capacity,
+duplicate-record, transaction or authorization failure blocks promotion and needs a regression fix.
+Run the existing CI Atlas 1.3.0 validation and Compose checks on the actual reviewed release commits.
+No schema edits were made here; still compare the selected release against the **deployed** schema,
+not merely this branch's base. A live desired-state plan must be reviewed separately.
+
+## Gate 2: staging acceptance
+
+Before publishing, approve the exact change set and staging release action. Backend `develop`
+pushes deploy staging; normal application pushes/merges to `main` deploy **production** automatically.
+Frontend `develop` is Vercel staging, `main` is Vercel production. A PR that only adds tests does not
+make a subsequent mixed application merge to `main` safe. Do not merge into `main` first as a test.
+Preparing a branch from `main` does not choose its eventual deployment target.
+
+Freeze two candidate commits and record backend image digest, CI run, Vercel deployment ID,
+configuration differences and previous known-good versions. Confirm the intended API base URL,
+CORS origins (including apex-to-www behavior), OAuth redirect URLs, JWT/session handling and
+verification-provider availability. Never print environment files or secret values in evidence.
+
+Use owner-approved staging accounts: ordinary eligible applicant, second applicant, outsider,
+organizer owner/editor/member, and representative crew captain/manager/member. Use synthetic
+answers and a clearly labeled test event. Never ask real participants for medical/private data just
+to validate software. Provisioning accounts or sending actual email/SMS needs explicit approval.
+
+| Browser acceptance | Pass criteria |
+| --- | --- |
+| B01: login/onboarding | Fresh sign-in, callback, refresh and expired session work. School/phone verification UI agrees with actual backend availability; no silent bypass. An approved test message arrives if that feature is part of launch. |
+| B02: host setup | Eligible owner creates organizer/event, configures consent/payment/chat while DRAFT, publishes OPEN; refresh preserves fields. Unauthorized roles cannot edit/publish through the API either. |
+| B03: applicant journey | Correct states and button labels for instant and approval registration; mandatory refusal/invalid text blocked; valid answers submit once; status and counts agree with server after refresh. |
+| B04: interruption/retry | Throttled network, double click, page refresh, page hide, new tab and failed request preserve drafts or show an honest retry state. No extra participant, renewed consent deadline or lost PAID status. Verify 400/401/403/404 handling. |
+| B05: boundaries | Consent timeout, full capacity, crew limit, restricted visibility, invite-only acceptance, removal and closed event are enforced. Confirm timeout release through the real scheduler (normally a 60-second scan), not only a service call. |
+| B06: payments/privacy | No bank/chat/other-user answers before eligibility. Authorized manager view masks private answers; reveal/export requires role and reason. Manual PAID/refund bookkeeping reconciles with synthetic records; **no real bank transfer**. |
+| B07: cancel/reapply | Cancellation, capacity and payment/chat access update together. Reapplication reuses identity. Closing retains finalized evidence; do not hard-delete events with consent evidence as cleanup. |
+| B08: time/devices | Chrome and Safari/mobile, Korean and Los Angeles device zones: identical opening instant and clear Korean event times. Check host editors, background-tab resume, future opening >25 days and daylight-saving boundaries. |
+| B09: routing/performance | HTTPS, actual revision, API UP, real origin CORS and both frontend/API routing verified. Check ordinary mobile latency, loading/error screens and refresh routes. Bundle warning has a follow-up; no warning suppression as a fix. |
+
+Record each B01–B09 with time, browser, candidate IDs, test-event ID, expected/observed result,
+sanitized evidence and owner. Use scoped synthetic staging scenarios, not live production load tests.
+If the candidate changes after acceptance, rerun the affected scenarios and critical journey.
+Passing local tests is not a substitute for these browser checks.
+
+## Gate 3: immediately prepare limited production, then obtain launch approval
+
+After staging passes, fill the release record below immediately. Do not automatically deploy.
+Production needs its own environment check: staging credentials/mail/capacity/configuration cannot
+prove production works. Record the exact commit being promoted; if merge changes the artifact,
+reverify the new artifact/CI result and critical path.
+
+- Owner approves cohort, event capacity, opening window, support contact, incident decision-maker
+  and staffed observation window (suggestion: first 30 minutes, then scheduled human reviews).
+- Resolve or explicitly review production release-policy controls before launching: last verified
+  `main` was unprotected and production had no required reviewer. No gate was added here.
+- Verify a recent **database** backup and recoverability using the approved private identity;
+  Terraform-state recovery is different. Off-device recovery-identity verification remains open.
+- Preserve ADR 0001: view-free Atlas-owned schema, Hibernate `validate`, stable MySQL volume,
+  backup → reviewed dry-run → approved apply → convergence → application/revision/health checks.
+  The current release script's `--auto-approve` conflicts with database approval guidance; resolve
+  that approval policy before a schema-changing release. Never assume a database is empty based on
+  an old document, and never run `docker compose down -v` to repair a deployment.
+- Record previous immutable backend image and Vercel production deployment; verify access to the
+  approved rollback route. An application rollback does not undo schema or participant/payment data.
+- Verify alert delivery and owner support route. Current main exposes health/info and application
+  logs; a separate observability worktree is not proof of live metrics or alerts. No new alerting
+  service, monitor automation or notification channel was installed during this preparation.
+- Launch a small approved cohort, repeat one synthetic critical production journey with consent,
+  then observe business outcomes and errors before expanding. Real mail/SMS/payments remain
+  separately authorized actions. Pause expansion on any unexplained failure.
+
+Do not combine this release with DNS proxying, nameserver changes, private-SSH cutover, firewall
+restriction, Terraform apply, credential rotation or database-volume migration. Those have their
+own gates in the operations ledger. Cloudflare DNS-only does not provide a proxied WAF boundary.
+
+## Prevention and detection
+
+These are release requirements/proposals, **not a claim that instrumentation is installed**.
+
+1. Keep unit, real-MySQL, negative-role and browser scenarios as release gates. Every incident gets
+   a reproducible regression before its fix is promoted. Treat browser-mocked contracts as one layer.
+2. Reconcile invariants on scoped test events: one participant per account/event; occupied slots =
+   JOINED plus held CONSENT_PENDING targeted at JOINED, never above capacity; pending approvals are
+   not seats; final evidence/version/hash remains stable; expiry clears abandoned drafts; no payment
+   status loss on retries. Do not change production rows with ad-hoc SQL to make counts look green.
+3. Distinguish expected business rejections (full, expired, permission denial) from unexpected 5xx,
+   failed transactions or stuck states. Log safe event/participant IDs, revision, route, status and
+   timestamp; do not log JWTs, phone/email/medical answers, bank details or entire request bodies.
+4. Test configured alerts end to end. Suggested starting triggers: unhealthy/wrong-revision after
+   two checks a minute apart; three unexpected registration/submission failures in five minutes for
+   a small cohort; above 1% unexpected 5xx over five minutes only with at least 50 requests. Tune
+   from observed traffic; these thresholds are not currently configured.
+5. Any oversold seat, duplicate finalized evidence, unauthorized private-data exposure or payment
+   corruption is an immediate stop-expansion signal regardless of percentages. A consent hold
+   persisting more than two expected scan intervals after its deadline requires investigation.
+6. Review throttling/timeouts for registration, verification and export endpoints; configure and
+   test bounded retries rather than telling users to repeatedly pay or submit. Verify dependency
+   failures and feature availability explicitly. Avoid unrelated refactors during the launch window.
+
+## Reacting to a bug
+
+| Window | Action |
+| --- | --- |
+| First 5 minutes | Capture environment, candidate revisions, time/zone, route, safe IDs, expected/observed state and sanitized error. Identify affected users and whether consent/payment/privacy is involved. Owner pauses expansion; use an approved event CLOSED/containment action if necessary, not deletion or verification bypass. |
+| By 15 minutes | Preserve logs/audit/evidence and current state. Compare frontend/API versions and configuration; reproduce with a synthetic staging account. For privacy, stop affected access and involve the owner promptly. For payments, pause reconciliation and tell users not to resend money. Owner chooses containment, known-good application rollback, or forward fix. |
+| Recovery | Roll back backend immutable image and/or Vercel deployment only through the approved route; confirm schema compatibility first. Never restore an old database over new registrations/consents/payments without a reviewed data-recovery plan. Preserve current data/backup before any authorized repair. |
+| Before reopening | Add regression, validate locally and on staging, deploy approved candidate, verify revision/health and actual journey, reconcile affected rows with authorized access, notify affected users, then resume the cohort deliberately. |
+| Afterward | Record timeline, impact, cause, exact change/approvals, verification and follow-up owner. Separate proposed safeguards from installed/tested ones. Append material operations to the ledger. |
+
+For severe incidents, the owner decides appropriate user notification and specialist involvement;
+this document does not prescribe legal retention or reporting requirements.
+
+## Release record (fill before launch)
+
+```text
+Environment / window / owner / support route:
+Approved scope and deployment authorization:
+Backend commit / immutable image digest / CI run:
+Frontend commit / Vercel deployment ID / API base URL:
+Configuration differences reviewed (references only, never values):
+Full unit + integration + schema/Compose CI evidence:
+B01–B09 acceptance evidence / browsers / test event IDs:
+Production backup + recoverability evidence:
+Atlas plan + approval / convergence evidence (or reviewed no-change plan):
+Known-good backend + frontend versions / schema-compatible rollback route:
+Alert delivery test / incident owner / approved cohort and capacity:
+Deployment revision + health + CORS + critical journey result:
+Decision: GO / NO-GO / deferred; unresolved risks and owner:
+Operations-ledger entry / publication references:
+```

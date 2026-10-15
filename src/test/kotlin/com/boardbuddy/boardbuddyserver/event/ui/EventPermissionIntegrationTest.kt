@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
@@ -38,6 +39,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.hasItem
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
@@ -55,16 +57,12 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.support.TransactionTemplate
-import org.testcontainers.containers.MySQLContainer
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicInteger
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Testcontainers
 class EventPermissionIntegrationTest {
 
     companion object {
@@ -77,27 +75,17 @@ class EventPermissionIntegrationTest {
         private val KST = java.time.ZoneId.of("Asia/Seoul")
         private fun nowKst(): LocalDateTime = LocalDateTime.now(KST).withNano(0)
 
-        @Container
-        val mysql = MySQLContainer("mysql:8.4")
-            .withInitScripts(
-                "db/schema/10_identity.sql",
-                "db/schema/20_organization.sql",
-                "db/schema/30_events.sql",
-                "db/schema/40_reservations.sql",
-                "db/schema/50_notifications.sql"
-            )
+        private val mysql = IntegrationMySql("event_permission")
 
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
-            registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
-            registry.add("spring.datasource.username", mysql::getUsername)
-            registry.add("spring.datasource.password", mysql::getPassword)
-            registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)
-            registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
-            registry.add("spring.jpa.database-platform") { "org.hibernate.dialect.MySQLDialect" }
-            registry.add("spring.jpa.properties.hibernate.dialect") { "org.hibernate.dialect.MySQLDialect" }
+            mysql.register(registry)
         }
+
+        @JvmStatic
+        @AfterAll
+        fun stopDatabase() = mysql.close()
 
         private val SEQUENCE = AtomicInteger()
 

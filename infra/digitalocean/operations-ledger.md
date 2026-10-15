@@ -1,0 +1,529 @@
+# BoardBuddy infrastructure operations ledger
+
+Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
+Local application-readiness record updated: **2026-10-15, Asia/Seoul**; this did not refresh
+the historical provider/DNS/credential snapshots below.
+Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
+from the initial assessment through DigitalOcean adoption, recovery, CI, DNS cutover and temporary
+application-release preparation.
+
+This is a reconstructed operational record, not a complete provider audit-log export. It separates
+agent actions, owner actions, published code and unfinished work. It contains no credential values,
+private keys, raw Terraform state or private account exports. Historical verification is not a
+promise that an asset is still unchanged: recheck the relevant baseline before the next mutation.
+This document and the latest DNS/hardening notes are being packaged for the October 15 staging PR;
+publication/deployment status is tracked in entry 11. Earlier entries retain their historical status.
+
+## Read this first
+
+| Priority / deadline | What to be careful about | Required next action |
+| --- | --- | --- |
+| Before SSH/firewall changes | Public TCP 22 still serves both operator access and GitHub deployments. One shared firewall covers both Droplets, including IPv6. | Test DigitalOcean recovery-console login, then fresh operator and unattended CI SSH/SFTP through protected routes on both hosts before restricting public SSH. |
+| Before more state-changing work | Recovery archives exist, but an off-device copy of the private decryption identity is **unverified**. | Choose a secure vault/device; retrieve that second copy and use it to verify a downloaded current archive. Do not paste the identity into chat. |
+| Before **2026-12-07** | Corrected production DigitalOcean plan token expires earlier than the originally requested January date. | Rotate with the eight read scopes below, update the production Environment, verify a clean manual plan, then revoke the replaced token. |
+| Before **2026-12-10** | Gabia displayed this domain-expiration date. DNS migration did not renew or transfer the domain. | Owner verifies renewal/auto-renew and payment status at Gabia. Renewal has not been performed here. |
+| Before **2027-01-05** | Production R2 plan key expires. It can modify/delete objects in **both** state prefixes. | Rotate only the intended state-bucket key, update both production R2 secret fields together, test locking/plan, then revoke the old key. |
+| Now: release-policy decision | `main` is unprotected; production has no required-reviewer gate. Normal application pushes to `main` still deploy automatically. | Separately approve and implement the desired branch/release protections. IaC-only path exclusions are not a general approval gate. |
+| Before temporary application release | Owner approved staging on October 15. Isolated candidate passes 125 unit / 69 integration / 72 frontend tests. Hosted Docker/Atlas CI, live schema preflight and staging acceptance remain pending. | Follow [event release readiness](../../docs/event-release-readiness.md); do not promote automatically. Existing staging OAuth redirect flags point to production and need provider-aware acceptance before real sign-in tests. |
+| Before schema-changing releases | The preserved release script still invokes Atlas with `--auto-approve`, contrary to the shared-database approval guidance. | Resolve the schema-plan approval policy separately; a green Terraform plan does not approve database changes. |
+| Now: sensitive local files | Three older plaintext staging-state snapshots remain locally with mode `0600`, inside a `0700` directory. | Verify encrypted recovery first, then approve targeted cleanup. No files were deleted during this record-keeping turn. |
+| Now: DNS propagation/mail | Cloudflare now shows activation; eight records remain DNS-only. One resolver still returned cached Gabia NS. Email delivery has not been tested. | Keep the Gabia zone intact and aligned during propagation; verify Resend status and an owner-approved mail test. Do not repeat the registrar change. |
+
+## What exists, and who manages it
+
+| Asset | Verified identity / location | Management boundary |
+| --- | --- | --- |
+| Staging compute | `boardbuddy-stg`, Droplet `580147022`, `sgp1`, `s-1vcpu-1gb`, 25 GB; public `152.42.195.70`, private `10.104.0.2`, IPv6 disabled | Terraform manages this existing Droplet, not a replacement. |
+| Production compute | `boardbuddy-prod`, Droplet `596061416`, `sgp1`, `s-2vcpu-4gb`, 80 GB; public `206.189.93.103`, private `10.104.0.3`, IPv6 enabled | Separate Terraform backend; do not copy staging sizing or IPv6 settings. |
+| Shared network | VPC `48c16264-839e-466d-8321-6db37edb812c`; project `b84a8128-3281-4317-bc21-2cf71e2e28c3` | Inventoried, not managed as Terraform resources by this root. |
+| Shared firewall | `Default-NoTailscale`, `7540b32e-4dc5-43de-b248-725900713ce9` | Still outside Terraform. Allows TCP 22/80/443 from all IPv4/IPv6; broad outbound TCP/UDP/ICMP. Not changed by adoption. |
+| Database disk | Stable Docker volume `boardbuddy_backend_db_data` on the Droplet root disk | Not a separate DigitalOcean block volume. Terraform state is not a database backup. |
+| Live Terraform state | Private Standard R2 bucket `boardbuddy-terraform-state`; `boardbuddy/staging/terraform.tfstate` and `boardbuddy/production/terraform.tfstate` | Bucket created through Cloudflare, not managed by this Terraform root. Each state has one managed `digitalocean_droplet.app`. Temporary S3 `.tflock` locking enabled. |
+| Recovery archives | Existing private R2 bucket `boardbuddy-db-backup`, prefix `boardbuddy/infrastructure/<environment>/terraform/` | Encrypted state archives, separate from existing MySQL backup prefix. Same Cloudflare account, not independent-provider/account recovery. |
+| Domain registration | `boardbuddy.kr`, Gabia | Ownership/registration remain Gabia; renewal remains the owner's responsibility. |
+| Authoritative DNS | Cloudflare Free zone `490bdb8b7892eef483d41340c6101794`; account `941f906cc09e5c5dccf73bef885a83d1` | Eight manually preserved records; not yet managed by Terraform. DNS-only, not CDN/WAF/origin lockdown. |
+| Frontends | Existing Vercel apex/`www`/`stg` records | Hosting was not moved. DigitalOcean continues to host both APIs. |
+| Private SSH route | Cloudflare Access/Tunnel code prepared in PR #7 | Not installed or accepted live. Both environments still default to direct public SSH. |
+
+Monitoring remains enabled and automated DigitalOcean Droplet backups remain disabled on both
+hosts. No Reserved IP, attached block-storage volume or load balancer was adopted/created.
+This is a narrow adoption baseline, **not a fully reproducible server/network/database stack**.
+
+## Action history
+
+Actions below are in work-phase order; they are not all separate cloud mutations. “Agent” means
+automation using the owner's authorized account/session/CLI credentials, not an independent
+service identity. An approval for one phase did not authorize later applies, secrets, DNS or access.
+
+### 1. Assessment and the abandoned OCI direction
+
+- Agent inspected the existing deployment, schema controls, backup scripts and infrastructure gaps.
+- Agent initially followed the repository's OCI plan: local commits packaged Atlas for amd64/arm64
+  (`99d3a46`), added OCI Terraform (`33c6a6c`), bootstrap (`592eac5`), TLS proxy (`387e380`), validation
+  (`dbe0be2`) and protected planning (`c0cb6ab`). Earlier final responses described those changes as
+  local only. They were **not an OCI deployment** and are not the current DigitalOcean baseline.
+- Owner corrected the target: keep DigitalOcean and adopt the existing Droplet. Agent removed the
+  OCI module in the subsequent local direction and retargeted the focused IaC work. Do not execute
+  an old OCI bootstrap/volume-formatting recipe against an adopted host.
+- DigitalOcean Spaces was proposed but **not purchased or created**. Owner chose R2. Earlier state-key
+  examples without the `boardbuddy/` prefix are superseded by the exact keys in this ledger.
+- Initial GitHub-auth failures were later identified as restricted-shell/network access, not proof
+  that the saved login needed replacement. Terminal `gh` authentication was reused successfully.
+
+### 2. R2 backend and staging adoption
+
+- With owner authorization, agent created private `boardbuddy-terraform-state` and an Object Read &
+  Write key scoped to that bucket; changed Terraform/CI from the proposed Spaces backend to R2.
+- Owner supplied the existing DigitalOcean token location `/Users/jake/.do/doapitoken` and approved
+  its use. No token value is recorded here. The original operator token was not created by this work.
+- Agent inventoried staging and the shared dependencies, configured 16 staging Environment variables
+  and Terraform secrets, explicitly imported existing Droplet `580147022` into its staging state,
+  reviewed and applied only the management tags `boardbuddy`, `staging`, `terraform`, retaining `stg`.
+  The runbook records adoption on **2026-09-29**; the follow-up local plan showed no changes.
+- Agent retained pre-/post-apply local state snapshots. Older plaintext copies still exist; see the
+  local-file register below. Later encryption helpers do not retroactively encrypt these files.
+- Agent avoided pushing the original dirty checkout's unrelated commits/phone-email work. Focused
+  IaC work was published separately as PR #6; the original checkout was left untouched.
+
+### 3. Audit, safety fixes and staging rollout
+
+- Owner requested an audit. Agent found the manual-plan/default-branch mismatch, deployment-on-merge
+  side effect, open shared SSH, missing exact imported-ID guard, weak plan review and laptop-only
+  state recovery. The audit itself was read-only.
+- Owner requested fixes. Agent added imported-ID/backend-key checks, allowlisted field-level plan
+  summaries, locked planning, encrypted validated state backup, regression/security tests and
+  deployment path exclusions. CI validates/plans; **there is no Terraform auto-apply workflow**.
+- Owner explicitly approved expanding staging's branch policy from `develop` to `develop` + `main`;
+  agent saved it. This allows **any otherwise eligible workflow using that Environment on `main`**
+  to request staging secrets; it is not permission restricted to the Terraform workflow alone.
+- Agent encrypted staging serial-2 state with the existing backup recipient, passed only ciphertext
+  through production's existing scoped backup uploader, uploaded a new infrastructure archive,
+  downloaded/decrypted it and matched checksums. Temporary upload ciphertext was removed.
+- With separate approval, agent saved `protect-infrastructure-state-14d` on
+  `boardbuddy-db-backup`, prefix `boardbuddy/infrastructure/`, retention **14 days**. The existing
+  `protect-production-backups-14d` / `boardbuddy/production/mysql/` rule was not changed.
+- Owner approved merge/run. Agent merged PR #6 and dispatched the hosted staging plan; it passed
+  with no infrastructure changes. Application deployment was not triggered by the IaC-only merge.
+
+### 4. Cloudflare SSH preparation — code only
+
+- Owner selected Cloudflare Access. Agent prepared native OpenSSH/SFTP transport, pinned host keys,
+  checksum-verified `cloudflared`, environment-specific service-token handling, ephemeral private-key
+  files and a checksum-verified release-body transfer with closed stdin before execution.
+- Existing Atlas ordering, stable MySQL volume, rollback and health/revision checks were preserved.
+  Unit/smoke/CI checks passed; the connectivity-only workflow was added to prove SSH **and** SFTP
+  before a real transport switch. Passing these tests does not prove the live route works.
+- With owner approval, agent opened and merged PR #7. Direct SSH remained the default; no server
+  package, tunnel, Access policy, service token, firewall or live SSH transport was changed.
+- Agent reached Zero Trust Free enrollment requiring terms and possible overage authorization and
+  handed that step to the owner. It was not accepted by the agent; activation remains unverified.
+
+### 5. Separate production adoption and safety corrections
+
+- With approval, agent prepared/merged PR #8, preserving production's larger size, numeric image ID,
+  IPv6 and original `prod` tag. Preparation alone did not import or apply.
+- Owner approved a 24-hour R2 operator key scoped only to the shared state bucket and a state-only
+  production import. Agent created the key and imported Droplet `596061416` into the separate
+  production key, then encrypted/archived/downloaded/decrypted the serial-1 recovery point.
+- The import exposed the provider's unrecorded deletion-only `graceful_shutdown` default. Agent
+  preserved it instead of normalizing it, tested the guard and merged PR #9 with separate approval.
+- After a fresh reviewed tags-only plan and explicit apply approval, agent added `boardbuddy`,
+  `production`, `terraform`, retaining `prod`: **0 added, 1 changed, 0 destroyed**. No rebuild, resize,
+  rename, app deployment, network/storage/database mutation or staging change was part of this apply.
+- Agent verified a locked clean follow-up plan and a downloaded/decrypted serial-2 archive. Terraform
+  reordered unordered validation results between state reads; agent fixed only canonical comparison
+  of those collections, with regression tests, rather than hiding checks or overwriting state.
+- Agent opened and merged PR #10 after separate approvals. Production remains serial `2`, lineage
+  `7be52e3e-a532-bdc2-15f1-cdd433bb8e5c`, with the sole managed Droplet `596061416` at last verification.
+
+### 6. Production plan-only credentials
+
+- Owner separately approved production Environment variables and scoped plan credentials, not applies.
+  Agent saved/verified 16 variables without changing the existing SSH secrets or main-only branch rule.
+- Agent created/installed the R2 state-bucket key, expiring **2027-01-05**; backup-object access returned
+  HTTP 403. Bucket scope still includes both staging and production state prefixes.
+- An initial six-read-scope DigitalOcean token omitted tags/VPC visibility and produced misleading
+  inventory. Agent removed its new GitHub secret while setup was incomplete, stopped for revised
+  scope/expiry approval, then installed the corrected eight-read-scope 60-day token.
+- Agent revoked only the incomplete token (`599368253`); its requests returned HTTP 401. Corrected
+  token `599372291` returned HTTP 200 and matched operator inventory. Its displayed expiry is
+  **2026-12-07**, not January 5. Do not repeat the earlier statement that both keys expire in January.
+- Agent dispatched the production manual plan from merged `main`; it passed with no changes.
+  State identity/content/ETag/length/last-modified were unchanged afterward and the lock was gone.
+  No apply or application deployment occurred.
+- Agent encrypted credential recovery bundles and verified decryption; temporary plaintext captures
+  from that setup were removed. This does not mean every historical plaintext state file was removed.
+
+### 7. DNS inventory, staging, owner cutover and acceptance
+
+- Owner signed in to Gabia and authorized read/export. Agent reconciled the full eight-row dashboard,
+  downloaded XLS and authoritative DNS. This caught three Resend records absent from the initial
+  five-host public baseline. The XLS had a container warning; independent UI/DNS matching was essential.
+- After explicit approval, agent created the Cloudflare **Free** zone and saved all eight records with
+  exact values/TTLs, DNS-only. Bot Preference Sync was disabled in setup. No guessed mail/security
+  records, SSH records, paid plan, proxying or DNSSEC change was introduced.
+- Agent checked both new authorities against the old zone (24/24 matches), recorded the complete
+  original three-server NS set, checked DS and the 86400-second parent TTL, and requested separate
+  approval for the exact delegation/window/rollback.
+- Agent prepared the Gabia form but stopped at mandatory owner verification. **The owner completed
+  verification and saved the nameserver switch.** Agent observed the saved result and did not submit
+  another registrar change. Registrar and `.kr` parent showed the assigned Cloudflare pair.
+- Agent submitted “I updated my nameservers” and requested “Check nameservers now” once. The first
+  dashboard check was pending. On this record-keeping turn, a read-only reload showed activation;
+  the eight-row DNS page still showed DNS-only with the original values/TTLs.
+- Fresh acceptance at **2026-10-08T18:38:22Z**: all eight records matched through each of `1.1.1.1`,
+  `8.8.8.8`, `9.9.9.9` (24/24); all three returned no DS. Google/Quad9 returned Cloudflare NS,
+  while `1.1.1.1` returned cached Gabia NS. Apex HTTPS 307 to `www`; `www`/`stg` 200; both APIs 200/`UP`,
+  all with TLS verification. No DNS-related failure/rollback criterion was observed.
+- No end-to-end email test was performed. Cloudflare's generic “protected/proxying” overview text
+  does **not** override the actual DNS-only record settings or prove WAF protection.
+
+### 8. This record-keeping turn
+
+- Agent read this chat's material final reports, local runbooks/code and GitHub metadata; no other
+  chats were inventoried. Fresh GitHub reads confirmed both 16-variable inventories, six secret
+  names per Environment, branch policies, no required reviewers, unprotected `main` and plan results.
+  GitHub cannot read secret values back; a successful hosted plan is the functional evidence.
+- Agent checked file names/permissions and JSON structure only to identify three legacy plaintext
+  staging snapshots; no raw state or private-key values were printed. No cleanup was performed.
+- Agent created this ledger, a public DNS snapshot and folder-level record-keeping instructions;
+  updated related runbook status. A private read-only DNS checker gained a separate output filename
+  so the new acceptance check did not overwrite the initial evidence.
+- Exact eight-record comparison, DKIM hash, saved acceptance results, local Markdown links,
+  whitespace and targeted credential-pattern checks passed. These documentation checks do not
+  constitute an exhaustive credential-exposure audit or a new application/deployment test.
+- No new credential, infrastructure apply, deployment, registrar edit, provider-setting change,
+  commit, push or PR was performed during this documentation turn.
+
+### 9. Temporary deployment/event preparation — local only, 2026-10-09
+
+- **Actor/authorization:** agent via local Git, Gradle and pnpm, following the owner's request to
+  test/fix the event process and prepare scenarios/bug prevention. Owner selected staging first,
+  then readiness for limited production immediately after validation. No new deployment, provider,
+  credential, policy or messaging authorization was inferred.
+- **Target/before:** backend IaC worktree and existing frontend checkout. Agent read repository
+  instructions and ADR 0001. Frontend already had unrelated owner changes; original backend and
+  observability worktrees were not modified. Existing unpublished infrastructure notes were retained.
+- **Branch:** following the branch-starter skill, agent fetched backend remote `main` and created
+  `test/event-release-scenarios` from `23e70752a628bd77c8e8fb3d3c7ee34755689c98`. Local `main` was
+  checked out in another dirty worktree, so agent did not switch/reset/pull that checkout. This is
+  a local work branch, not a chosen deployment branch. Frontend remained on its existing checkout
+  at `d8bafe6609865c710b0ce0113d18f23061ae51f5` with owner edits intact.
+- **Changes/after:** agent added eight fast event regressions; five exposed failures before fixing
+  active retry ordering and stale cancellation reason on reapplication. Existing JOINED/held
+  CONSENT_PENDING/approval-PENDING retries no longer compete with their own capacity/crew slot,
+  reset consent or require another invitation. Pending invite acceptance remains actionable.
+  Agent added 14 real-HTTP/MySQL scenario families, including atomic consent, expiry, payment/access,
+  privacy masking/audited reveal, evidence retention and three repeated concurrency families.
+- **Frontend:** agent added 60 local validation/HTTP-contract/timestamp tests. Malformed non-decimal
+  JS number forms and text over 5,000 characters are rejected before final submission. The previously
+  clean participant event page now treats offset-free API timestamps as Asia/Seoul, displays Korean
+  time and rechecks long signup-opening timers. Existing dirty admin/onboarding pages were preserved;
+  their browser acceptance remains required.
+- **Verification:** full backend `test bootJar` passed: 21 suites, 120 tests, no failures/errors/skips.
+  New API scenarios compiled, **not executed**. Frontend `pnpm test` passed 64 tests across five files;
+  `pnpm build` passed; `pnpm lint` exited successfully with eight existing hook warnings. The timestamp
+  helper's 13 tests passed separately under Los Angeles and Seoul timezone settings. Existing SSH and
+  R2 backup smoke tests passed using temporary fixtures/fakes, not live services. Whitespace checks
+  passed. The frontend bundle-size warning remains a performance follow-up.
+- **Blocker/evidence:** active Docker context is local `desktop-linux`, Unix socket
+  `/Users/jake/.docker/run/docker.sock`; its engine failed two bounded 12-second response checks.
+  Agent asked the owner to start/check Docker Desktop, did not restart it or stop existing containers.
+  Only the agent's earlier stalled diagnostic CLI process was terminated. No H2 substitution or
+  integration-test skip was used to claim database concurrency worked.
+- **Prepared record:** [event release readiness](../../docs/event-release-readiness.md) contains
+  the automated matrix, remaining browser cases, staging/production approval gates, release-record
+  template, proposed alert thresholds and containment/rollback/post-incident procedure. The adoption
+  README links it. Monitoring proposals are **not installed alerts**; no new schema, dependency,
+  database volume, workflow policy or provider setting was changed.
+- **Credential metadata:** none created/read/rotated for this phase; existing scopes/expiry references
+  remain as previously recorded. No actual email/SMS, bank transfer, live event mutation, infrastructure
+  apply, application deployment, commit, push or PR occurred.
+- **Risk/rollback/follow-up:** local changes are uncommitted and unvalidated on real MySQL/live UI.
+  Preserve owner edits and selectively review/remove only this phase's hunks if needed; do not reset
+  the dirty checkouts. Owner checks Docker; agent then runs the full integration gate. Publication,
+  staging deployment, acceptance evidence and production approval remain separate next actions.
+  A mixed application merge into `main` can trigger production deployment; do not use it as staging.
+
+### 10. Event validation, concurrency fixes and approved local Docker restart — 2026-10-15, Asia/Seoul
+
+- **Actor/authorization:** agent continued the requested local test/fix preparation. Owner separately
+  answered **“Yes—restart Docker Desktop”** after being warned that other local containers could be
+  interrupted. This did not authorize deployment, cloud writes, credential changes or publication.
+- **Before/targets:** same backend `test/event-release-scenarios` worktree at base `23e7075` and dirty
+  frontend checkout at `d8bafe6`; owner edits retained. Agent re-read repository/ledger instructions
+  and ADR 0001. Atlas-owned view-free desired SQL, Hibernate `validate`, stable shared volumes and
+  deployment backup/dry-run/apply/convergence ordering were not changed.
+- **Local browser work:** following the Playwright skill, agent added reusable CLI-driven fixtures,
+  read-only assertions and LA/Seoul mobile-sized Chrome configurations under frontend `scripts/test/`.
+  A loopback-only Vite server forced all API traffic to synthetic fixtures; external SDK/font/chat
+  destinations were blocked. No real credential, provider login, participant or bank transfer was
+  used. Generated screenshots/snapshots are ignored under `output/playwright/`.
+- **Browser findings/fixes:** ordinary mobile signup clicks hit the bottom navigation instead of
+  the join button (390×844 screenshot/hit-test evidence). Agent added only the event-detail exclusion
+  to the already-dirty `App.tsx`; its back button/action bar remain usable. Approval consent no longer
+  promises a held seat or confirmed participation when the returned state is PENDING. Submission
+  errors that committed expiry cancellation now reconcile state/remove the held-seat form; ordinary
+  validation errors retain answers. A payment badge now uses neutral wording because its API does
+  not supply the participant's paid/unpaid state. Added ten copy regressions and a back-button label.
+- **Browser verification:** all seven synthetic scenario IDs passed their CLI-driven assertions;
+  instant registration also passed cancellation. Required/invalid-answer rejection, one final POST,
+  draft restoration after refresh, approval/private-detail gating, expiry reconciliation, ordinary
+  error answer preservation, full/closed blocking and actual normal clicks were exercised. Opening
+  before/after checks passed independently in LA and Seoul virtual clocks. These are rendered-local
+  checks, **not live backend security, scheduler or staging acceptance**. Frontend `scripts/test/README.md`
+  records reproduction steps and boundaries.
+- **Docker attempt/result:** active context was local `desktop-linux`. Before restart its engine
+  timed out; `docker desktop restart --timeout 45` and a subsequent `start --timeout 45` returned
+  “Starting Docker Desktop”, but status could not find a running Desktop and engine requests still
+  could not connect. Native app inspection timed out without returning a usable screen. Only the
+  privileged Docker network helper was subsequently observed, not a working app/backend. No factory
+  reset, Docker disk/volume deletion, configuration change or repeated restart loop was attempted.
+  **Other local containers are not assumed running**; owner still needs to inspect Desktop startup.
+- **Safe alternative:** agent found preinstalled native MySQL **8.4.9** and added
+  `ops/test/run-native-integration.sh` plus a shared test-only `IntegrationMySql` fixture. Default/CI
+  remains Docker/Testcontainers. Explicit native mode initializes a new private temporary directory,
+  socket, random loopback port/password and separate database per class, verifies the exact server
+  data directory/version before DDL, rejects arbitrary URLs/non-disposable targets, and ignores saved
+  MySQL login files/inherited passwords. Test JWT signing is synthetic; mail/SMS disabled. The normal
+  local MySQL service and shared/deployed databases were not used or reconfigured.
+- **Database findings/fixes:** the first fixture was correctly denied event creation because platform
+  admin alone does not grant certified organizer membership; agent fixed the fixture to an active
+  crew captain/group owner, not production authorization. Real MySQL then reproduced last-seat
+  overbooking for joins/approvals and same-account duplicate-key failures in all five repetitions
+  each. Method-scoped READ_COMMITTED plus retained event locks fixed admission snapshots. Additional
+  tests reproduced empty response evidence on concurrent final submission and lost consent-completion
+  metadata when cancellation raced submission. Final submission now uses a fresh committed snapshot;
+  applicant/manager cancellation/status writes lock the participant. No global isolation or schema
+  setting was changed. A 404 expectation was corrected for an outsider without a participant row.
+- **Verification:** full native command `test integrationTest bootJar --rerun-tasks` passed: **123 unit
+  tests**, **69 MySQL integration tests** (41 event executions / 17 scenario families, 20 event-role,
+  8 foundation), no failures/errors/skips. Six concurrency families repeat five times. Three new
+  fixture guard unit tests reject partial native settings, default service port and foreign data
+  directories. Frontend: **74 unit tests**, successful build/lint (eight existing hook warnings),
+  ~798 KB main JS chunk warning retained. Existing SSH/backup smoke tests pass with fakes. Compose
+  `config --quiet` parses but reports intentionally unset local credential names; no resolved values
+  were printed. Pinned Atlas and hosted container-image CI are **not yet verified** locally.
+- **Cleanup/credentials:** each native run stopped only its own child MySQL and removed only its
+  generated disposable data directory; failure-only MySQL startup logs may remain privately under
+  `build/native-mysql/`. Synthetic root credentials were per-run, never provider secrets or printed
+  values. Test Chrome sessions and loopback Vite process are shut down at handoff. No user data,
+  existing database, cloud credential or Docker volume was deleted. No DO/R2/GitHub secrets were
+  read, created or rotated for this phase.
+- **Record/follow-up:** updated [release readiness](../../docs/event-release-readiness.md) with exact
+  evidence, native-runner limits and remaining gates. All changes remain local/uncommitted: no push,
+  PR, merge, workflow dispatch, actual email/SMS, live event mutation, cloud apply or deployment.
+  A publishable release must isolate/review the owner's dirty frontend work, rerun CI on exact commits,
+  pass actual staging browser/provider/scheduler acceptance, then obtain limited-production approval.
+  Application rollback is separate from database recovery; do not overwrite newer consent/payment data.
+
+### 11. Authorized staging release packaging — 2026-10-15, Asia/Seoul
+
+- **Actor/approval:** agent using the owner's existing GitHub CLI and pinned staging SSH key. Owner
+  said **“sure deploy now”** after the proposal to package focused staging PRs, leaving unrelated edits
+  out. Agent explicitly scoped this to **staging only**; no production launch, Terraform apply,
+  DNS/firewall/credential/release-policy change or real message is authorized by this action.
+- **Before:** fetched both remotes. Backend develop/deployed revision `2b77889`, published main
+  `23e7075`; frontend develop `d8bafe6`, main `7d1fd37`. Both develop branches remain unprotected;
+  backend staging has its branch-policy rule, not a required reviewer. No policy was changed.
+- **Isolation:** created separate ordinary Git worktrees `BoardBuddy_Backend_Staging_Release` and
+  `BoardBuddy_Web_Staging_Release`, each on `fix/event-staging-release` from remote develop. No stash,
+  reset or change to existing dirty checkouts. Backend merge `8b296f9` brings already-published
+  deployment safeguards into develop without removing develop's account fixes or changing desired
+  SQL/Compose/Atlas. It does not apply Terraform or activate Cloudflare SSH. Event commit `b918611`
+  and frontend commit `7987ac0` contain only intended fixes/tests. Original frontend App changes were
+  excluded except the one-line event-detail navigation fix.
+- **Correction:** fresh remote evidence shows frontend account-guidance commits `1f05fcc`/`d8bafe6`
+  already belong to remote develop. They were not unpublished work newly sent by this release.
+- **Verification:** isolated backend full native MySQL build passed **125 unit + 69 integration tests**,
+  no failures/errors/skips; frontend **72 tests**, build/lint (eight existing warnings), both timezone
+  runs passed. SSH/backup smoke tests passed with fakes. Hosted Docker/Atlas CI is still pending.
+- **Live read-only baseline:** pinned SSH verified staging's healthy immutable tag
+  `stg-2b7788906166b876934f53816f5f793ced65a657` and image ID
+  `sha256:1d90fdda7b9e57019526728917b3d790c8fb3680dba74f038565278d79fad661`;
+  public health `UP`, revision matched. All five deployed SQL checksums equal candidate SQL.
+  A read-only Atlas v1.3.0 plan was started against staging; completion remains pending. It may create
+  Atlas's disposable dev container, not mutate shared schema. The live disk has ~16 GB free; the 1 GB
+  host has limited memory and uses swap. No resize or volume operation was performed.
+- **Configuration finding:** sanitized runtime flags show production-host OAuth redirect URIs on
+  staging, school SMTP disabled, SOLAPI enabled, correct staging CORS/frontend URL and Hibernate
+  `validate`. No secret values were printed. Do not claim real login/provider acceptance or send
+  messages until intended registrations/accounts are confirmed. Production public revision remains
+  `2f8c2e1`; it was read, not changed.
+- **Credentials/rollback:** reused existing GitHub auth and SSH key; none created/rotated. Before
+  deployment, preserve previous image reference and verify the routine backup/empty Atlas plan.
+  Application rollback must not restore old participant/payment/consent data. Automated image pruning
+  can remove old local images after success, so record the registry digest as well as local image ID.
+- **Status/follow-up:** local commits exist; PR publication, hosted checks, staging merge/deployment,
+  live revision/health/routing and browser acceptance are **not yet completed** at this snapshot.
+  Record their exact PR/run/revision links before calling the release deployed. Production stays gated
+  on separate acceptance and owner approval.
+
+## Published change and verification index
+
+Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
+
+| PR / merged UTC | Published result | Merge revision |
+| --- | --- | --- |
+| [#6](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/6), 2026-10-01 14:19:57Z | DigitalOcean adoption, R2 state, CI guards and encrypted recovery | `f76c26d799534ac5d72a85c875c69645a40d03ec` |
+| [#7](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/7), 2026-10-03 01:38:29Z | Prepared Cloudflare SSH transport; no live cutover | `18065a66a327c370c204b33498c5eeaaf6a0c874` |
+| [#8](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/8), 2026-10-05 15:46:23Z | Production adoption baseline | `5f7c19340e9d1d8d52a33cc520c2a6de289e9111` |
+| [#9](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/9), 2026-10-05 18:01:24Z | Preserve imported deletion default and adoption/recovery record | `b82cdcb4fe3680274bd2631181ed6a78d540a824` |
+| [#10](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/10), 2026-10-07 20:44:13Z | Stable recovery fingerprints/tests and production completion record | `23e70752a628bd77c8e8fb3d3c7ee34755689c98` |
+
+- [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
+  successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.
+- [Hosted production plan 37724963954](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/37724963954):
+  successful dispatch, `2026-10-08T03:54:47Z` (**October 7 Los Angeles**), PR #10 merge revision,
+  no infrastructure changes. These are the latest two hosted plan runs returned on this review.
+- [Production adoption evidence](production-adoption.md) and [state recovery](state-recovery.md)
+  retain exact archive object keys, sizes, ciphertext/plaintext hashes and stable content checks.
+- [DNS snapshot](dns-records-2026-10-08.json) preserves all eight public records, including exact DKIM,
+  plus delegation and sanitized acceptance results. [DNS migration](dns-migration.md) explains rollback.
+
+Date caveat: production runbooks label import/apply **2026-10-06**, while archive object names and
+last-modified metadata are **2026-10-05 UTC**. That discrepancy is not established as a timezone
+conversion; exact import/apply wall-clock times are not independently reconciled. The Gabia export
+filename/internal date is October 9 versus the client-local October 8 review. Preserve these source
+labels; do not invent chronology from them. PR #7's UTC merge is October 2 in Los Angeles.
+
+## Credential and sensitive-file register — references only
+
+| Credential / destination | Scope / state | Expiry / caution |
+| --- | --- | --- |
+| Production GitHub `DO_API_TOKEN` | Corrected token `599372291`, name `BoardBuddy production Terraform plan 2026-10-07 corrected`; eight read-only scopes listed below | **2026-12-07** displayed. Incomplete token `599368253` revoked and tested 401. |
+| Production GitHub `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY` | Key name `BoardBuddy production Terraform plan 2026-10-07`; Object Read & Write on `boardbuddy-terraform-state` only | **2027-01-05**. Both environment prefixes accessible; not backup bucket. |
+| Staging GitHub Terraform secrets with the same three names | Installed during staging setup; hosted staging plan passed | **Current token expiries and exact DO scopes not independently verified in this review.** Inventory them before assuming read-only access or a rotation deadline. |
+| Temporary production-import R2 operator key | State bucket only, 24-hour lifetime, not installed in GitHub | Recorded expiry **2026-10-07**; no fresh provider expiry/revocation check in this review. Encrypted recovery copy remains locally. |
+| Existing operator DO token | Owner-provided `/Users/jake/.do/doapitoken` | Original scope/expiry not established here. Never commit its contents; avoid using a broad operator credential in CI. |
+| Existing SSH credentials | Both Environments still contain `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`; not replaced by this work | `SERVER_PORT` is an optional helper input, **not** a currently listed Environment secret. Both environments have six secret names total including Terraform. |
+| Operator SSH private key | `/Users/jake/.ssh/boardbuddy_deploy_key`, existing key | Public fingerprint `SHA256:iKzcYu9gFHIU7u4qCBu4VUUr+abzXACs8GTtsUFqH/I`; origin keys pinned in `ops/deploy/known_hosts`. Never silently replace a host pin. |
+| Existing database-backup credential | Remained scoped on the production host for its existing backup bucket | Not copied to staging/GitHub; expiry/rotation not re-audited here. |
+| Existing GitHub/browser logins | Owner's authenticated `gh` and provider sessions reused | No new independent automation identity or account MFA/recovery audit was completed. |
+
+Corrected production DO scopes: `droplet:read`, `tag:read`, `vpc:read`, `regions:read`, `sizes:read`,
+`actions:read`, `image:read`, `snapshot:read`. Missing tag/VPC visibility can masquerade as drift;
+investigate authorization before approving a plan to “fix” a missing field.
+
+Private recovery identity: `/Users/jake/.config/boardbuddy/prod-backup-age-key.txt` (mode `0600`
+rechecked). Its **public** recipient is
+`age1ku7q97spvrdha3nauu2j67e8j850r0crmvy8u6acrvjx5vvg55qqr9d0ar`.
+Losing that identity can make existing state/credential archives unrecoverable. A newly generated
+identity cannot decrypt archives encrypted to this one. Store a verified second copy in an approved
+secret store, not GitHub, a Droplet, R2, this ledger or chat.
+
+Known encrypted credential bundles (mode `0600` rechecked):
+
+- Current: `/Users/jake/.do/production-terraform-plan-20261007-v2.json.age`.
+- Superseded: `/Users/jake/.do/production-terraform-plan-20261007.json.age`. It contains the revoked DO
+  token **but also the still-active R2 key**; it is still sensitive, not harmless trash.
+- Import operator: `/Users/jake/.do/r2-production-operator-20261006.json.age`.
+
+Known legacy **plaintext** state copies (all confirmed as state JSON, mode `0600`, directory `0700`):
+
+- `/Users/jake/.do/terraform-state-backups/boardbuddy-staging-preapply.YXntv9`.
+- `/Users/jake/.do/terraform-state-backups/boardbuddy-staging-postapply.gcKjfK`.
+- `/Users/jake/.do/terraform-state-backups/boardbuddy-staging-20261001T124653Z.tfstate.Ymt97ylC`.
+
+Keep these out of Git, chat and ordinary shared storage. File permissions are not encryption.
+No whole-machine search or guarantee of secure erasure was performed; other historical temporary
+captures are not exhaustively inventoried. Verify encrypted recovery before specifically approving
+disposal; do not broadly delete `/Users/jake/.do` or its backup directory.
+
+Private DNS source/evidence remains in `/private/tmp/boardbuddy-dns-review.V9IlQ4` (directory `0700`,
+evidence files `0600`) and the original Gabia XLS in Downloads. Temporary directories are not durable
+recovery storage. The committed-ready DNS snapshot contains only public records/sanitized results,
+not account screenshots, registrant information or the raw XLS. Original XLS SHA-256:
+`f5023478df5c7fa3a137e5a1f82d1161462499acddca087fc67aa580abce03e7`.
+
+## Operating rules and rollback boundaries
+
+- **Plan is not apply.** Hosted plans do not mutate DigitalOcean, but create/delete an R2 lock,
+  requiring object write permission. Do not describe the R2 key as read-only. A failed drift run
+  requests review, not permission to apply. Do not upload full plan JSON/state as CI artifacts.
+- **Never repeat an adoption import blindly.** Use a fresh environment-specific `TF_DATA_DIR`, the
+  default workspace and exact state key/ID. Stop on create/replace/delete, resize, rename, IPv6,
+  network, storage or unexplained tag changes. Never “repair” state by overwriting it from an old file.
+- **`prevent_destroy` is not a backup.** It does not make configuration removal, console deletion
+  or root-disk loss safe. Ignored creation-time fields do not prove rebuild reproducibility.
+- **State recovery:** preserve the current backend, stop other state writers, verify the downloaded
+  archive's identity/serial/lineage/hashes, then obtain explicit recovery approval. Follow
+  [the restore procedure](state-recovery.md#restore-procedure); no live-state restore has been tested.
+  Exact-byte and canonical-content hashes have different purposes; do not discard `check_results`.
+- **Retention:** the 14-day archive lock covers only its prefix/window. It is not S3 versioning,
+  indefinite immutability, automatic backup scheduling or independent-account recovery. No new
+  archive expiration was configured. Never put retention on live state or `.tflock` objects.
+- **DNS rollback:** current NS are `conrad.ns.cloudflare.com`, `rihana.ns.cloudflare.com`; approved
+  original/rollback set is **all three** `ns.gabia.co.kr`, `ns1.gabia.co.kr`, `ns.gabia.net`.
+  Rollback was approved for DNS-attributable record errors, NXDOMAIN/SERVFAIL, DNSSEC validation or
+  frontend/API/mail failures, not ordinary mixed caches. The observed parent TTL is 86400 seconds;
+  cutover and rollback are not instant. Preserve both zones while caches may use either.
+- **DNS-only means direct origins.** Do not click “Proxy DNS records,” apply Cloudflare-only origin
+  allowlists, add guessed MX/SPF/DMARC values, remove Resend records or enable DNSSEC in this change.
+  Review DS/signing as a separate operation; no DS was removed/disabled during this work.
+- **SSH cutover:** keep current access open until staging then production pass fresh operator and
+  unattended GitHub SSH/SFTP acceptance. Test console recovery first. Use exact operator identities
+  and per-environment Service Auth tokens; never Everyone/Bypass/Any Service Token. Review both
+  IPv4 and IPv6 and ensure the old permissive firewall is no longer attached after a future rebind.
+  Follow [SSH cutover and rollback](ssh-cutover.md); no live private-route acceptance has passed yet.
+- **Database/release:** preserve the stable MySQL volume and Atlas backup → dry-run → apply →
+  convergence → health ordering. State snapshots do not restore database contents. No full
+  server/database disaster-recovery drill, paid Droplet backup enablement or database-volume move
+  was performed during this IaC work. Ordinary application deployments remain a separate risk.
+  The preserved [remote release script](../../ops/deploy/deploy-remote.sh) still uses Atlas
+  `--auto-approve`, whereas [database approval guidance](../../docs/database-schema.md) says not to
+  use it for shared/staging/production databases. This earlier assessment finding is not closed
+  by the IaC adoption or SSH transport preparation. No separately reviewed schema-plan gate or
+  complete application-journey acceptance suite was established by this work.
+- **Audit visibility:** the initial audit observed disabled state-bucket access logging. No
+  enablement was recorded, and its current setting was not freshly checked in this review.
+  This ledger is not a substitute for independent provider audit logs.
+- **Costs:** no Spaces purchase, paid Cloudflare upgrade or paid Droplet-backup enablement was made.
+  Free DNS/R2 usage at one observation does not guarantee a zero future bill. Zero Trust terms and
+  possible overage authorization are a separate owner decision, not already accepted consent.
+
+## Next steps — in order, with separate gates
+
+1. Review and preserve this documentation in a focused commit/PR when authorized. Until then this
+   is laptop-local, not a shared/off-device record. Future infra-only changes under this directory
+   are excluded from the current application push trigger; mixed application changes are not.
+2. Finish DNS acceptance: check recursive NS convergence and Resend/vendor status; obtain approval
+   before any real email send. Keep both DNS zones intact during propagation. Cloudflare dashboard
+   activation and all eight DNS-only record settings are now confirmed; do not redo cutover.
+3. Owner chooses a password-manager vault or encrypted removable device for the recovery identity;
+   verify a retrieved copy against a downloaded current archive. Then review targeted cleanup of
+   the three old plaintext snapshots and inventory staging/operator credential expiries/scopes.
+4. Owner completes Zero Trust enrollment if accepting the displayed terms/billing authorization.
+   Then approve exact staging operator/CI identities, hostname, token scope and expiry before creation.
+5. Establish staging protected SSH/Tunnel; pass fresh laptop access plus the connectivity-only GitHub
+   SSH/SFTP check without interactive login. Repeat independently for production. Do not use a real
+   application deployment as the first connectivity test.
+6. Only after recovery and both routes pass, approve per-environment firewall replacement, test
+   public-SSH restriction without breaking HTTP/S/outbound access, and subsequently adopt the
+   reviewed firewall resources into Terraform. Maintain a tested rollback/console path.
+7. Separately decide branch protection/manual production and schema-plan release approvals, scheduled encrypted
+   state backups, independent-account recovery, server rebuild/storage design and paid backups.
+   None is implied by a clean Droplet-only plan.
+
+## How to keep this record current
+
+Append one entry for each material infrastructure, access, credential, GitHub policy, DNS, retention
+or recovery action. Update current-state/deadline tables only after verification; retain historical
+entries and mark corrections explicitly. Read-only checks may be grouped into an evidence entry.
+Do not turn a proposed action or an approval into a “completed” record without observed success.
+
+```text
+Entry ID / date: YYYY-MM-DD, time + timezone (and provider UTC timestamp if available)
+Actor: agent via <authorized account/tool> / owner / other operator
+Approval: exact action, target, scope, duration and reference; or read-only/no approval needed
+Target and before: provider, environment, resource ID, revision/state identity
+Action and after: exact material change; unchanged boundaries; pending/failed/rolled back if so
+Credential metadata: name/reference only, recipients, scopes, expiry, revocation status
+Verification: command/check description, result, PR/run/object/hash or sanitized evidence link
+Risk and rollback: preconditions, exact recovery route, known limitations
+Follow-up: owner, due date, unresolved unknowns; documentation commit/PR when published
+```
+
+Never record passwords, API/access-key values, private identities, OTPs, credential-bearing URLs,
+raw state/plan JSON, registrant details or unredacted provider logs. This ledger does not authorize
+new actions; ask separately when permissions, billing, live resources or release behavior change.

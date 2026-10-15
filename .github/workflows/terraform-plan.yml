@@ -1,0 +1,159 @@
+name: DigitalOcean Terraform Plan
+run-name: DigitalOcean plan (${{ inputs.environment }}) by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub Environment and DigitalOcean stack to inspect
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: infra/digitalocean
+    env:
+      TF_IN_AUTOMATION: true
+      TF_INPUT: false
+      TF_VAR_environment: ${{ inputs.environment }}
+      TF_VAR_existing_droplet_id: ${{ vars.DO_DROPLET_ID }}
+      TF_VAR_droplet_name: ${{ vars.DO_DROPLET_NAME }}
+      TF_VAR_region: ${{ vars.DO_REGION }}
+      TF_VAR_droplet_size: ${{ vars.DO_DROPLET_SIZE }}
+      TF_VAR_droplet_image: ${{ vars.DO_DROPLET_IMAGE }}
+      TF_VAR_vpc_uuid: ${{ vars.DO_VPC_UUID }}
+      TF_VAR_ipv6_enabled: ${{ vars.DO_IPV6_ENABLED }}
+      TF_VAR_monitoring_enabled: ${{ vars.DO_MONITORING_ENABLED }}
+      TF_VAR_backups_enabled: ${{ vars.DO_BACKUPS_ENABLED }}
+      TF_VAR_tags: ${{ vars.DO_TAGS }}
+      TF_VAR_ssh_key_fingerprints: ${{ vars.DO_SSH_KEY_FINGERPRINTS }}
+      TF_VAR_known_firewall_id: ${{ vars.DO_FIREWALL_ID }}
+      TF_VAR_known_project_id: ${{ vars.DO_PROJECT_ID }}
+      DIGITALOCEAN_TOKEN: ${{ secrets.DO_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+
+      - name: Validate Environment Configuration
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_KEY: ${{ vars.TF_STATE_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+        run: |
+          set -Eeuo pipefail
+          required=(
+            TF_STATE_BUCKET TF_STATE_KEY R2_ACCOUNT_ID
+            TF_VAR_existing_droplet_id TF_VAR_droplet_name TF_VAR_region
+            TF_VAR_droplet_size TF_VAR_droplet_image TF_VAR_vpc_uuid
+            TF_VAR_ipv6_enabled TF_VAR_monitoring_enabled TF_VAR_backups_enabled
+            TF_VAR_tags TF_VAR_ssh_key_fingerprints
+            TF_VAR_known_firewall_id TF_VAR_known_project_id
+            DIGITALOCEAN_TOKEN AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+          )
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "ERROR: ${name} is not configured in the selected GitHub Environment." >&2
+              exit 1
+            fi
+          done
+          expected_state_key="boardbuddy/${{ inputs.environment }}/terraform.tfstate"
+          if [[ "${TF_STATE_KEY}" != "${expected_state_key}" ]]; then
+            echo "ERROR: TF_STATE_KEY does not match ${expected_state_key}." >&2
+            exit 1
+          fi
+
+      - name: Initialize Remote State
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_KEY: ${{ vars.TF_STATE_KEY }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+        run: |
+          set -Eeuo pipefail
+          backend_config="${RUNNER_TEMP}/boardbuddy-backend.hcl"
+          printf '%s\n' \
+            "bucket = \"${TF_STATE_BUCKET}\"" \
+            "key = \"${TF_STATE_KEY}\"" \
+            'region = "auto"' \
+            'endpoints = {' \
+            "  s3 = \"https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com\"" \
+            '}' \
+            'skip_credentials_validation = true' \
+            'skip_requesting_account_id = true' \
+            'skip_metadata_api_check = true' \
+            'skip_region_validation = true' \
+            'skip_s3_checksum = true' \
+            'use_path_style = true' \
+            'use_lockfile = true' > "${backend_config}"
+          terraform init -backend-config="${backend_config}"
+
+      - name: Validate Configuration
+        run: terraform validate
+
+      - name: Verify Imported Droplet Identity
+        run: |
+          set -Eeuo pipefail
+          state_id="$(terraform state pull | jq -er '
+            [.resources[]?
+              | select(.mode == "managed" and .type == "digitalocean_droplet" and .name == "app")
+              | .instances[]?.attributes.id | tostring]
+            | if length == 1 then .[0] else empty end
+          ')" || {
+            echo "ERROR: Expected exactly one imported digitalocean_droplet.app instance." >&2
+            exit 1
+          }
+          if [[ "${state_id}" != "${TF_VAR_existing_droplet_id}" ]]; then
+            echo "ERROR: Imported Droplet ID does not match DO_DROPLET_ID." >&2
+            exit 1
+          fi
+
+      - name: Create Read-only Plan
+        run: |
+          set -Eeuo pipefail
+          plan_path="${RUNNER_TEMP}/boardbuddy-${{ inputs.environment }}.tfplan"
+          plan_log="${RUNNER_TEMP}/boardbuddy-${{ inputs.environment }}.plan.log"
+          set +e
+          terraform plan \
+            -detailed-exitcode \
+            -lock-timeout=5m \
+            -out="${plan_path}" > "${plan_log}"
+          plan_status=$?
+          set -e
+
+          case ${plan_status} in
+            0 | 2) ;;
+            *)
+              cat "${plan_log}"
+              exit "${plan_status}"
+              ;;
+          esac
+
+          terraform show -json "${plan_path}" | jq -r -f scripts/plan-summary.jq
+
+          if [[ ${plan_status} -eq 2 ]]; then
+            echo "ERROR: Terraform detected infrastructure changes. Review the field changes before any manual apply." >&2
+            exit 2
+          fi
