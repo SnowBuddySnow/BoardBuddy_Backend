@@ -1,7 +1,7 @@
 # Event release readiness: staging, then limited production
 
 Owner: Jake. Prepared **2026-10-09, America/Los_Angeles**.
-Latest local validation: **2026-10-15, Asia/Seoul**. Historical provider checks retain their original dates.
+Latest deployment verification: **2026-10-16, Asia/Seoul**. Historical provider checks retain their original dates.
 Initial authorization: prepare/test the event process; staging first, then prepare a limited production
 launch immediately after validation. On October 15 the owner answered **“sure deploy now”** to the
 focused-staging-PR proposal. This authorizes the staging release below, **not production or automatic promotion**.
@@ -9,7 +9,42 @@ Material actions are recorded in the [operations ledger](../infra/digitalocean/o
 
 ## Current verdict
 
-**Local unit, real-MySQL and synthetic-browser checks pass; staging and production are not yet validated.**
+**Staging is deployed and infrastructure/application smoke checks pass. Authenticated event acceptance
+and provider delivery are still unverified; production is not approved for this release.**
+
+### Deployed staging record — October 16, Asia/Seoul
+
+| Field | Verified result |
+| --- | --- |
+| Backend | [PR #11](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/11), merge `0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`; merged `2026-10-15T16:53:55Z` |
+| Backend hosted CI / deployment | [Run 38772811402](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/38772811402): Docker/Testcontainers tests, Atlas 1.3.0, Compose, smoke, image build, pinned SSH, internal/public checks all passed; deploy finished `2026-10-15T17:07:46Z` |
+| Backend immutable image | `ghcr.io/snowbuddysnow/boardbuddy-backend:stg-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`; observed RepoDigest `sha256:b3968348177bdae0615e3e340fe09eded6c6dac4c1dc1f15e42c85df14464b2c` |
+| Frontend | [PR #3](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/3), merge `cb809df8cf1b3628159a708adbb77696480d1451`; [post-merge CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/38749985611) passed |
+| Vercel | [Deployment 3Xhet9fFSHg4SjNwh2oGznFfkhcf](https://vercel.com/ijake-16s-projects/board-buddy/3Xhet9fFSHg4SjNwh2oGznFfkhcf), Preview/develop, Ready; GitHub deployment `7099510926`; created `2026-10-15T17:21:56Z` |
+| Routing / browser | `https://stg.boardbuddy.kr` serves `v1.0.0+cb809df`; bundle `index-BX-Ko-ob.js` contains the fixes and `https://api-stg.boardbuddy.kr/api`. Mobile-sized Chrome landing reload succeeds, no console errors; Kakao SDK loaded/initialized (no login performed). |
+| API / CORS | Staging public revision `0dc68ef`, health `UP`; staging-origin preflight 200 with exact allow-origin + credentials, unrelated origin 403 |
+| Database | `backups/pre-deploy-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71.sql.gz`: gzip integrity passed, 12,534 bytes, mode 0600. Saved Atlas plan says schema synced/no changes. Same stable volume; all five SQL hashes unchanged. No restore was performed. |
+
+Automatic Vercel deployment was not observed after merge; the site still served `b2c5a36`. Agent
+used the existing regular Chrome Vercel session to create **one Preview deployment from develop**,
+confirmed source `cb809df`, and verified its existing staging/branch/generated aliases. No promotion,
+domain/DNS edit, environment variable edit, integration-policy change or production redeployment.
+The missing automatic trigger's cause remains a follow-up.
+
+Rollback references: previous backend tag `stg-2b7788906166b876934f53816f5f793ced65a657`, RepoDigest
+`sha256:1d90fdda7b9e57019526728917b3d790c8fb3680dba74f038565278d79fad661`; it is no longer available
+locally after normal deployment pruning, so recovery requires registry pull. Previous Vercel Preview
+`Bcmq1hxiFRAWrKDeF2jA522kiUMw` / `b2c5a36`. Confirm compatibility and routing before an authorized
+application rollback; do not restore old participant/payment/consent data.
+
+Clarification of the redirect finding below: current Kakao UI uses `Kakao.Auth.login` and sends the
+provider access token to `/auth/social/kakao`; backend retrieves provider user info. The configured
+redirect URI is not consumed in that code path, so its production-host value **does not prove login
+is broken**. SDK initialization also does not prove provider authorization/session/onboarding works.
+Owner-designated test accounts, real login and scoped synthetic event journeys B01–B09 remain needed.
+No account was provisioned, message sent, live event modified, real payment made or production changed.
+
+### Earlier preparation evidence (historical snapshots)
 
 ### Isolated staging candidate — October 15
 
