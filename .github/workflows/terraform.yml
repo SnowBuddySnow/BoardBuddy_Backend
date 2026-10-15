@@ -1,0 +1,94 @@
+name: DigitalOcean Terraform CI
+
+on:
+  push:
+    branches: [ develop, main ]
+    paths:
+      - 'infra/digitalocean/**'
+      - '.github/workflows/terraform.yml'
+      - '.github/workflows/terraform-plan.yml'
+  pull_request:
+    branches: [ develop, main ]
+    paths:
+      - 'infra/digitalocean/**'
+      - '.github/workflows/terraform.yml'
+      - '.github/workflows/terraform-plan.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Format, Validate & Test
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: infra/digitalocean
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.12.2
+          terraform_wrapper: false
+
+      - name: Check Formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialize Without Remote State
+        run: terraform init -backend=false
+
+      - name: Validate Configuration
+        run: terraform validate
+
+      - name: Run Offline Contract Tests
+        run: terraform test
+
+      - name: Test Production Example Configuration
+        run: terraform test -var-file=production.tfvars.example -test-directory=tests/production
+
+      - name: Check Helper Script Syntax
+        run: |
+          for script in scripts/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
+
+      - name: Test Plan Review Summary
+        run: bash tests/plan-summary-test.sh
+
+      - name: Test Stable State Comparison
+        run: bash tests/state-canonical-test.sh
+
+      - name: Install State Encryption Tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends age
+
+      - name: Test Encrypted State Snapshots
+        run: bash tests/backup-state-test.sh
+
+      - name: Verify Provider Lock Platforms
+        run: |
+          terraform providers lock \
+            -platform=darwin_arm64 \
+            -platform=linux_amd64 \
+            -platform=linux_arm64
+          git diff --exit-code -- .terraform.lock.hcl
+
+  security:
+    name: Security Scan
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Scan Terraform Configuration
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: infra/digitalocean
+          hide-progress: true
+          severity: HIGH,CRITICAL
+          exit-code: 1

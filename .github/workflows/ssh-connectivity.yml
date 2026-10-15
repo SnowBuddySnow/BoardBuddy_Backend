@@ -1,0 +1,56 @@
+name: Verify Cloudflare SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to probe without deploying the application
+        required: true
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
+
+jobs:
+  connectivity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: cloudflare-ssh-probe-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      SSH_ENVIRONMENT: ${{ inputs.environment }}
+      SSH_TRANSPORT: cloudflare
+      CF_ACCESS_SSH_HOSTNAME: ${{ vars.CF_ACCESS_SSH_HOSTNAME }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Install Verified Cloudflare Client
+        run: |
+          CLOUDFLARED_BIN=$(bash ops/deploy/install-cloudflared.sh)
+          echo "CLOUDFLARED_BIN=$CLOUDFLARED_BIN" >> "$GITHUB_ENV"
+
+      - name: Prepare Pinned SSH Connection
+        env:
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          SSH_CONFIG_PATH=$(bash ops/deploy/prepare-ssh.sh)
+          echo "SSH_CONFIG_PATH=$SSH_CONFIG_PATH" >> "$GITHUB_ENV"
+
+      - name: Verify Unattended SSH and SFTP
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bash ops/deploy/test-connectivity.sh
+
+      - name: Clean Up SSH Private Key
+        if: always()
+        run: bash ops/deploy/cleanup-ssh.sh

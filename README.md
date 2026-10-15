@@ -60,7 +60,8 @@ The no-views ownership decision is recorded in
 
 Operational handoff and release readiness:
 
-- [Infrastructure handoff and OCI CI/CD plan](docs/infrastructure-handoff-and-oci-cicd-plan.md)
+- [DigitalOcean Terraform adoption](infra/digitalocean/README.md)
+- [Historical OCI handoff and CI/CD plan](docs/infrastructure-handoff-and-oci-cicd-plan.md)
 - [API and critical-journey audit (2026-08-25)](docs/api-audit-2026-08-25.md)
 
 ## Hosted web origins
