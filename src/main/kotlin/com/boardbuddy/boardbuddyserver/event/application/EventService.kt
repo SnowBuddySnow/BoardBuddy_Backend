@@ -26,6 +26,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.annotation.Isolation
 import java.net.URI
 import java.net.URISyntaxException
 import java.time.Clock
@@ -173,7 +174,9 @@ class EventService(
         return event
     }
 
-    @Transactional
+    // Counts and retries must observe commits made by the previous event-lock holder, not the
+    // REPEATABLE_READ snapshot that the initial account lookup can establish before waiting.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
         val user = getAccount(accountId)
         val event = eventRepository.findByIdForUpdate(eventId)
@@ -200,15 +203,6 @@ class EventService(
 
         val existing = participantRepository.findByEventIdAndAccountId(event.id!!, user.id!!)
             .orElse(null)
-        val alreadyOccupiesCapacity = existing != null &&
-            (existing.status == ParticipantStatus.JOINED ||
-                (existing.status == ParticipantStatus.CONSENT_PENDING &&
-                    existing.consentTargetStatus == ParticipantStatus.JOINED))
-        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
-        if (!alreadyOccupiesCapacity && occupiedCount >= event.capacity) {
-            throw IllegalStateException("Event capacity exceeded")
-        }
-
         if (participantRepository.existsByEventIdAndAccountIdAndStatus(
                 event.id!!,
                 user.id!!,
@@ -216,6 +210,23 @@ class EventService(
             )
         ) {
             throw ForbiddenException("You have been removed from this event")
+        }
+
+        // A retry reads the existing application; it must not compete with its
+        // own capacity/crew slot, restart consent, or require a second invitation.
+        // PENDING is still an actionable invitation for INVITE_ONLY events.
+        if (existing != null && (
+                existing.status == ParticipantStatus.JOINED ||
+                existing.status == ParticipantStatus.CONSENT_PENDING ||
+                (existing.status == ParticipantStatus.PENDING && event.joinPolicy != JoinPolicy.INVITE_ONLY)
+            )
+        ) {
+            return existing
+        }
+
+        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        if (occupiedCount >= event.capacity) {
+            throw IllegalStateException("Event capacity exceeded")
         }
 
         val targetStatus = if (event.joinPolicy == JoinPolicy.APPROVAL_REQUIRED) {
@@ -242,14 +253,9 @@ class EventService(
         }
 
         if (existing != null) {
-            if (existing.status == ParticipantStatus.JOINED ||
-                existing.status == ParticipantStatus.PENDING ||
-                existing.status == ParticipantStatus.CONSENT_PENDING
-            ) {
-                return existing
-            }
             existing.status = targetStatus
             existing.cancelledAt = null
+            existing.cancellationReason = null
             val awaitingConsent = consentService.prepareForConsent(event, existing, targetStatus)
             if (!awaitingConsent && targetStatus == ParticipantStatus.JOINED) {
                 existing.initializePaymentStatus(event.isPaymentRequired())
@@ -281,7 +287,8 @@ class EventService(
             throw ResourceNotFoundException("Event not found")
         }
 
-        val participant = participantRepository.findByEventIdAndAccountId(event.id!!, user.id!!)
+        // Serialize with final consent submission so a stale cancellation cannot erase completion metadata.
+        val participant = participantRepository.findByEventIdAndAccountIdForUpdate(event.id!!, user.id!!)
             .orElseThrow { IllegalArgumentException("Not a participant of this event") }
 
         if (participant.status == ParticipantStatus.REMOVED) {
@@ -477,7 +484,7 @@ class EventService(
         return participantRepository.findByEventId(eventId)
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun updateParticipantStatus(accountId: Long, eventId: Long, targetUserId: Long, newStatus: ParticipantStatus): EventParticipant {
         val user = getAccount(accountId)
         val event = eventRepository.findByIdForUpdate(eventId)
@@ -487,7 +494,7 @@ class EventService(
             throw ForbiddenException("You do not have permission to manage participants")
         }
 
-        val participant = participantRepository.findByEventIdAndAccountId(eventId, targetUserId)
+        val participant = participantRepository.findByEventIdAndAccountIdForUpdate(eventId, targetUserId)
             .orElseThrow { ResourceNotFoundException("Participant not found") }
 
         if (newStatus == ParticipantStatus.JOINED &&
