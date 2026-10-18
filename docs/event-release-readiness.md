@@ -12,6 +12,11 @@ Material actions are recorded in the [operations ledger](../infra/digitalocean/o
 **Staging is deployed and infrastructure/application smoke checks pass. Authenticated event acceptance
 and provider delivery are still unverified; production is not approved for this release.**
 
+October 18 acceptance found a **creation-flow blocker**: a new synthetic DRAFT persists after an
+HTTP 500, with refund notice saved but consent items absent. See the
+[scenario plan, exact fixture IDs and regression requirements](staging-event-scenario-tests-2026-10-18.md).
+Login/reload and host-group creation passed; this does not approve the participant journey or production.
+
 ### Deployed staging record — October 16, Asia/Seoul
 
 | Field | Verified result |
@@ -205,6 +210,10 @@ No schema edits were made here; still compare the selected release against the *
 not merely this branch's base. A live desired-state plan must be reviewed separately.
 
 ## Gate 2: staging acceptance
+
+The [October 18 staging scenario plan and live evidence](staging-event-scenario-tests-2026-10-18.md)
+tracks the owner's approved synthetic fixtures, role requirements, ordered cases and actual results.
+Planned or CI-only cases are not live acceptance.
 
 Before publishing, approve the exact change set and staging release action. Backend `develop`
 pushes deploy staging; normal application pushes/merges to `main` deploy **production** automatically.
