@@ -3,6 +3,7 @@
 Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
 Application deployment record updated: **2026-10-16, Asia/Seoul**; this did not refresh
 the historical provider/DNS/credential snapshots below.
+Local staging acceptance evidence appended **2026-10-18, Asia/Seoul** in entry 13; not yet published.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
 from the initial assessment through DigitalOcean adoption, recovery, CI, DNS cutover and temporary
 application-release preparation.
@@ -24,7 +25,7 @@ the subsequent verified deployment. Earlier entries retain their historical stat
 | Before **2026-12-10** | Gabia displayed this domain-expiration date. DNS migration did not renew or transfer the domain. | Owner verifies renewal/auto-renew and payment status at Gabia. Renewal has not been performed here. |
 | Before **2027-01-05** | Production R2 plan key expires. It can modify/delete objects in **both** state prefixes. | Rotate only the intended state-bucket key, update both production R2 secret fields together, test locking/plan, then revoke the old key. |
 | Now: release-policy decision | `main` is unprotected; production has no required-reviewer gate. Normal application pushes to `main` still deploy automatically. | Separately approve and implement the desired branch/release protections. IaC-only path exclusions are not a general approval gate. |
-| Before staging acceptance / production promotion | Staging backend `0dc68ef` and web `cb809df` are live. Hosted tests/Atlas/deployment and routing/health smoke checks pass; authenticated event/provider/scheduler acceptance remains pending. | Follow [event release readiness](../../docs/event-release-readiness.md), designate test accounts and validate B01–B09. Do not promote automatically. Redirect flags are a configuration follow-up, not proof the current token-based Kakao login is broken. |
+| Before staging acceptance / production promotion | Staging backend `0dc68ef` and web `cb809df` are live. October 18 login/reload and test-group creation passed, but the DRAFT configuration workflow returned 500 and left event 1 partly configured. | Stop event acceptance/promotion; follow [the live scenario plan](../../docs/staging-event-scenario-tests-2026-10-18.md), fix/regress the configuration-write race, reconcile the exact DRAFT, then use designated applicant accounts. Do not open or duplicate event 1. |
 | Before schema-changing releases | The preserved release script still invokes Atlas with `--auto-approve`, contrary to the shared-database approval guidance. | Resolve the schema-plan approval policy separately; a green Terraform plan does not approve database changes. |
 | Now: sensitive local files | Three older plaintext staging-state snapshots remain locally with mode `0600`, inside a `0700` directory. | Verify encrypted recovery first, then approve targeted cleanup. No files were deleted during this record-keeping turn. |
 | Now: DNS propagation/mail | Cloudflare now shows activation; eight records remain DNS-only. One resolver still returned cached Gabia NS. Email delivery has not been tested. | Keep the Gabia zone intact and aligned during propagation; verify Resend status and an owner-approved mail test. Do not repeat the registrar change. |
@@ -420,6 +421,87 @@ service identity. An approval for one phase did not authorize later applies, sec
   or payment without specific approval. Record this follow-up on docs-only branch
   `docs/staging-release-record` from deployed `0dc68ef`; docs-only develop merge is excluded from
   application deployment. Current record does not approve future mutations or unattended monitoring.
+
+### 13. Approved synthetic staging fixtures and creation-flow failure — 2026-10-18, Asia/Seoul
+
+- **Actor/authorization:** owner signed into regular Chrome staging; agent verified authenticated
+  management navigation and page-reload persistence. Owner approved a labelled staging-only test
+  group/events using that account, with no messages, real payments or existing-data changes:
+  **“sure Also plan the scenario tests.”** No account provisioning, role grants, production action,
+  provider/credential/policy change, database write outside the application, or redeployment inferred.
+- **Local plan:** using the branch-starter skill, agent fetched/fast-forwarded clean local develop
+  to `d4f3b19`, then created `test/staging-event-acceptance`. Added the
+  [18-group scenario plan/evidence](../../docs/staging-event-scenario-tests-2026-10-18.md), with ordered
+  P0/P1/P2 cases, roles, fixtures, pass criteria, stop/reaction rules and historical CI vs LIVE labels.
+  Original dirty checkouts retained. No commit/push/PR was performed in this acceptance phase.
+- **Baseline:** staging backend info still `0dc68ef`, health UP; frontend serving `cb809df` assets.
+  Current account initially listed no host groups/managed events. No developer override or token
+  impersonation was enabled. Owner-selected H was used only through normal application controls.
+- **Live create 1:** group `STG-TEST-20261018 Event Acceptance`, ID **2**, created once. The group
+  member page confirms H is owner with a crew-backed membership. The list badge incorrectly says
+  manager; recorded as a minor display defect, not an authorization change. No other member invited.
+- **Live create 2:** prepared `STG-TEST-20261018 A01 Instant`: general audience, LINK_ONLY, INSTANT,
+  capacity 2, October 25 18:00–20:00 Korean time, no real meeting/payment/chat. Synthetic response
+  preview contains one required acknowledgement explicitly not a legal agreement and one optional
+  synthetic text item, 10-minute window; refund notice explicitly says no payment/legal obligation.
+  Blank required fields were rejected client-side. No real waiver was accepted.
+- **Failure/after:** one save workflow returned HTTP **500** with “이벤트 등록에 실패했습니다.”.
+  Agent did not resubmit. List/detail inspection found a DRAFT, not no event. A narrowly scoped
+  READ ONLY database query for group 2/exact synthetic title confirmed event **1 / EV-5W39RNZG**,
+  version 1, DRAFT, 0 participants, NULL consent window / 0 items, refund policy configured. No new
+  event was opened, duplicate created, test application submitted or existing event edited.
+- **Diagnosis:** bounded staging application-log review emitted only sanitized exception metadata:
+  Hibernate StaleStateException, expected update row count 1 but 0, `events ... id=? and version=?`.
+  The frontend create/edit flows concurrently call consent and refund configuration with Promise.all;
+  both backend transactions update the same versioned event. This explains the partial save/race.
+  Added planned real-backend UI, deferred-promise, partial-failure/resume and concurrent-config
+  regression requirements. No application fix, lock removal, live SQL repair or deployment performed.
+- **Credential/data handling:** reused existing pinned SSH key for bounded diagnostics; on-host
+  MySQL application credentials stayed inside the container for the read-only query and were never
+  printed. No JWT/key/OTP copied or new credential created/rotated. Query returned only this synthetic
+  event's IDs/status/counts/flags; no private answers or personal contact data. Native Chrome capture
+  failed once; extension screenshots worked. No app restart or security/permission change attempted.
+- **Evidence/retention:** generated sanitized screenshots and synthetic form JSON remain under web
+  `output/playwright/staging-acceptance-20261018/` (ignored). The text plan/ledger are local/uncommitted
+  until publication is authorized. Browser remains on staging for handoff. Keep group 2/event 1 as
+  exact regression fixtures; do not hard-delete or overwrite consent/payment evidence as cleanup.
+- **Decision/follow-up:** positive host configuration **FAILED**, downstream applicant/capacity/
+  expiry/privacy acceptance blocked. Fix and regress coordinated configuration saves plus partial
+  DRAFT recovery; verify event 1 before continuing with separate approved A1/A2/outsider accounts.
+  No fresh fix/redeployment or production launch approval is granted by this evidence entry.
+
+### 14. Approved configuration-save fix — 2026-10-18, Asia/Seoul (release in progress)
+
+- **Actor/authority:** following entry 13, agent asked to fix the save race, add regression tests,
+  and deploy the verified patch to staging; owner answered **“sure continue”**. Owner separately
+  approved **“Yes—create and merge staging fix PRs”** into develop after checks pass. No main merge,
+  production deployment, provider/policy/credential/schema change, real message/payment, or account
+  provisioning was authorized. Existing approved synthetic fixture scope is retained.
+- **Isolation/before:** backend plan branch renamed to `fix/event-configuration-save`, preserving
+  local notes from develop `d4f3b19`; frontend clean develop fast-forwarded to `cb809df` and a new
+  `fix/event-configuration-save` created. Owner-dirty original checkouts untouched. No issue number
+  invented. Application/schema/deployment instructions and full ledger read before live operations.
+- **Prepared change:** frontend create/edit share sequential event → consent → refund saves, keep
+  the returned draft identity before later requests, suppress overlapping submits, retain inputs on
+  failure and block blind new-event retries when a POST result is unknown. The three endpoints are
+  still separate transactions, not falsely described as all-or-nothing. After reload/leaving, use
+  the saved draft's editor. Backend retains `@Version` and returns sanitized HTTP 409 for optimistic
+  conflicts; SQL/entity values are not exposed. No data repair through SQL or automatic create retry.
+- **Local verification:** backend `test` passed **127 unit tests**; isolated native MySQL 8.4
+  `integrationTest bootJar` passed **75 integration tests**, no failures/errors/skips. Added exact
+  partial-DRAFT reconciliation plus five repeated concurrent configuration runs; statuses must be
+  200/409, never 500. MVC tests deterministically assert both JPA/Spring conflict mappings and
+  unchanged validation/authorization behavior. Frontend **87 tests** passed, including eight actual
+  rendered create/edit-form cases and seven deferred-transport tests. jsdom is development-only.
+  Initial test-fixture selector/type errors were corrected, not waived. Build/lint/hosted gates
+  remain to be recorded before release. Native runner removed only its own disposable MySQL data.
+- **Deployment constraints:** desired SQL/Atlas/Compose/release script unchanged; stable volume,
+  Hibernate validate and backup/dry-run/convergence/health ordering remain mandatory. Existing gh
+  auth and pinned staging SSH will be reused; no new secret value/scope/expiry. Live before-state
+  remains backend `0dc68ef` / web `cb809df`, event 1 partial DRAFT, group 2, zero participants.
+- **Pending:** commits/PRs, hosted checks, staging merge/deployment, exact revision/health/backup
+  evidence, normal-UI repair of event 1 and fresh DRAFT creation check. Approval/prepared code is
+  not deployed success. Production remains NO-GO pending all separate acceptance/approval gates.
 
 ## Published change and verification index
 
