@@ -226,6 +226,53 @@ class EventApiIntegrationTest {
     private fun participant(id: Long, who: Account = member) = participants.findByEventIdAndAccountId(id, who.id!!).orElseThrow()
 
     @Test
+    @DisplayName("EV-A18: sequential configuration repairs the exact partial DRAFT and persists both documents")
+    fun partialDraftConfigurationCanBeReconciledWithoutRecreatingEvent() {
+        val id = createEvent(open = false)
+        fun refund(text: String) = mvc.perform(put("/api/dashboard/events/{id}/refund-policy", id)
+            .header("Authorization", bearer(owner)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("refundPolicy" to text))))
+        refund("TEST ONLY initial partial configuration").andExpect(status().isOk)
+        configureConsent(id)
+        refund("TEST ONLY repaired configuration").andExpect(status().isOk)
+        mvc.perform(get("/api/dashboard/events/{id}/consents", id).header("Authorization", bearer(owner)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.consentWindowMinutes").value(10))
+            .andExpect(jsonPath("$.data.items.length()").value(2))
+        mvc.perform(get("/api/dashboard/events/{id}/refund-policy", id).header("Authorization", bearer(owner)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.refundPolicy").value("TEST ONLY repaired configuration"))
+        mvc.perform(get("/api/dashboard/events/{id}", id).header("Authorization", bearer(owner)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.id").value(id))
+            .andExpect(jsonPath("$.data.status").value("DRAFT"))
+        assertThat(participants.countCapacityOccupyingByEventId(id)).isZero()
+    }
+
+    @RepeatedTest(5)
+    @DisplayName("EV-A19: separate concurrent configuration writers succeed or return 409, never 500; explicit reconciliation preserves both")
+    fun concurrentConfigurationConflictsAreSafeAndRecoverable() {
+        val id = createEvent(open = false)
+        val token = bearer(owner)
+        val consentBody = json.writeValueAsString(mapOf("consentWindowMinutes" to 10, "items" to listOf(
+            mapOf("category" to "OTHER", "title" to "TEST ONLY", "content" to "No legal effect.",
+                "responseType" to "CHECKBOX", "required" to true, "displayOrder" to 0))))
+        val refundBody = json.writeValueAsString(mapOf("refundPolicy" to "TEST ONLY concurrent notice"))
+        val statuses = concurrentStatusRequests(listOf("consents" to consentBody, "refund-policy" to refundBody).map { (suffix, body) -> Callable {
+            mvc.perform(put("/api/dashboard/events/{id}/{suffix}", id, suffix)
+                .header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andReturn().response.status
+        } })
+        assertThat(statuses).allMatch { it == 200 || it == 409 }.contains(200)
+        // Reconciliation is explicit, never an automatic retry of creation or a lost-update override.
+        configureConsent(id)
+        mvc.perform(put("/api/dashboard/events/{id}/refund-policy", id)
+            .header("Authorization", token).contentType(MediaType.APPLICATION_JSON).content(refundBody))
+            .andExpect(status().isOk)
+        mvc.perform(get("/api/dashboard/events/{id}/consents", id).header("Authorization", token))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.items.length()").value(2))
+        mvc.perform(get("/api/dashboard/events/{id}/refund-policy", id).header("Authorization", token))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.refundPolicy").value("TEST ONLY concurrent notice"))
+    }
+
+    @Test
     @DisplayName("EV-A01: consent, saved draft, payment and retries complete one atomic registration")
     fun instantConsentPaymentJourney() {
         val id = createEvent()
