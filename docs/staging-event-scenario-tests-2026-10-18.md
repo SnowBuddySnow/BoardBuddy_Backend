@@ -1,16 +1,19 @@
 # Staging event scenario tests — 2026-10-18
 
-Owner: Jake. Timezone: Asia/Seoul. Status: **plan + live evidence in progress, not release sign-off**.
+Owner: Jake. Timezone: Asia/Seoul. Status: **host save/recovery passed; applicant acceptance pending, not release sign-off**.
 
-Current outcome: group **2** created; synthetic event **1 / EV-5W39RNZG** exists as DRAFT with
-zero participants. **STG-03 failed with HTTP 500 and partial configuration**: refund notice persisted,
-but the two consent items did not. Do not create a duplicate or open this event before repair.
+Current outcome: group **2** retained. Initial **STG-03 failed with HTTP 500 and partial configuration**;
+after the approved fix, exact event **1 / EV-5W39RNZG** was repaired through its normal editor and
+fresh event **2 / EV-9FXAXQ5X** was created successfully. Both remain **DRAFT**, LINK_ONLY, capacity 2,
+with **two response items, a 10-minute window, a saved synthetic refund notice, and zero participants**.
+Full-page reload and management re-fetch confirm exactly these two drafts. Do not open them until
+the designated applicant scenario is ready. No duplicate A01, real message/payment or production action.
 
 Approved follow-up: owner authorized a regression-tested fix, staging deployment, and creation/merge
-of staging fix PRs into develop. Candidate now serializes host writes, retains returned draft IDs,
+of staging fix PRs into develop. Released code now serializes host writes, retains returned draft IDs,
 blocks ambiguous-create retries, and maps optimistic conflicts to safe 409 responses. Local checks:
 127 backend unit / 75 real-MySQL integration tests and 87 frontend tests passed (eight rendered-form
-and seven save-transport regressions). Hosted checks, deployment and live repair are still pending.
+and seven save-transport regressions). Hosted checks/deployment, live repair and fresh creation passed.
 No production promotion, new account/role, message or payment is authorized.
 
 Related: [release gates and incident response](event-release-readiness.md),
@@ -37,7 +40,7 @@ secret extraction and authentication bypass are outside this approval.
 - Stop on privacy exposure, unexpected 5xx, capacity overflow, duplicate evidence, lost payment or
   consent metadata, or a request reaching production. No production promotion is implied.
 
-## Frozen release and evidence labels
+## Initial frozen release and evidence labels (before F01)
 
 | Item | Baseline |
 | --- | --- |
@@ -56,6 +59,18 @@ isolated candidate. Integration includes 17 event families / 41 executions and s
 families. Hosted Docker/MySQL, pinned Atlas and deployment gates passed. Local rendered fixtures
 covered seven event states and LA/Seoul timing. These are historical release results, not a claim
 that the live matrix below has run.
+
+### Verified patch release — October 18
+
+| Item | Verified patch / limit |
+| --- | --- |
+| Backend | [PR #13](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/13), live `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`; health UP; [deployment 39110449634](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39110449634) succeeded |
+| Frontend | [PR #4](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/4) + spacing-only [#5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5); live `720d6af0c7506c8e666e42d4b5289b1142e2d660`, asset `index-JJgbleg3.js`, staging API only |
+| Vercel | [As1KCaoKe4ddPXqrS9G37LcpLVbY](https://vercel.com/ijake-16s-projects/board-buddy/As1KCaoKe4ddPXqrS9G37LcpLVbY), Ready, Preview/develop, existing staging aliases. Manually created; missing auto-trigger unresolved. No production promotion. |
+| Database / recovery | All five desired/deployed SQL hashes unchanged; fresh/saved Atlas plans empty; volume `boardbuddy_backend_db_data` preserved. Pre-deploy backup gzip verified, 12,996 bytes, 0600. No restore drill. |
+| Tests | 127 unit + 75 disposable MySQL integration; 87 frontend tests, build/typecheck/lint. Eight existing lint warnings and bundle-size warning remain. Hosted Docker/MySQL/Atlas and web checks passed. |
+| Live | Real owner session, normal UI: repair exact A01, create A02 once, re-fetch response columns, full reload/list persistence. Browser error capture after final reload: 0. API preflight allows exact staging origin + credentials and rejects unrelated origin 403. |
+| Not certified | New-POST idempotency across reloads, live forced-failure/concurrent editing, applicants/other roles, true scheduler expiry, Safari/two-zone host editing, providers, payments, restore/alerts and production. |
 
 ## Accounts and fixtures
 
@@ -89,7 +104,7 @@ Create only fixtures needed for the next executable case, not a batch of unused 
 | --- | --- | --- | --- |
 | STG-01 P0 | Real sign-in; reload; open management pages | Stays authenticated after reload; server-backed pages load. Do not equate reload with token-expiry/refresh testing. | H; LIVE-PASS for sign-in/reload/navigation only |
 | STG-02 P0 | Create labelled host group once; reload and inspect | Group persists, correct crew-backed owner; no duplicate group or privilege bypass | H; LIVE-PASS for creation, owner, re-fetch and full page reload |
-| STG-03 P0 | Create A01 DRAFT with synthetic consent; reopen editor/reload | Fields, Korean times, capacity, policy and consent persist; failure after event creation does not cause duplicate retry | LIVE-FAIL: HTTP 500, partial DRAFT remains. Required-field rejection and non-binding preview passed; end-to-end configuration did not. |
+| STG-03 P0 | Create synthetic DRAFT with consent; repair/re-fetch/reload | Fields, Korean times, capacity, policy and consent persist; known partial save repairs the same draft | Initial LIVE-FAIL retained below. Post-fix LIVE-PASS: exact A01 repaired; fresh A02 created once; response columns persist and reload lists exactly two DRAFTs. Local failure-injection/retry tests passed; no live forced-outage test. |
 | STG-04 P0 | Open A01; A1 joins, retries/double-clicks, saves draft, reloads, submits | One participant, stable hold/deadline, atomic evidence, JOINED only after complete consent; correct occupancy | A1; CI-PASS / live PENDING |
 | STG-05 P0 | Missing/refused mandatory answer, malformed number/phone/date, >5000 chars, stale document/hash or foreign/duplicate item | Client/server reject appropriately; no partial evidence; ordinary validation retains draft | A1; CI-PASS / live PENDING; raw contract tampering remains automated unless separately approved |
 | STG-06 P0 | A02 consent then host approval/rejection | Final consent returns PENDING; no seat/bank/chat promise before approval; only authorized host approves | A1/H; CI-PASS / live PENDING |
@@ -102,9 +117,9 @@ Create only fixtures needed for the next executable case, not a batch of unused 
 | STG-13 P1 | Session expiry/refresh, failed requests, offline/throttled browser, page hide/new tab | Honest loading/retry, no duplicate writes or loss of draft/consent/payment state. Do not edit session tokens or send them to tooling. | A1/H; PENDING; use documented browser emulation only |
 | STG-14 P1 | Chrome/Safari mobile; Korean/LA device zones; opening >25 days, DST boundary, resume background tab | Same absolute opening, explicit Korean event times, normal clicks unobstructed; host editor time also correct | Local browser/unit evidence partial; live two-zone/Safari PENDING |
 | STG-15 P1 | Full, CLOSED, restricted crew, invite-only, removed applicant, payment cutoff | UI and API both enforce state; no invitation/verification bypass or unapproved crew modification | Relevant approved accounts; CI coverage partial / live PENDING |
-| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production requests, unexpected console errors or wrong-origin acceptance | Release smoke passed; recheck current run |
+| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production API target, unexpected console errors or wrong-origin acceptance | LIVE-PASS for exact revisions/HTTPS/asset/API preflight; 0 captured browser errors after final reload. Not a whole-session network trace. |
 | STG-17 P1 | Verification availability, new onboarding, email/SMS delivery | UI agrees with actual provider configuration; no false enabled/success state | Read-only availability only; real delivery/account creation NOT authorized |
-| STG-18 P2 | Backup/rollback access, staffed support, alert delivery, mobile performance | Known-good artifacts + recoverable DB reference; alert reaches owner; measured latency/bundle follow-up | Prior gzip integrity only; restore/alerts/production/paid services NOT authorized |
+| STG-18 P2 | Backup/rollback access, staffed support, alert delivery, mobile performance | Known-good artifacts + recoverable DB reference; alert reaches owner; measured latency/bundle follow-up | Current pre-deploy gzip integrity verified; restore/alerts/performance still pending, production/paid services NOT authorized |
 
 ## Result record and stop/reaction rules
 
@@ -126,13 +141,13 @@ contact details in source, screenshots, terminal output or chat.
 
 ## Defects and new regression cases
 
-### F01 — release blocker: partial draft after concurrent configuration writes
+### F01 — initial release blocker, host save/recovery fixed and verified
 
 Normal UI reproduction, one attempt:
 
 1. H selects group 2, future Korean times 2026-10-25 18:00–20:00, general audience, LINK_ONLY,
    INSTANT, capacity 2, a non-empty synthetic refund notice, and a 10-minute response sheet containing
-   a required non-binding acknowledgement plus optional SHORT_TEXT.
+   a required non-binding acknowledgement plus optional short text (`TEXT` in the API).
 2. Click DRAFT save once. Expected: one complete DRAFT with both response items and policy, success
    feedback, then its detail page. Observed: generic “이벤트 등록에 실패했습니다.” and browser error
    status 500. Do not infer that no event exists from this alert.
@@ -148,7 +163,7 @@ in both `DashboardEventNew.tsx` and `DashboardEventEdit.tsx`. Both backend confi
 load/update the same `@Version` event. This explains the observed optimistic-write collision;
 the separate configuration requests are not one atomic event-creation transaction.
 
-Required regression additions before a fix is accepted (planned, not implemented/run here):
+Original regression requirements (retain as the initial plan; execution follows below):
 
 - **STG-03a:** Render the actual new-event form against a disposable real backend with both non-empty
   response and refund configuration. Assert one event and complete final configuration; repeat the
@@ -166,8 +181,31 @@ Required regression additions before a fix is accepted (planned, not implemented
   verify two response items / 10-minute window / synthetic policy, refresh, then run A1 acceptance.
   Do not delete/recreate the fixture or change participant evidence to make the test pass.
 
-No code fix or redeployment was authorized/performed as part of this observation. Positive applicant,
-approval, expiry and capacity journeys are blocked by this creation-flow failure plus missing A1/A2.
+At the initial observation no fix/redeployment had been authorized. The later owner approval and
+verified patch are distinct actions, not a retroactive claim that the failed workflow passed.
+
+Post-fix regression results:
+
+- STG-03a: actual React create/edit components + editors + orchestration tested in jsdom with synthetic
+  HTTP; real MySQL API configuration/recovery/concurrency tested separately; deployed UI create and
+  edit passed. These are split-boundary tests plus staging acceptance, **not one disposable full-stack
+  browser harness**. Five independent concurrent-config runs passed the 200/409 contract.
+- STG-03b/c: seven deferred transport and eight rendered-form tests passed. Failures injected into
+  creation/consent/refund and ambiguous create response; no false success, known ID retained before
+  configuration, same draft updated on retry, ambiguous POST not automatically recreated. Identity
+  retention is page-local; after reload/leaving inspect the list and edit the saved draft. No server
+  idempotency-key contract or cross-reload auto-resume is claimed.
+- STG-03d: MVC regressions deterministically map JPA/Spring optimistic conflicts to a safe 409 without
+  SQL/entity details; validation/authorization remain 400/403. Version locking unchanged. MySQL races
+  permit 200/409 and explicit reconciliation, never unexpected 500. No forced live edit race.
+- STG-03e: one successful edit repairs **exact event 1**, not a replacement. One successful creation
+  produces **event 2**, the planned approval fixture. Scoped READ ONLY metadata confirms both version 2,
+  10-minute windows, two OTHER items (required CHECKBOX, optional TEXT), saved notices and zero participants.
+  Normal UI re-fetches show both response columns; full reload lists exactly the two DRAFTs. Neither opened.
+
+The creation-flow blocker is resolved for the observed host journey. Positive applicant, approval,
+expiry, capacity and privacy acceptance still need designated A1/A2/other-role accounts and the
+remaining explicit scopes. This patch does not constitute production sign-off.
 
 ### F02 — minor role-label inconsistency
 
@@ -196,14 +234,21 @@ production timestamp bug. The separate host-editor LA/Seoul and Safari scenarios
 | 2026-10-18 | One DRAFT creation flow with both configurations | HTTP 500. Event 1 exists; refund notice saved, consent write did not persist. No create retry, second fixture, OPEN transition or participant registration. |
 | 2026-10-18 | Bounded sanitized application log review and exact synthetic-event SELECT in a READ ONLY transaction | Optimistic-write error; event 1 / EV-5W39RNZG, DRAFT, version 1, capacity 2, LINK_ONLY/INSTANT, NULL response window, 0 items, configured refund notice, 0 participants. No credential values or real participant data printed. |
 | 2026-10-18 | Full browser reload, wait for account permissions, reopen host groups | Session survives; group 2 still present. No repeated group creation. |
+| 2026-10-18 | Owner approved tested fix/deploy and checked staging PR merges; focused backend/web releases published and deployed | Backend 306c1c7, web 720d6af; hosted/local gates and revision/health/schema/backup checks passed. No main/production or schema change. |
+| 2026-10-18 | One normal edit/save to existing A01 | Success feedback; both response columns re-fetched. Same event 1, version 2, DRAFT; never deleted/recreated/opened. |
+| 2026-10-18 | One fresh A02 create with nonempty response + refund configurations | Success feedback and detail page; event 2 / EV-9FXAXQ5X, APPROVAL_REQUIRED, DRAFT, 0/2. No approval or applicant action tested. |
+| 2026-10-18 | Scoped READ ONLY metadata for these two synthetic titles/group; full page reload and management list re-fetch | Both: 10-minute window, two OTHER items (required CHECKBOX + optional TEXT), configured refund notice, zero participants. List contains exactly the two DRAFTs. No SQL repair, private answers, new account/role, messages or payments. |
 
 ## Created-resource register
 
 | Kind | Label / ID | State / cleanup |
 | --- | --- | --- |
 | Host group | `STG-TEST-20261018 Event Acceptance`, ID **2** | Created; H owner; retain for acceptance. No other managers added. |
-| A01 event | `STG-TEST-20261018 A01 Instant`, ID **1**, public code **EV-5W39RNZG** | **DRAFT, incomplete configuration, 0 participants. Do not OPEN or duplicate.** Retain for regression/repair. |
-| Other events | None | Not created after the failure. |
+| A01 event | `STG-TEST-20261018 A01 Instant`, ID **1**, public code **EV-5W39RNZG** | **DRAFT, repaired configuration, 0 participants**; version 2, two items/10-minute window/notice. Retain; open only for designated A1 acceptance. |
+| A02 event | `STG-TEST-20261018 A02 Approval`, ID **2**, public code **EV-9FXAXQ5X** | **DRAFT, complete synthetic configuration, 0 participants**; version 2, same two items/window/notice, approval required. Retain unopened until applicant scenario. |
+| A03–A06 | Not created | Do not create unused open events or manufacture account roles. |
 
-This plan/evidence file is local until explicitly committed/published. Update results as actions
-complete; do not describe the proposed fixtures above as already created or accepted.
+Initial plan/failure evidence published in backend PR #13. Post-fix evidence is recorded on
+`docs/event-save-release-record` for publication. Generated screenshots are local ignored artifacts
+under web `output/playwright/event-save-fix-20261018/`; never commit tokens or private account captures.
+Update results as actions complete; proposed fixtures/applicant cases are not already accepted.

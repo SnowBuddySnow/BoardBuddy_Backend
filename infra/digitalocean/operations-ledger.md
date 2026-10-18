@@ -1,9 +1,10 @@
 # BoardBuddy infrastructure operations ledger
 
 Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
-Application deployment record updated: **2026-10-16, Asia/Seoul**; this did not refresh
+Application deployment record updated: **2026-10-18, Asia/Seoul**; this did not refresh
 the historical provider/DNS/credential snapshots below.
-Local staging acceptance evidence appended **2026-10-18, Asia/Seoul** in entry 13; not yet published.
+Staging acceptance evidence and initial save-fix record published **2026-10-18, Asia/Seoul** in
+backend PR #13 (entries 13–14). Subsequent deployment/acceptance follow-up is recorded below.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
 from the initial assessment through DigitalOcean adoption, recovery, CI, DNS cutover and temporary
 application-release preparation.
@@ -25,7 +26,7 @@ the subsequent verified deployment. Earlier entries retain their historical stat
 | Before **2026-12-10** | Gabia displayed this domain-expiration date. DNS migration did not renew or transfer the domain. | Owner verifies renewal/auto-renew and payment status at Gabia. Renewal has not been performed here. |
 | Before **2027-01-05** | Production R2 plan key expires. It can modify/delete objects in **both** state prefixes. | Rotate only the intended state-bucket key, update both production R2 secret fields together, test locking/plan, then revoke the old key. |
 | Now: release-policy decision | `main` is unprotected; production has no required-reviewer gate. Normal application pushes to `main` still deploy automatically. | Separately approve and implement the desired branch/release protections. IaC-only path exclusions are not a general approval gate. |
-| Before staging acceptance / production promotion | Staging backend `0dc68ef` and web `cb809df` are live. October 18 login/reload and test-group creation passed, but the DRAFT configuration workflow returned 500 and left event 1 partly configured. | Stop event acceptance/promotion; follow [the live scenario plan](../../docs/staging-event-scenario-tests-2026-10-18.md), fix/regress the configuration-write race, reconcile the exact DRAFT, then use designated applicant accounts. Do not open or duplicate event 1. |
+| Before applicant acceptance / production promotion | Staging backend `306c1c7` and web `720d6af` are live. The save race is fixed: exact event 1 repaired, event 2 freshly created; both are complete synthetic DRAFTs with zero participants. | Follow [the live scenario plan](../../docs/staging-event-scenario-tests-2026-10-18.md) using designated A1/A2/other-role accounts. Do not open drafts until their applicant case is ready; never recreate event 1. Production remains NO-GO. |
 | Before schema-changing releases | The preserved release script still invokes Atlas with `--auto-approve`, contrary to the shared-database approval guidance. | Resolve the schema-plan approval policy separately; a green Terraform plan does not approve database changes. |
 | Now: sensitive local files | Three older plaintext staging-state snapshots remain locally with mode `0600`, inside a `0700` directory. | Verify encrypted recovery first, then approve targeted cleanup. No files were deleted during this record-keeping turn. |
 | Now: DNS propagation/mail | Cloudflare now shows activation; eight records remain DNS-only. One resolver still returned cached Gabia NS. Email delivery has not been tested. | Keep the Gabia zone intact and aligned during propagation; verify Resend status and an owner-approved mail test. Do not repeat the registrar change. |
@@ -470,7 +471,7 @@ service identity. An approval for one phase did not authorize later applies, sec
   DRAFT recovery; verify event 1 before continuing with separate approved A1/A2/outsider accounts.
   No fresh fix/redeployment or production launch approval is granted by this evidence entry.
 
-### 14. Approved configuration-save fix — 2026-10-18, Asia/Seoul (release in progress)
+### 14. Approved configuration-save fix — 2026-10-18, Asia/Seoul (PR #13 preparation snapshot)
 
 - **Actor/authority:** following entry 13, agent asked to fix the save race, add regression tests,
   and deploy the verified patch to staging; owner answered **“sure continue”**. Owner separately
@@ -503,6 +504,84 @@ service identity. An approval for one phase did not authorize later applies, sec
   evidence, normal-UI repair of event 1 and fresh DRAFT creation check. Approval/prepared code is
   not deployed success. Production remains NO-GO pending all separate acceptance/approval gates.
 
+### 15. Configuration-save staging rollout and host acceptance — 2026-10-18, Asia/Seoul
+
+- **Authority:** same explicit staging-only fix/deploy and checked-PR merge approval from entry 14;
+  no production release, new account/role, real message/payment, schema/provider/policy change.
+- **Published commits:** backend `f9ac684` safe conflict contract and `a79722f` scenario/operations
+  record; frontend `1fa9a7a` ordered saves/recovery/tests. Backend
+  [PR #13](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/13) passed
+  [hosted Docker/MySQL/Atlas CI](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39110080760)
+  and Terraform format/security checks, then merged `2026-10-18T08:10:46Z` into develop
+  `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`. No protections/checks bypassed. Staging
+  [deployment run](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39110449634) succeeded,
+  completed `2026-10-18T08:22:43Z` (17:22:43 Korean time).
+- **Frontend publication:** [PR #4](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/4) passed
+  [PR CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39110107685), merged at
+  `2026-10-18T08:07:06Z` to `120f70a9fd08e09c2c30f5ea77753127141ac6ea`; post-merge CI passed.
+  Vercel automatic triggering again was not observed. Agent created Preview from verified develop
+  reference; deployment `YPZiypNN584BdQQry91U9EXZudvR` Ready, GitHub deployment `7151852602`.
+  Before live fixture writes, review caught missing spacing around the new disabled fieldset.
+  Corrected only the two wrapper classes in `cc9a718`; [PR #5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5)
+  passed PR CI, merged `2026-10-18T08:11:45Z` to `720d6af0c7506c8e666e42d4b5289b1142e2d660`;
+  [post-merge CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39110510124) passed.
+  Created one further explicitly Preview/develop deployment from that exact SHA:
+  [As1KCaoKe4ddPXqrS9G37LcpLVbY](https://vercel.com/ijake-16s-projects/board-buddy/As1KCaoKe4ddPXqrS9G37LcpLVbY)
+  Ready at `2026-10-18T08:13:25Z`, 25-second build; GitHub deployment `7151897202`.
+  UI confirms existing stg/develop/generated aliases. Public asset `index-JJgbleg3.js` contains
+  `1.0.0+720d6af`, the staging API URL and ambiguous-create recovery text, not the production API URL.
+  Production Vercel deployment/domain settings not changed. Original dirty checkouts untouched.
+- **Preflight:** existing pinned staging SSH verified old backend immutable tag `stg-0dc68ef` healthy.
+  Initial schema path lookup used a non-existent source-tree path and failed read-only; corrected to
+  `/opt/boardbuddy/schema-current`, the release script's actual immutable-schema pointer. All five
+  live SHA-256 values match candidate SQL. Fresh Atlas apply **--dry-run only** reported schema synced,
+  no migration. Existing on-host app credentials stayed remote/in-memory, never printed or copied.
+  Atlas may use its disposable dev database; no shared schema/data apply, user grant or restore in
+  this preflight. Schema/Compose/Atlas/release script and stable volume remain unchanged.
+- **Validation:** local 127 backend unit / 75 real-MySQL integration / 87 web tests; no failures or
+  skips. Web build/typecheck/lint passed, eight existing hook warnings and bundle-size warning
+  remain. Full web tests and typecheck rerun after wrapper correction passed. Host session still
+  survives a frontend reload, existing fixture remains the only DRAFT with 0/2 participants.
+- **Backend verified after:** public revision `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`, health UP,
+  Docker healthy, immutable tag `ghcr.io/snowbuddysnow/boardbuddy-backend:stg-306c1c794a2de4fd3ffac35ce4f00e47f2be9989`,
+  observed RepoDigest `sha256:65e9d3c47e5c6c462f3852e90b161995aff5782e868030ca258fab11d6f95469`.
+  First read-only postcheck stopped while Docker still said starting although public health had
+  become UP; agent waited, did not redeploy, then verified healthy. MySQL remained healthy without
+  restarting; stable `boardbuddy_backend_db_data` mount unchanged. Gzip integrity verified for
+  `/opt/boardbuddy/backups/pre-deploy-306c1c794a2de4fd3ffac35ce4f00e47f2be9989.sql.gz`, 12,996 bytes,
+  0600, preceding the fixture writes below. Saved Atlas plan empty; schema-current points to this
+  revision and all five hashes remain identical. No schema transformation or database restore.
+- **Smoke distinction:** exact staging API preflight `/api/auth/social/kakao`, OPTIONS/POST headers,
+  returns 200 + exact allow-origin + allow-credentials; unrelated origin returns 403. An initial
+  GET probe to public actuator health returned 200 without allow-origin for either Origin; that is
+  not the API CORS preflight contract and was not counted as API-origin enforcement evidence.
+- **Live repair:** after deployment success/health, agent saved exact synthetic event 1 once through
+  its normal editor, retaining title/Korean dates/general/LINK_ONLY/INSTANT/capacity 2/DRAFT and
+  synthetic refund notice. Added the originally intended two OTHER items: required test-only
+  non-binding CHECKBOX acknowledgement and optional TEXT with no personal/medical/payment/contact
+  data. Success feedback and re-fetched dashboard response columns confirmed persistence. No
+  deletion/recreation, SQL repair, role bypass, OPEN transition or participant action.
+- **Fresh create:** agent created `STG-TEST-20261018 A02 Approval` once through the normal form,
+  group 2, same October 25 18:00–20:00 Korean times/general/LINK_ONLY/capacity 2, APPROVAL_REQUIRED,
+  same explicit TEST ONLY items/notice/window. Success feedback, then dashboard showed both response
+  columns. New event **2 / EV-9FXAXQ5X**. This tests creation, not applicant consent/host approval.
+- **Persistence/evidence:** scoped READ ONLY metadata for these two titles/group confirms both
+  DRAFT/version 2, two items, 10-minute window, configured notice, zero participants. Full browser
+  reload/reopened management lists exactly A01 and A02 at 0/2. Captured browser error count after
+  final reload: 0. Screenshots retained locally under web
+  `output/playwright/event-save-fix-20261018/`; no private tokens/answers exported. Neither draft
+  opened and no real payment/email/SMS/chat, new account/member/role, credential/policy/provider
+  change or production mutation occurred.
+- **Rollback/follow-up:** prior backend tag `stg-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`, RepoDigest
+  `sha256:b3968348177bdae0615e3e340fe09eded6c6dac4c1dc1f15e42c85df14464b2c`; prior Vercel Preview
+  `3Xhet9fFSHg4SjNwh2oGznFfkhcf` / `cb809df`. Registry availability/compatibility must be checked
+  for an authorized rollback; preserve newer participant/consent/payment data, never restore old
+  DB as an application rollback. No rollback/restore performed. Applicant A1/A2 and other-role
+  sessions, Safari/two-zone host editing, real scheduler/privacy/provider/restore/alert gates remain
+  pending. Minor group-role badge defect F02 and missing Vercel auto-trigger remain unresolved.
+  Owner asked about existing distinct test accounts; no answer/access scope inferred. Production
+  remains NO-GO. Post-release documentation on `docs/event-save-release-record` awaits publication.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
@@ -516,6 +595,9 @@ Merge timestamps below are GitHub UTC, not inferred from commit dates or chat cl
 | [#10](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/10), 2026-10-07 20:44:13Z | Stable recovery fingerprints/tests and production completion record | `23e70752a628bd77c8e8fb3d3c7ee34755689c98` |
 | [Backend #11](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/11), 2026-10-15 16:53:55Z | Event fixes, published safeguards synced to develop, operations history; staging deployed | `0dc68ef2887d8f88dac3fdd09f90695bfb45ea71` |
 | [Web #3](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/3), 2026-10-15 14:16:51Z | Event-only fixes to develop; manually created Vercel Preview, not production | `cb809df8cf1b3628159a708adbb77696480d1451` |
+| [Backend #13](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/13), 2026-10-18 08:10:46Z | Safe optimistic-conflict contract, partial-DRAFT regressions and scenario/operations record to develop | `306c1c794a2de4fd3ffac35ce4f00e47f2be9989` |
+| [Web #4](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/4), 2026-10-18 08:07:06Z | Serialized host saves, same-DRAFT recovery, ambiguous-create guard and 15 regressions to develop | `120f70a9fd08e09c2c30f5ea77753127141ac6ea` |
+| [Web #5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5), 2026-10-18 08:11:45Z | Preserve host-form spacing with save-disabled wrapper; final staged web revision | `720d6af0c7506c8e666e42d4b5289b1142e2d660` |
 
 - [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
   successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.

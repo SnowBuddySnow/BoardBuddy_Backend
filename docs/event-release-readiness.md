@@ -1,23 +1,51 @@
 # Event release readiness: staging, then limited production
 
 Owner: Jake. Prepared **2026-10-09, America/Los_Angeles**.
-Latest deployment verification: **2026-10-16, Asia/Seoul**. Historical provider checks retain their original dates.
+Latest deployment/host-save verification: **2026-10-18, Asia/Seoul**. Historical provider checks retain their original dates.
 Initial authorization: prepare/test the event process; staging first, then prepare a limited production
 launch immediately after validation. On October 15 the owner answered **“sure deploy now”** to the
 focused-staging-PR proposal. This authorizes the staging release below, **not production or automatic promotion**.
+On October 18 the owner separately approved the save-race fix, tests, staging deployment and checked
+PR merges into develop. No main/production promotion is implied.
 Material actions are recorded in the [operations ledger](../infra/digitalocean/operations-ledger.md).
 
 ## Current verdict
 
-**Staging is deployed and infrastructure/application smoke checks pass. Authenticated event acceptance
-and provider delivery are still unverified; production is not approved for this release.**
+**Staging is deployed; host create/edit/recovery and smoke checks passed. Applicant/other-role event
+acceptance and provider delivery remain pending; production is not approved for this release.**
 
-October 18 acceptance found a **creation-flow blocker**: a new synthetic DRAFT persists after an
-HTTP 500, with refund notice saved but consent items absent. See the
+October 18 acceptance found and subsequently fixed a **creation-flow blocker**: concurrent consent/
+refund writes caused 500 and partial DRAFT configuration. Exact event 1 was repaired without
+recreation; a fresh approval-required event 2 saved successfully. Both remain DRAFT, 0 participants,
+with two response items, 10-minute windows and saved synthetic notices. See the
 [scenario plan, exact fixture IDs and regression requirements](staging-event-scenario-tests-2026-10-18.md).
-Login/reload and host-group creation passed; this does not approve the participant journey or production.
+Login/reload and host-group creation also passed; this does not approve the participant journey or production.
 
-### Deployed staging record — October 16, Asia/Seoul
+### Current staged save-race patch — October 18, Asia/Seoul
+
+| Field | Verified result |
+| --- | --- |
+| Backend | [PR #13](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/13), live `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`; [run 39110449634](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39110449634) successful, completed `2026-10-18T08:22:43Z` |
+| Image | `ghcr.io/snowbuddysnow/boardbuddy-backend:stg-306c1c794a2de4fd3ffac35ce4f00e47f2be9989`; observed RepoDigest `sha256:65e9d3c47e5c6c462f3852e90b161995aff5782e868030ca258fab11d6f95469`; healthy |
+| Frontend | [PR #4](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/4) + spacing-only [#5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5); live `720d6af0c7506c8e666e42d4b5289b1142e2d660`; hosted PR/post-merge CI passed |
+| Vercel / routing | [As1KCaoKe4ddPXqrS9G37LcpLVbY](https://vercel.com/ijake-16s-projects/board-buddy/As1KCaoKe4ddPXqrS9G37LcpLVbY), Ready Preview/develop, existing staging aliases; asset `index-JJgbleg3.js`, `1.0.0+720d6af`, staging API only. Manual deployment; auto-trigger remains unresolved. |
+| Tests | 127 backend unit + 75 real-MySQL integration, 87 web tests; build/typecheck/lint pass. Eight existing lint warnings and main-bundle-size warning remain. Hosted Docker/MySQL/Atlas and web gates passed. |
+| Schema / backup | Fresh/saved Atlas plans empty, all five SQL hashes unchanged, stable `boardbuddy_backend_db_data`. Pre-deploy gzip integrity verified, 12,996 bytes, mode 0600, `/opt/boardbuddy/backups/pre-deploy-306c1c794a2de4fd3ffac35ce4f00e47f2be9989.sql.gz`. Backup precedes test-fixture repair/creation; no restore drill. |
+| Live smoke / host acceptance | API UP and exact revision; actual API preflight staging-origin 200 with exact allow-origin/credentials, unrelated origin 403. Owner login survives full reload; exact A01 edit/repair and A02 create persist; exactly two unopened DRAFTs, no participants. 0 captured browser errors after final reload. |
+
+Writes are sequential, **not one atomic server transaction**. Known draft identity is retained in
+the current create page; after reload/leaving inspect the list and edit the saved draft. An ambiguous
+initial POST blocks blind recreation. Independent editing sessions can receive safe 409; optimistic
+locking remains. No server idempotency-key or cross-reload auto-resume guarantee is introduced.
+
+Current rollback references: prior backend `stg-0dc68ef2887d8f88dac3fdd09f90695bfb45ea71`,
+RepoDigest `sha256:b3968348177bdae0615e3e340fe09eded6c6dac4c1dc1f15e42c85df14464b2c` (registry
+availability must be checked); prior Vercel Preview `3Xhet9fFSHg4SjNwh2oGznFfkhcf` / `cb809df`.
+Intermediate Preview `YPZiypNN584BdQQry91U9EXZudvR` / `120f70a` has the save fix but not the final
+fieldset-spacing correction. Do not restore an old database to roll back application code. No
+rollback, production action, real payment/message, new account or role grant occurred.
+
+### Earlier deployed staging record — October 16, Asia/Seoul (historical)
 
 | Field | Verified result |
 | --- | --- |
