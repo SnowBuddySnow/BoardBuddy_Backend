@@ -33,6 +33,35 @@ No production promotion, new account/role, message or payment is authorized.
 Related: [release gates and incident response](event-release-readiness.md),
 [operations ledger](../infra/digitalocean/operations-ledger.md).
 
+### October 20 release follow-up
+
+Web [PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), head `5c917f8`, merged develop
+`9f684d9`; PR/post-merge Node 22 CI passed (128 tests, typecheck, zero-warning lint, build/budget).
+One approved manual Vercel Preview
+[CNgDqBYb8fhvcMJaFvNPSiM7kZNV](https://vercel.com/ijake-16s-projects/board-buddy/CNgDqBYb8fhvcMJaFvNPSiM7kZNV)
+is Ready, source develop/`9f684d9`, existing staging aliases, displayed creation **02:52:40 KST**,
+22s duration. GitHub deployment **7180863321**, success. Staging serves `index-BzvLoz5g.js`,
+**402,613 bytes**, `1.0.0+9f684d9`, staging API only; five checked lazy route assets return 200.
+
+H's deployed UI, read-only: reload/session and actual group-2 neutral badge pass (F02). At 390×844,
+Operations Center → persistent desktop-only guidance → Home → Operations Center passes (F03),
+document width/scroll width 390; override reset. A01 detail/response columns and editor load with
+three 한국 시간 labels, saved October 25 18:00–20:00 inputs and synthetic notice. Cancel without
+save; final list exactly two DRAFTs, 0 participants each, 0 captured browser errors. This verifies
+observed Korean-device display/loading, not live LA/Safari, new saves or forced network failures.
+
+Backend remains `306c1c7`, UP. All 13 anonymous GETs denied 401; actual staging-origin API preflight
+200 with exact allow-origin/credentials, unrelated-origin 403. No OAuth POST, membership read,
+private reveal/export, fixture status/configuration write, real message/payment or production action.
+The initial asset-check script overmatched EventDetail inside DashboardEventDetail; its extractor
+was corrected and the five distinct referenced assets all passed. This was a diagnostic-script
+failure, not a missing application chunk or a silently ignored release failure.
+
+Backend evidence [PR #15](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/15) is documentation
+only. Local ignored screenshots: web `output/playwright/readiness-release-20261020/`. Missing Vercel
+auto-trigger and the hosted Actions runtime deprecation warning remain follow-ups. SKIPPED-OWNER
+and all remaining operational/Safari/session/provider gates are unchanged; production still NO-GO.
+
 ## Authority and boundaries
 
 The owner signed into staging and approved a clearly labelled staging-only host group and test
@@ -162,9 +191,9 @@ Create only fixtures needed for the next executable case, not a batch of unused 
 | STG-11 P0 | Outsider/early applicant attempts bank/chat access; host viewer vs owner private answers | Default masking and actual 403/404 boundaries; authorized synthetic reveal needs reason + audit. Never reveal existing participant answers. | O/M/V + A05; CI-PASS / live SKIPPED-OWNER |
 | STG-12 P0 | After a test participant exists, try replacing test consent/payment config; close event | Unsafe replacement rejected; closing preserves finalized evidence. Do not delete an event to prove retention. | A1/H; CI-PASS / live SKIPPED-OWNER |
 | STG-13 P1 | Session expiry/refresh, failed requests, offline/throttled browser, page hide/new tab | Honest loading/retry, no duplicate writes or loss of draft/consent/payment state. Do not edit session tokens or send them to tooling. | H reload/navigation passed again October 19; genuine expiry/refresh/interruption PENDING. Applicant portion SKIPPED-OWNER; use documented emulation only |
-| STG-14 P1 | Chrome/Safari mobile; Korean/LA device zones; opening >25 days, DST boundary, resume background tab | Same absolute opening, explicit Korean event times, normal clicks unobstructed; host editor time also correct | 390×844 Home overflow check passed; mobile management intentionally desktop-only, navigation defect F03. LA/Seoul helper tests rerun; live two-zone/Safari PENDING |
+| STG-14 P1 | Chrome/Safari mobile; Korean/LA device zones; opening >25 days, DST boundary, resume background tab | Same absolute opening, explicit Korean event times, normal clicks unobstructed; host editor time also correct | October 20 live mobile guidance/return/no-overflow pass, F03 fixed; management remains desktop-only. Korean-device editor fields load correctly; 128-test suite passes in both zones. Live two-zone/Safari/background PENDING |
 | STG-15 P1 | Full, CLOSED, restricted crew, invite-only, removed applicant, payment cutoff | UI and API both enforce state; no invitation/verification bypass or unapproved crew modification | Extra-account portions SKIPPED-OWNER; other host-only checks PENDING; CI coverage partial |
-| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production API target, unexpected console errors or wrong-origin acceptance | LIVE-PASS for exact revisions/HTTPS/asset/API preflight, rechecked October 19; 13 anonymous GETs denied 401. October 18 error capture: 0. Not a whole-session network trace or authenticated cross-role test. |
+| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production API target, unexpected console errors or wrong-origin acceptance | LIVE-PASS rechecked October 20: web 9f684d9/backend 306c1c7, HTTPS/asset/five route chunks/API preflight; 13 anonymous GETs denied 401, captured browser errors 0. Not a whole-session network trace or authenticated cross-role test. |
 | STG-17 P1 | Verification availability, new onboarding, email/SMS delivery | UI agrees with actual provider configuration; no false enabled/success state | Read-only availability only; real delivery/account creation NOT authorized |
 | STG-18 P2 | Backup/rollback access, staffed support, alert delivery, mobile performance | Known-good artifacts + recoverable DB reference; alert reaches owner; measured latency/bundle follow-up | Current pre-deploy gzip integrity verified; restore/alerts/performance still pending, production/paid services NOT authorized |
 
@@ -265,7 +294,7 @@ test using actual role data (or neutral wording), separate from the permission b
 **Local correction after “fix all issues,” October 19:** neutral group badge and member-list role
 guidance replace the simulated role and unconditional management claim. Five rendered regressions
 and local Chrome synthetic-data inspection pass. No API role field, extra membership-data read or
-permission grant added. Prepared on web `fix/staging-readiness-issues`; not deployed/accepted live.
+permission grant added. Subsequently deployed and verified with H on October 20; see follow-up above.
 
 ### F03 — mobile Operations Center button has no lasting explanation
 
@@ -282,7 +311,8 @@ the same host should still reach management. Negative-role/API authorization mus
 The initial documentation-only follow-up did not fix this. The later owner request produced a
 local fix: preserve the route and let `DesktopRequired` explain the restriction. Actual App tests
 cover click/direct entry/breakpoints/non-host denial; local Chrome 390×844 confirms persistent
-guidance and a working return action, no horizontal overflow. Not deployed or live-accepted yet.
+guidance and a working return action, no horizontal overflow. Subsequently deployed and verified
+with the existing real H session on October 20; see follow-up above.
 Management remains desktop-only. Initial ignored evidence: web
 `output/playwright/staging-readiness-20261019/mobile-operation-center-stays-home.jpg`.
 
@@ -308,8 +338,8 @@ tab closed/server stopped. Ignored proof: web
 `output/playwright/staging-readiness-fixes-20261019/`. Detailed web evidence:
 `docs/staging-readiness-fixes-2026-10-19.md`. Later approved publication: web commit `5c917f8`,
 [PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), hosted Node 22 CI passed; merged
-develop `9f684d9` at `2026-10-19T15:07:40Z` (October 20 KST). Staging release/acceptance pending
-at this snapshot: a merge does not change a LIVE-PASS cell. Existing staged DRAFTs
+develop `9f684d9` at `2026-10-19T15:07:40Z` (October 20 KST). This was a pre-deployment snapshot;
+the scoped verified release is recorded in the October 20 follow-up above. Existing staged DRAFTs
 and SKIPPED-OWNER cases retained. Restore/alerts/providers/Safari/live two-zone/session interruption
 and production gates remain open, not made green by local tests.
 
@@ -340,6 +370,7 @@ production timestamp bug. The separate host-editor LA/Seoul and Safari scenarios
 | 2026-10-19 | Owner said “so just skip this part” after Kakao account/profile clarification | Live multi-account/applicant execution SKIPPED-OWNER, not PASS. No further accounts requested/provisioned, fixtures opened/deleted, auth bypass, deployment or production approval. Other checks remain pending. |
 | 2026-10-19 | Read-only follow-up after “continue”: signed-out GETs, health/revision/bundle/CORS, desktop draft/editor/reload, mobile Home, local tests and recovery-document review | 13 GETs denied 401; release/routing correct; 87 frontend + 13 timestamp tests per timezone and typecheck passed; fake-backed deployment/backup smoke passed. F03 recorded. No save/open/delete, new fixture/account, token extraction, message/payment, restore, deployment or production action. |
 | 2026-10-19 | Owner requested “fix all issues”; isolated web fixes and regression/visual QA | F02/F03/F04, eight hook warnings, stale/duplicate fetches and bundle issue fixed locally. 128 tests per full timezone run; typecheck/lint/build/budget pass. Local simulation only, restored afterward. Uncommitted/unpublished; release approval requested. No live fixture/account/permission change, message/payment, restore, deployment or production action. |
+| 2026-10-20 | Owner approved publication/staging release with “continue”; checked web #6 merged, one Preview deployed; read-only host/mobile/API verification | Live web 9f684d9, backend 306c1c7 unchanged. F02/F03 observed fixed, Korean editor values load, 13 anonymous GETs/CORS/route assets pass, 0 browser errors. Two unopened DRAFTs retained. Backend evidence #15 updates the shared record; no production, account/role, message/payment, restore or policy action. |
 
 ## Created-resource register
 
@@ -354,7 +385,7 @@ Initial plan/failure evidence published in backend PR #13. Post-fix deployment e
 in backend PR #14, merged into develop as `b220295`. The owner skip decision and October 19 follow-up
 are prepared on `docs/remaining-staging-readiness` from that develop revision; owner approved
 publication and a checked frontend staging release with “continue”. Web #6 is merged after green
-CI; staged verification and this documentation PR are in progress. Generated screenshots are local
+CI; staged read-only verification passed, recorded in this documentation PR #15. Generated screenshots are local
 ignored artifacts under web `output/playwright/`;
 never commit tokens or private account captures.
 Update results as actions complete; proposed fixtures/applicant cases are not already accepted.

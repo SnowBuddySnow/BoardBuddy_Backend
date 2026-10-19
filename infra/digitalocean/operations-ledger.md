@@ -1,10 +1,11 @@
 # BoardBuddy infrastructure operations ledger
 
 Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
-Application deployment record updated: **2026-10-18, Asia/Seoul**; this did not refresh
+Backend application deployment record updated: **2026-10-18, Asia/Seoul**; this did not refresh
 the historical provider/DNS/credential snapshots below.
 Staging-readiness follow-up: **2026-10-19, Asia/Seoul**, entries 17–18; local fixes, no new deployment.
-Approved publication/staging-release follow-up: **2026-10-20, Asia/Seoul**, entry 19; verification in progress.
+Approved publication/staging-release follow-up: **2026-10-20, Asia/Seoul**, entry 19; frontend verified,
+record publication through backend PR #15.
 Staging acceptance evidence and initial save-fix record published **2026-10-18, Asia/Seoul** in
 backend PR #13 (entries 13–14). Subsequent deployment/acceptance follow-up is recorded below.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
@@ -689,11 +690,42 @@ service identity. An approval for one phase did not authorize later applies, sec
   for staging-only release preparation; no login credential extracted or integration policy edited.
   Verify any new Preview source/revision, existing staging aliases and affected routes before
   marking release complete. Preserve previous Preview `As1KCaoKe4ddPXqrS9G37LcpLVbY` as rollback reference.
-- **Documentation:** this backend branch contains records only; approved documentation PR/CI is
-  next. Application push trigger excludes the three docs/infra-ledger paths. No backend application,
-  SQL/Atlas, volume, backup, fixture status, account/role, provider, infrastructure or production
-  mutation in this publication step. Remaining recovery/alerts/provider/Safari/session and skipped-
-  journey gates remain open. Append verified release and documentation outcomes below as they occur.
+- **Verified frontend release:** after successful post-merge [CI 39275210202](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39275210202)
+  (128 tests, lint/typecheck/build/budget), created exactly one manual develop Preview through the
+  existing Chrome Vercel session. [CNgDqBYb8fhvcMJaFvNPSiM7kZNV](https://vercel.com/ijake-16s-projects/board-buddy/CNgDqBYb8fhvcMJaFvNPSiM7kZNV)
+  is Ready, displayed creation **2026-10-20 02:52:40 KST**, duration **22s**. Source `9f684d9`,
+  environment Preview, existing `stg.boardbuddy.kr`, develop and generated aliases verified.
+  GitHub deployment **7180863321**, success, UTC metadata `2026-10-19T17:52:41Z`. No production,
+  domains/settings, integrations, environment values or project-access changes.
+- **Served-artifact/API acceptance:** `index-BzvLoz5g.js`, **402,613 bytes**, `1.0.0+9f684d9`,
+  staging API target present/production target absent; five selected lazy route assets 200.
+  Backend health UP/revision `306c1c7` unchanged; 13 anonymous event/dashboard GETs 401, actual API
+  preflight staging-origin 200/exact origin+credentials and unrelated-origin 403. Initial diagnostic
+  regex overmatched EventDetail inside DashboardEventDetail; corrected extraction confirmed all
+  five real chunks. No missing-asset application failure was established.
+- **Real H browser acceptance:** reload/session works; actual group 2 card uses neutral wording
+  (F02). At 390×844 the Operations Center entry stays on desktop-only guidance; Home return and
+  entry again work (F03), document/scroll width 390. Override reset. Existing A01 detail and two
+  response columns load; editor has three 한국 시간 labels, saved October 25 18:00–20:00 inputs and
+  synthetic notice; Cancel without save. Final list exactly A01/A02 DRAFT, 0/2 each; captured browser
+  errors 0. No applicant actions, config/status saves, private reveal/export or full session trace.
+- **Documentation publication:** explicit three-file commit `187fcf4a85b6cc48901c5d62d4f96516682c33f9`,
+  **`docs: record staging readiness checks and approved fixes`**, published/assigned
+  [backend PR #15](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/15), target develop.
+  Initial [backend CI 39294697923](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39294697923)
+  and [Terraform/security CI 39294697716](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/39294697716)
+  passed; Build & Deploy deliberately skipped for the PR. This verified-release follow-up is
+  appended before final checked merge; final commit/check/merge identities are auditable in the PR
+  timeline rather than inventing the document's own future merge hash/time. Application push trigger
+  excludes these three docs/infra-ledger paths. No backend application/schema/deploy operation.
+- **Evidence/remaining boundary:** local ignored screenshots under web
+  `output/playwright/readiness-release-20261020/`: Vercel Ready/source/aliases, neutral group,
+  mobile guidance and two unchanged DRAFTs. Backend application, desired SQL/Atlas, MySQL volume,
+  backup, fixtures, accounts/roles, messages/payments, providers, credentials, DNS/firewalls and
+  production unchanged. No restore or paid/monitor service installed. Missing Vercel auto-trigger,
+  recovery/alerts/provider/Safari/live two-zone/session-interruption and skipped journeys remain
+  open. Hosted web CI also warns that checkout/setup-node v4 use a deprecated Actions runtime
+  forced to Node 24; separate maintenance follow-up, not an application lint failure. Production NO-GO.
 
 ## Published change and verification index
 
@@ -711,6 +743,8 @@ Merge timestamps below are GitHub UTC, not inferred from commit dates or chat cl
 | [Backend #13](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/13), 2026-10-18 08:10:46Z | Safe optimistic-conflict contract, partial-DRAFT regressions and scenario/operations record to develop | `306c1c794a2de4fd3ffac35ce4f00e47f2be9989` |
 | [Web #4](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/4), 2026-10-18 08:07:06Z | Serialized host saves, same-DRAFT recovery, ambiguous-create guard and 15 regressions to develop | `120f70a9fd08e09c2c30f5ea77753127141ac6ea` |
 | [Web #5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5), 2026-10-18 08:11:45Z | Preserve host-form spacing with save-disabled wrapper; final staged web revision | `720d6af0c7506c8e666e42d4b5289b1142e2d660` |
+| [Backend #14](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/14), 2026-10-19 13:42:07Z | Verified save-race deployment/host evidence, documentation only; no backend redeploy | `b22029522c25576bad24dfbd84a817580d595565` |
+| [Web #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), 2026-10-19 15:07:40Z | Readiness F02/F03/F04, fetch/bundle/loading fixes and 41 regressions; Preview verified October 20 KST | `9f684d9de96f6a15fba1906e8473a48c9d7a503d` |
 
 - [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
   successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.

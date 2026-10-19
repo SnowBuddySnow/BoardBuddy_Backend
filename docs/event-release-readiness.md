@@ -1,7 +1,8 @@
 # Event release readiness: staging, then limited production
 
 Owner: Jake. Prepared **2026-10-09, America/Los_Angeles**.
-Latest deployment/host-save verification: **2026-10-18, Asia/Seoul**. Historical provider checks retain their original dates.
+Latest backend deployment/host-save verification: **2026-10-18, Asia/Seoul**.
+Latest frontend deployment/read-only acceptance: **2026-10-20, Asia/Seoul**. Historical provider checks retain their original dates.
 Read-only readiness follow-up: **2026-10-19, Asia/Seoul**; no new application deployment.
 Initial authorization: prepare/test the event process; staging first, then prepare a limited production
 launch immediately after validation. On October 15 the owner answered **“sure deploy now”** to the
@@ -16,21 +17,25 @@ Material actions are recorded in the [operations ledger](../infra/digitalocean/o
 acceptance was skipped by the owner on October 19, not passed. Other pending gates and production
 approval remain outstanding.**
 
-October 19 follow-up: 13 anonymous event/dashboard GET routes returned 401; staging health,
+The October 20 frontend readiness release is **deployed and verified for the scoped host/mobile
+checks below**. This is not full applicant acceptance, recoverability/alert certification or production GO.
+
+October 19 pre-fix follow-up: 13 anonymous event/dashboard GET routes returned 401; staging health,
 revision, bundle/API target and positive/negative CORS remained correct. All 87 frontend tests,
 typecheck and 13 timestamp tests in each of LA/Seoul passed again using bundled Node 24.19.0
 (hosted CI uses Node 22). Deployment/backup smoke tests passed with local fakes, not a live restore.
 Desktop draft detail/editor and authenticated reload checks passed without saves. At 390×844,
 mobile Home has no horizontal overflow, but its Operations Center button returns to Home without
-a lasting desktop-only explanation (F03). This is a recorded usability defect, not a passed mobile
-host-editor journey. See the [dated follow-up and limits](staging-event-scenario-tests-2026-10-18.md#read-only-follow-up--october-19).
+a lasting desktop-only explanation (F03), subsequently fixed and verified on October 20 below.
+Management remains desktop-only, not a passed mobile host-editor journey. See the
+[dated follow-up and limits](staging-event-scenario-tests-2026-10-18.md#read-only-follow-up--october-19).
 
-Next release gates remain: publication/staging acceptance of the local fixes below, live Safari/two-zone/editor/session-interruption
+Next release gates remain: live Safari/two-zone/editor/session-interruption
 checks, provider availability/delivery scope, approved isolated database restore and alert-delivery
 verification, staffed support/cohort definition, and an explicit review of the skipped live journeys.
 Do not promote to production or add paid services/security-policy changes to close these implicitly.
 
-### Readiness fixes — October 19 preparation; October 20 publication, staging release pending
+### Readiness fixes — October 19 preparation; October 20 verified staging release
 
 Owner requested **“fix all issues.”** Web branch `fix/staging-readiness-issues`, based on develop
 `720d6af`, now removes F02's invented role badge, preserves F03's desktop-only explanation and
@@ -50,10 +55,22 @@ Owner answered **“continue”** to commit/checked develop PRs/frontend staging
 in [PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6); hosted Node 22
 [CI 39273596421](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39273596421) passed.
 PR merged into develop at `2026-10-19T15:07:40Z` (**October 20, Asia/Seoul**), merge
-`9f684d9de96f6a15fba1906e8473a48c9d7a503d`. Staging deployment and affected-route acceptance are
-still pending at this publication snapshot; do not claim a live fix from a merge alone. Backend
-application and both existing DRAFTs remain unchanged. No restore/alerts/provider certification,
-production release or skipped-account execution implied. Missing Vercel auto-trigger remains open.
+`9f684d9de96f6a15fba1906e8473a48c9d7a503d`. Post-merge Node 22
+[CI 39275210202](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39275210202) also passed,
+128 tests and a 402,498-byte CI bundle. The CI log still reports an Actions runtime deprecation
+warning for checkout/setup-node v4; separate from the now-zero application lint warnings.
+
+| Release check | Observed result / boundary |
+| --- | --- |
+| Vercel | One manual develop **Preview**, [CNgDqBYb8fhvcMJaFvNPSiM7kZNV](https://vercel.com/ijake-16s-projects/board-buddy/CNgDqBYb8fhvcMJaFvNPSiM7kZNV), Ready, displayed creation **2026-10-20 02:52:40 KST**, duration 22s. GitHub deployment `7180863321`, source `9f684d9`; existing stg/develop/generated aliases verified. No production promotion or settings change. |
+| Served build | `https://stg.boardbuddy.kr`, entry `index-BzvLoz5g.js`, **402,613 bytes**, version `1.0.0+9f684d9`, staging API target present/production API absent. Five checked split-route assets return 200. Byte differences from local/CI include build configuration. |
+| Live host/browser | Existing H session survives reload; neutral real group-2 card. Chrome 390×844 Operations Center click stays on desktop-required guidance; Home return works, width/scroll width 390. Viewport reset. A01 detail/response columns and editor load, all three time labels say 한국 시간; saved 18:00–20:00 October 25 values and synthetic notice. Cancel without save. Exactly two DRAFTs, 0/2 each; captured browser errors 0. |
+| API boundary | Unchanged backend `306c1c7`, health UP. All 13 anonymous event/dashboard GETs return 401; actual API CORS accepts staging with exact origin/credentials and rejects unrelated origin 403. Not authenticated cross-role evidence. |
+| Record/rollback | Results appended to backend [PR #15](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/15), docs only. Previous frontend Preview `As1KCaoKe4ddPXqrS9G37LcpLVbY` / `720d6af` retained as rollback reference. No rollback or database restore. |
+
+No backend application, schema, volume, fixture, account/role, message/payment, provider, credential,
+DNS or integration-policy change. Missing Vercel auto-trigger remains open. No live LA/Safari,
+forced outage/concurrency, restore/alerts/provider certification or skipped-account execution implied.
 
 October 18 acceptance found and subsequently fixed a **creation-flow blocker**: concurrent consent/
 refund writes caused 500 and partial DRAFT configuration. Exact event 1 was repaired without
@@ -62,7 +79,7 @@ with two response items, 10-minute windows and saved synthetic notices. See the
 [scenario plan, exact fixture IDs and regression requirements](staging-event-scenario-tests-2026-10-18.md).
 Login/reload and host-group creation also passed; this does not approve the participant journey or production.
 
-### Current staged save-race patch — October 18, Asia/Seoul
+### Earlier staged save-race patch — October 18, Asia/Seoul (backend unchanged; frontend superseded)
 
 | Field | Verified result |
 | --- | --- |
