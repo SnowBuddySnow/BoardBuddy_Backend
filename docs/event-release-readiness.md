@@ -35,7 +35,37 @@ checks, provider availability/delivery scope, approved isolated database restore
 verification, staffed support/cohort definition, and an explicit review of the skipped live journeys.
 Do not promote to production or add paid services/security-policy changes to close these implicitly.
 
-### Readiness fixes — October 19 preparation; October 20 verified staging release
+### Latest staging release: session recovery — October 20, Asia/Seoul
+
+Owner approved the focused commit/checked-develop-PR/staging-release proposal with **“is it ready
+for deployment? if yes, deploy”**. [Web PR #7](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/7)
+published `f01f1ee` and merged into develop at `2026-10-19T23:07:28Z`, revision
+`c1fa9afe9eaaa9eedf751bb41945711fc9fa5500`. Hosted Node 22
+[PR CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39339443557) and
+[post-merge CI](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39339581333) passed
+**155 tests / 13 files**, typecheck, zero-warning lint and build/budget. Local full LA/Seoul runs
+also passed; 27 new synthetic adapter scenarios cover transient refresh failures, retry limits,
+logout/new-login races, provider credentials and malformed responses. This is not genuine live
+expiry/offline/background acceptance. [Candidate evidence and limits](https://github.com/SnowBuddySnow/BoardBuddy_Web/blob/develop/docs/session-recovery-scenarios-2026-10-20.md).
+
+- One manually created develop **Preview**, [2VbSPNomE21Bn844aL9PApLCvLR8](https://vercel.com/ijake-16s-projects/board-buddy/2VbSPNomE21Bn844aL9PApLCvLR8),
+  Ready, displayed creation October 20 **08:08:39 KST**, duration 14s. Exact source `c1fa9af`;
+  existing staging/develop/generated aliases verified. GitHub deployment `7187163582`, success.
+- `stg.boardbuddy.kr` serves `index-CCo-iViE.js`, **403,249 bytes**, `1.0.0+c1fa9af`, staging API
+  only; five checked lazy chunks return 200/JavaScript. Backend still `306c1c7`, health UP;
+  13 anonymous protected GETs 401 and positive/negative API CORS preflights pass.
+- Existing H session survives reload; normal management, A01 detail and both response columns load.
+  Two unchanged DRAFTs, 0/2 each; captured browser errors 0. No saves, OPEN/join/approval, private
+  reveal/export, new account or copied session credentials. No forced live outage/expiry.
+- No backend/application/schema/volume/provider/credential/infrastructure or production change.
+  Prior frontend Preview `CNgDqBYb8fhvcMJaFvNPSiM7kZNV` / `9f684d9` is the rollback reference;
+  no rollback or database restore performed. Missing automatic Vercel triggering remains open.
+
+Full action/authorization/rollback record: [ledger entry 20](../infra/digitalocean/operations-ledger.md#20-session-recovery-fix-and-verified-frontend-staging-release--2026-10-20-asiaseoul).
+The remaining live, recovery, alert/provider, support and SKIPPED-OWNER gates above are not closed
+by these local tests or read-only smoke checks. Production remains **NO-GO**.
+
+### Earlier readiness fixes — October 19 preparation; October 20 verified staging release
 
 Owner requested **“fix all issues.”** Web branch `fix/staging-readiness-issues`, based on develop
 `720d6af`, now removes F02's invented role badge, preserves F03's desktop-only explanation and
