@@ -6,6 +6,8 @@ the historical provider/DNS/credential snapshots below.
 Staging-readiness follow-up: **2026-10-19, Asia/Seoul**, entries 17–18; local fixes, no new deployment.
 Approved publication/staging-release follow-up: **2026-10-20, Asia/Seoul**, entry 19; frontend verified,
 record publication through backend PR #15.
+Session-recovery frontend release follow-up: **2026-10-20, Asia/Seoul**, entry 20; verified Preview
+and unchanged backend. This does not refresh the historical provider/credential snapshots.
 Staging acceptance evidence and initial save-fix record published **2026-10-18, Asia/Seoul** in
 backend PR #13 (entries 13–14). Subsequent deployment/acceptance follow-up is recorded below.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
@@ -727,6 +729,66 @@ service identity. An approval for one phase did not authorize later applies, sec
   open. Hosted web CI also warns that checkout/setup-node v4 use a deprecated Actions runtime
   forced to Node 24; separate maintenance follow-up, not an application lint failure. Production NO-GO.
 
+### 20. Session-recovery fix and verified frontend staging release — 2026-10-20, Asia/Seoul
+
+- **Actor/authority:** agent continued local readiness fixes after owner said **“continue”**. After
+  a focused request to commit, create/merge a checked develop PR and release to staging, owner said
+  **“is it ready for deployment? if yes, deploy”**. Agent explicitly scoped this to frontend staging,
+  not main/production, infrastructure/access/credential changes or skipped live applicant tests.
+- **Isolation/code:** clean web release checkout, branch `fix/session-recovery-scenarios` from
+  develop `9f684d9`. Explicit four-file commit `f01f1ee435a307fd9d7ef015cd31d5f7458f84c5`,
+  **`fix: harden session recovery and stale request handling`**. Shared per-session refresh with
+  one auth replay per caller; retain recovery credentials on transient interruptions; prevent stale
+  completion from reviving logout or overwriting/clearing a newer login. Preserve explicit Kakao
+  credentials, validate complete token pairs, configure a 15-second refresh timeout. No automatic
+  replay of transport-failed writes. No dependency/lockfile, backend/API/schema or policy change.
+- **Local evidence:** first 18 synthetic adapter cases reproduced 11 failures sharing several
+  causes, not 11 independent defects. Final 27 new scenarios; complete **155 tests / 13 files**
+  pass in both LA/Seoul using Node 24.19.0. Typecheck, zero-warning lint, production build, every-JS
+  budget and whitespace checks pass; local largest chunk 403,284 bytes. All credentials/data in
+  those tests synthetic; no network or real account. Timeout configuration/error path is tested,
+  not actual browser timeout timing. Candidate snapshot in web `docs/session-recovery-scenarios-2026-10-20.md`.
+- **Publication/merge:** created/assigned/attached [web PR #7](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/7)
+  to `ijake-16`, develop target. Hosted Node 22 [PR CI 39339443557](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39339443557)
+  passed all 155 tests/typecheck/lint/build/budget. Exact-head guarded merge, no admin override,
+  at `2026-10-19T23:07:28Z` (**08:07:28 October 20 KST**), revision
+  `c1fa9afe9eaaa9eedf751bb41945711fc9fa5500`. [Post-merge CI 39339581333](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39339581333)
+  also passed 155 tests; largest CI chunk 403,134 bytes. Node's punycode deprecation is tooling
+  follow-up, not an application lint failure. No check/policy bypass or main merge.
+- **Deployment:** no new automatic Vercel deployment appeared after merge; existing regular Chrome
+  session reused. Selected develop and verified exact `c1fa9af` plus Preview in the create form,
+  submitted once. [2VbSPNomE21Bn844aL9PApLCvLR8](https://vercel.com/ijake-16s-projects/board-buddy/2VbSPNomE21Bn844aL9PApLCvLR8)
+  Ready, displayed creation **2026-10-20 08:08:39 KST**, duration **14s**. Existing aliases
+  `stg.boardbuddy.kr`, develop alias and `board-buddy-bxgwpib24-ijake-16s-projects.vercel.app`
+  verified. GitHub deployment **7187163582**, Preview/success, UTC metadata `2026-10-19T23:08:40Z`.
+  No production promotion, integration/environment/domain setting or new credential.
+- **Public acceptance:** staging entry `index-CCo-iViE.js`, **403,249 bytes**, version
+  `1.0.0+c1fa9af`, staging API URL present/production API URL absent. Five selected lazy route
+  assets return 200 with JavaScript content types. Backend still `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`,
+  health UP. Thirteen anonymous event/dashboard GETs return 401 with no cookie/token and discarded
+  bodies. Actual Kakao API CORS preflight accepts staging with exact origin/credentials and rejects
+  unrelated origin 403/no allow-origin. No OAuth POST or real message/payment.
+- **Authenticated read-only smoke:** existing H session survived full reload; normal management
+  navigation, exact A01 detail and both synthetic response columns load. Final list still exactly
+  A01/A02 DRAFT, zero of two participants each, October 25 18:00 GMT+9. No config/status save,
+  OPEN/join/approval, privacy reveal/export, new account/role or fixture deletion. Captured browser
+  error count 0. No authentication storage/headers copied or simulated live expiry/network change.
+  Screenshots are ignored under web `output/playwright/session-recovery-release-20261020/`.
+- **Record/unchanged boundaries:** prepared this ledger/readiness update on separate
+  `docs/session-recovery-release` from backend develop `7adf2d2`. Earlier backend record PR #15
+  is confirmed merged at `2026-10-19T18:24:00Z`; no backend application redeployed. This follow-up
+  requires checked docs-only publication; final commit/CI/merge identities belong to its PR timeline.
+  Docs/infra-only push paths exclude application deployment. Original dirty worktrees preserved.
+  Reused existing gh/browser sessions only; no secrets read/created/rotated or scope/expiry change.
+- **Rollback/decision:** prior staging frontend Preview `CNgDqBYb8fhvcMJaFvNPSiM7kZNV` / `9f684d9`
+  retained; no rollback performed. No database recovery is needed for a frontend-only rollback;
+  never overwrite participant/consent/payment data. Backend image/volume/backup/Atlas unchanged.
+  Verified main refs remain web `7d1fd37` and backend `23e7075`; no production operation. Genuine
+  browser expiry/interruption/background recovery, Safari/two-zone/performance, approved isolated
+  restore/off-device key, registry access, alerts/provider delivery and staffed support remain open.
+  Owner-skipped live journeys remain SKIPPED-OWNER; missing Vercel trigger remains undiagnosed.
+  **Staging release complete; production NO-GO.**
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
@@ -745,6 +807,8 @@ Merge timestamps below are GitHub UTC, not inferred from commit dates or chat cl
 | [Web #5](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/5), 2026-10-18 08:11:45Z | Preserve host-form spacing with save-disabled wrapper; final staged web revision | `720d6af0c7506c8e666e42d4b5289b1142e2d660` |
 | [Backend #14](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/14), 2026-10-19 13:42:07Z | Verified save-race deployment/host evidence, documentation only; no backend redeploy | `b22029522c25576bad24dfbd84a817580d595565` |
 | [Web #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), 2026-10-19 15:07:40Z | Readiness F02/F03/F04, fetch/bundle/loading fixes and 41 regressions; Preview verified October 20 KST | `9f684d9de96f6a15fba1906e8473a48c9d7a503d` |
+| [Backend #15](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/15), 2026-10-19 18:24:00Z | Verified readiness deployment/acceptance and remaining gates, docs only; no backend redeploy | `7adf2d2b320a971bf75fe487ae261225395808ab` |
+| [Web #7](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/7), 2026-10-19 23:07:28Z | Session recovery/race protections and 27 scenarios; exact Preview verified October 20 KST | `c1fa9afe9eaaa9eedf751bb41945711fc9fa5500` |
 
 - [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
   successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.
