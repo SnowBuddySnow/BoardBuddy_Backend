@@ -3,6 +3,8 @@
 Owner: Jake. Infrastructure/provider baseline reviewed: **2026-10-08, America/Los_Angeles**.
 Application deployment record updated: **2026-10-18, Asia/Seoul**; this did not refresh
 the historical provider/DNS/credential snapshots below.
+Staging-readiness follow-up: **2026-10-19, Asia/Seoul**, entries 17–18; local fixes, no new deployment.
+Approved publication/staging-release follow-up: **2026-10-20, Asia/Seoul**, entry 19; verification in progress.
 Staging acceptance evidence and initial save-fix record published **2026-10-18, Asia/Seoul** in
 backend PR #13 (entries 13–14). Subsequent deployment/acceptance follow-up is recorded below.
 Scope: material actions performed on the owner's behalf in the **Assess IaC readiness** chat,
@@ -26,7 +28,7 @@ the subsequent verified deployment. Earlier entries retain their historical stat
 | Before **2026-12-10** | Gabia displayed this domain-expiration date. DNS migration did not renew or transfer the domain. | Owner verifies renewal/auto-renew and payment status at Gabia. Renewal has not been performed here. |
 | Before **2027-01-05** | Production R2 plan key expires. It can modify/delete objects in **both** state prefixes. | Rotate only the intended state-bucket key, update both production R2 secret fields together, test locking/plan, then revoke the old key. |
 | Now: release-policy decision | `main` is unprotected; production has no required-reviewer gate. Normal application pushes to `main` still deploy automatically. | Separately approve and implement the desired branch/release protections. IaC-only path exclusions are not a general approval gate. |
-| Before applicant acceptance / production promotion | Staging backend `306c1c7` and web `720d6af` are live. The save race is fixed: exact event 1 repaired, event 2 freshly created; both are complete synthetic DRAFTs with zero participants. | Follow [the live scenario plan](../../docs/staging-event-scenario-tests-2026-10-18.md) using designated A1/A2/other-role accounts. Do not open drafts until their applicant case is ready; never recreate event 1. Production remains NO-GO. |
+| Before production promotion | Staging host save/recovery passed. Owner skipped live multi-account/applicant execution on October 19; those cases are unverified, not passed. Both synthetic events were left DRAFT with zero participants. | Do not request extra Kakao accounts or open drafts for the skipped run. Complete/review remaining gates and the explicit live-test limitation before any separately approved production release. Production remains NO-GO. |
 | Before schema-changing releases | The preserved release script still invokes Atlas with `--auto-approve`, contrary to the shared-database approval guidance. | Resolve the schema-plan approval policy separately; a green Terraform plan does not approve database changes. |
 | Now: sensitive local files | Three older plaintext staging-state snapshots remain locally with mode `0600`, inside a `0700` directory. | Verify encrypted recovery first, then approve targeted cleanup. No files were deleted during this record-keeping turn. |
 | Now: DNS propagation/mail | Cloudflare now shows activation; eight records remain DNS-only. One resolver still returned cached Gabia NS. Email delivery has not been tested. | Keep the Gabia zone intact and aligned during propagation; verify Resend status and an owner-approved mail test. Do not repeat the registrar change. |
@@ -581,6 +583,117 @@ service identity. An approval for one phase did not authorize later applies, sec
   pending. Minor group-role badge defect F02 and missing Vercel auto-trigger remain unresolved.
   Owner asked about existing distinct test accounts; no answer/access scope inferred. Production
   remains NO-GO. Post-release documentation on `docs/event-save-release-record` awaits publication.
+
+### 16. Owner defers live multi-account acceptance — 2026-10-19, Asia/Seoul
+
+- **Actor/authority:** following an explanation that browser profiles do not create new Kakao or
+  BoardBuddy identities, owner said **“so just skip this part”**. Agent scopes this to the live
+  extra-account/applicant portion of the staging scenario run, not all tests or production approval.
+- **Record change:** local scenario matrix STG-04–12 and account-dependent portions of STG-13/15
+  now say **SKIPPED-OWNER**, not LIVE-PASS; corresponding B01–B07 applicant/cross-role portions are
+  explicitly deferred. Host/device/routing/provider/recovery checks not covered by this request
+  remain pending. Existing 127 unit / 75 MySQL integration / 87 web results are historical automated
+  evidence; no tests were rerun or converted into live passes during this documentation change.
+- **Risk/boundary:** live applicant consent/approval, last-seat races, real scheduler expiry,
+  privacy/role separation, cancellation/reapply and evidence-retention journeys remain unverified.
+  No new account, role grant, test-login bypass, token impersonation, fixture OPEN/delete, provider
+  message/payment, deployment, schema/infrastructure change or production action. Retain group 2
+  and both existing test DRAFTs; do not ask for extra Kakao logins for this skipped phase.
+- **Publication context:** prior verified release record [PR #14](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/14)
+  merged into develop at `2026-10-19T13:42:07Z`, revision `b22029522c25576bad24dfbd84a817580d595565`,
+  after all checks passed. It was documentation-only and did not start an application deployment;
+  staging remained backend `306c1c7` / web `720d6af` at the preceding read-only smoke check.
+  This new skip-decision update is **local/uncommitted**, not yet a published PR or release change.
+- **Next gate:** continue only other authorized checks or preparation; explicit production approval
+  and review of remaining risks are still required. Skipping execution is not a production risk sign-off.
+
+### 17. Remaining single-account readiness checks — 2026-10-19, Asia/Seoul
+
+- **Actor/authority:** owner said **“continue”** after the skip decision. Agent performs existing
+  H-session navigation, signed-out public HTTPS checks and local validation. No production,
+  additional applicant identity, message/payment, security-policy or recovery mutation inferred.
+- **Code/record:** freshly fetched develop `b220295`; created `docs/remaining-staging-readiness`
+  while preserving the three existing documentation edits. Backend application remains `306c1c7`,
+  frontend `720d6af`. Original dirty worktrees and app code unchanged.
+- **Live read-only evidence:** health/info UP/200 and exact revision; expected frontend asset and
+  staging-only API target; API preflight allows staging and rejects unrelated origin 403. Thirteen
+  unauthenticated event/dashboard GETs all return 401, including consents, participants, payment
+  policies and chat access. No cookies/tokens supplied, response bodies discarded. This does not
+  certify authenticated cross-account/role isolation.
+- **UI:** A01 detail/editor loads saved synthetic items/window/notice/times without any save.
+  Authenticated full reload/management navigation works after permissions finish loading. Mobile
+  Home at 390×844 has no horizontal overflow; F03 records its Operations Center button returning
+  to Home without a lasting desktop-only explanation. Viewport override reset. Desktop-only
+  management is intentional, not a bypass; mobile editor/Safari/two-zone acceptance is not passed.
+- **Local validation:** all 87 frontend tests, typecheck, 13 timestamp tests in each LA/Seoul zone,
+  Node 24.19.0 (not a new Node 22 CI run). Both existing deployment/backup smoke scripts pass with
+  local fakes. No backend unit/MySQL rerun, fresh Atlas plan or live backup/restore performed.
+- **Recovery review:** existing application rollback references retained; actual registry access,
+  isolated database restore, off-device recovery identity and alert delivery remain unverified.
+  No private backup copied/decrypted, R2 service installed/started, paid service or monitor created.
+  `docs/r2-backups.md` still limits R2 database backups to production; do not install its timer or
+  production credentials on staging. Terraform-state recovery is not database recovery.
+- **Publication/status:** documentation-only commit/PR/merge approval requested; pending. These
+  edits remain local and uncommitted. No push/deployment in this follow-up. Docs/infra-only paths
+  are excluded from application push deployment; PR checks still apply. Continue to require exact
+  publication authority and separate production/remaining-risk review, not a blanket “ready”.
+
+### 18. Local readiness defect fixes — 2026-10-19, Asia/Seoul
+
+- **Actor/authority:** owner said **“fix all issues.”** Agent implements confirmed frontend
+  defects on isolated `fix/staging-readiness-issues`, fresh develop base `720d6af`. Backend evidence
+  stays on `docs/remaining-staging-readiness` (`b220295` base). Original dirty worktrees preserved.
+- **Fixes:** F02 neutral group badge rather than invented role; F03 persistent desktop-required
+  guidance; F04 Korean-time opening/list/editor/manager consistency. Correct eight hook warnings,
+  obsolete editor loads, duplicate initial calendar reads and day-cache refresh after reservation
+  writes. Lazy-load heavier screens with safe loading/failure recovery. Enforce warning-free lint
+  and 500,000-byte JS chunk budget. No API, backend code, desired SQL, dependency/lockfile or
+  deployment/security-policy modification.
+- **Verification:** 128 tests in each full LA/Seoul run; typecheck, zero-warning lint, build/budget
+  pass using Node 24.19.0. Largest JS 402,648 bytes (roughly 794 KB before); no measured mobile
+  latency claim. New Node 22 CI not yet run. Local real-Chrome synthetic simulation at
+  `127.0.0.1:4173`, API target `127.0.0.1:9`: persistent mobile guidance/return and neutral group
+  card verified. Local simulation reset, viewport override reset, tab closed and owned server
+  stopped; existing staging login retained for an approved later check. Local ignored screenshots
+  under web `output/playwright/staging-readiness-fixes-20261019/`. No real Kakao login or account.
+- **Record:** web `docs/staging-readiness-fixes-2026-10-19.md`, backend scenario/release gates
+  updated. Preserve initial observations and SKIPPED-OWNER decisions; local fixes are not LIVE-PASS.
+  Prior staged backend/web and both unopened synthetic DRAFTs were not mutated by this work.
+- **Publication/next gate:** commit, checked PRs into develop and frontend staging release approval
+  requested; pending. All new code/evidence remains local/uncommitted. No push/merge/deployment,
+  new access, secret extraction, provider message/payment, private-backup download/decryption,
+  restore, alert installation/delivery, infrastructure or production action. Missing Vercel trigger,
+  recoverability/rollback access, provider scope, Safari/live two-zone/session-interruption checks,
+  staffed support and explicit skipped-journey risk review remain open. Do not represent the broad
+  fix request as production approval or authority to change credentials, access, billing or DNS.
+
+### 19. Approved readiness publication and frontend staging release — 2026-10-20, Asia/Seoul
+
+- **Actor/authority:** after the focused request to commit fixes/evidence, create and merge checked
+  PRs into develop and release the frontend to staging, owner answered **“continue.”** This scope
+  does not approve production, infrastructure/settings/credential changes, messages/payments,
+  private-data recovery or revival of the skipped multi-account tests. Entries 16–18 retain their
+  earlier pre-publication snapshots; their pending/local statements are not the latest status.
+- **Frontend publication:** clean release checkout, explicit 28-file commit
+  `5c917f8298a509b005f78ce9cc0fccf0d01becaf`, **`fix: resolve staging readiness regressions`**.
+  Repeated full local 128-test LA/Seoul runs, typecheck, zero-warning lint, build/budget/whitespace
+  pass. No unrelated user edits staged. Published and assigned
+  [web PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6) to `ijake-16`, target develop.
+- **Hosted verification/merge:** Node 22 [Web CI 39273596421](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39273596421)
+  passed on exact head `5c917f8`. Rechecked all PR checks; merged with exact-head guard, no admin
+  override, at `2026-10-19T15:07:40Z` (**00:07:40 October 20 KST**). Merge revision
+  `9f684d9de96f6a15fba1906e8473a48c9d7a503d`. No main merge or production promotion.
+- **Release status:** merged code is not yet verified as deployed. Latest GitHub deployment metadata
+  at the initial post-merge check remains staging Preview `720d6af` / object `7151897202`; no
+  automatic new Vercel deployment observed then. Existing regular-Chrome Vercel session reused
+  for staging-only release preparation; no login credential extracted or integration policy edited.
+  Verify any new Preview source/revision, existing staging aliases and affected routes before
+  marking release complete. Preserve previous Preview `As1KCaoKe4ddPXqrS9G37LcpLVbY` as rollback reference.
+- **Documentation:** this backend branch contains records only; approved documentation PR/CI is
+  next. Application push trigger excludes the three docs/infra-ledger paths. No backend application,
+  SQL/Atlas, volume, backup, fixture status, account/role, provider, infrastructure or production
+  mutation in this publication step. Remaining recovery/alerts/provider/Safari/session and skipped-
+  journey gates remain open. Append verified release and documentation outcomes below as they occur.
 
 ## Published change and verification index
 

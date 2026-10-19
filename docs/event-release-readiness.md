@@ -2,6 +2,7 @@
 
 Owner: Jake. Prepared **2026-10-09, America/Los_Angeles**.
 Latest deployment/host-save verification: **2026-10-18, Asia/Seoul**. Historical provider checks retain their original dates.
+Read-only readiness follow-up: **2026-10-19, Asia/Seoul**; no new application deployment.
 Initial authorization: prepare/test the event process; staging first, then prepare a limited production
 launch immediately after validation. On October 15 the owner answered **“sure deploy now”** to the
 focused-staging-PR proposal. This authorizes the staging release below, **not production or automatic promotion**.
@@ -11,8 +12,48 @@ Material actions are recorded in the [operations ledger](../infra/digitalocean/o
 
 ## Current verdict
 
-**Staging is deployed; host create/edit/recovery and smoke checks passed. Applicant/other-role event
-acceptance and provider delivery remain pending; production is not approved for this release.**
+**Staging is deployed; host create/edit/recovery and smoke checks passed. Live multi-account/applicant
+acceptance was skipped by the owner on October 19, not passed. Other pending gates and production
+approval remain outstanding.**
+
+October 19 follow-up: 13 anonymous event/dashboard GET routes returned 401; staging health,
+revision, bundle/API target and positive/negative CORS remained correct. All 87 frontend tests,
+typecheck and 13 timestamp tests in each of LA/Seoul passed again using bundled Node 24.19.0
+(hosted CI uses Node 22). Deployment/backup smoke tests passed with local fakes, not a live restore.
+Desktop draft detail/editor and authenticated reload checks passed without saves. At 390×844,
+mobile Home has no horizontal overflow, but its Operations Center button returns to Home without
+a lasting desktop-only explanation (F03). This is a recorded usability defect, not a passed mobile
+host-editor journey. See the [dated follow-up and limits](staging-event-scenario-tests-2026-10-18.md#read-only-follow-up--october-19).
+
+Next release gates remain: publication/staging acceptance of the local fixes below, live Safari/two-zone/editor/session-interruption
+checks, provider availability/delivery scope, approved isolated database restore and alert-delivery
+verification, staffed support/cohort definition, and an explicit review of the skipped live journeys.
+Do not promote to production or add paid services/security-policy changes to close these implicitly.
+
+### Readiness fixes — October 19 preparation; October 20 publication, staging release pending
+
+Owner requested **“fix all issues.”** Web branch `fix/staging-readiness-issues`, based on develop
+`720d6af`, now removes F02's invented role badge, preserves F03's desktop-only explanation and
+aligns event lists/opening counts/editors/manager timestamps with Korean time (F04). It corrects
+all eight hook warnings, duplicate/stale reservation fetches and obsolete editor loads; splits
+screens with safe loading/failure recovery; and enforces zero lint warnings plus a 500,000-byte
+per-JS-chunk budget. No API/schema/dependency/access-policy change.
+
+**Local verification:** 128 tests pass in each complete LA/Seoul run, typecheck/lint/build/budget
+pass, largest JS chunk 402,648 bytes (previous roughly 794 KB). Bundled Node 24.19.0, not new hosted
+Node 22 CI. Chrome synthetic localhost QA verifies mobile guidance and neutral group cards with
+the live API disconnected; temporary simulation/viewport restored and server stopped. Screenshots
+and full evidence are in the web checkout's `docs/staging-readiness-fixes-2026-10-19.md`.
+
+Owner answered **“continue”** to commit/checked develop PRs/frontend staging release. Web commit
+`5c917f8298a509b005f78ce9cc0fccf0d01becaf` (`fix: resolve staging readiness regressions`) was published
+in [PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6); hosted Node 22
+[CI 39273596421](https://github.com/SnowBuddySnow/BoardBuddy_Web/actions/runs/39273596421) passed.
+PR merged into develop at `2026-10-19T15:07:40Z` (**October 20, Asia/Seoul**), merge
+`9f684d9de96f6a15fba1906e8473a48c9d7a503d`. Staging deployment and affected-route acceptance are
+still pending at this publication snapshot; do not claim a live fix from a merge alone. Backend
+application and both existing DRAFTs remain unchanged. No restore/alerts/provider certification,
+production release or skipped-account execution implied. Missing Vercel auto-trigger remains open.
 
 October 18 acceptance found and subsequently fixed a **creation-flow blocker**: concurrent consent/
 refund writes caused 500 and partial DRAFT configuration. Exact event 1 was repaired without
@@ -242,6 +283,14 @@ not merely this branch's base. A live desired-state plan must be reviewed separa
 The [October 18 staging scenario plan and live evidence](staging-event-scenario-tests-2026-10-18.md)
 tracks the owner's approved synthetic fixtures, role requirements, ordered cases and actual results.
 Planned or CI-only cases are not live acceptance.
+
+**October 19 owner decision:** after clarification that different browser profiles need genuinely
+different Kakao accounts, the owner said **“so just skip this part”**. Mark live multi-account/
+applicant scenarios STG-04–12 and dependent portions of STG-13/15 as **SKIPPED-OWNER**. This defers
+the corresponding applicant/cross-role portions of B01–B07, not host-only/device/routing/provider/
+recovery checks. Automated results stand, but are not deployed multi-user evidence. No additional
+accounts, identity impersonation, authentication bypass or fixture opening is authorized. Retain
+the existing DRAFTs. This decision does not approve production or sign off its remaining risks.
 
 Before publishing, approve the exact change set and staging release action. Backend `develop`
 pushes deploy staging; normal application pushes/merges to `main` deploy **production** automatically.

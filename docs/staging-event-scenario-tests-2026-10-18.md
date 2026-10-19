@@ -1,6 +1,20 @@
 # Staging event scenario tests — 2026-10-18
 
-Owner: Jake. Timezone: Asia/Seoul. Status: **host save/recovery passed; applicant acceptance pending, not release sign-off**.
+Owner: Jake. Timezone: Asia/Seoul. Status: **host save/recovery passed; live multi-account acceptance skipped by owner, not release sign-off**.
+
+## Owner decision — October 19
+
+After clarification that separate browser profiles still require different Kakao identities, the
+owner said **“so just skip this part”**. Skip the live applicant/multi-account portion of this run:
+STG-04–12 and the extra-account-dependent portions of STG-13/15. Do not request additional Kakao
+accounts, provision users, bypass authentication, impersonate users or substitute the host as proof
+of an ordinary applicant. This is **SKIPPED-OWNER, not LIVE-PASS**; existing automated test results
+remain valid within their stated boundaries. Real deployed applicant/approval, capacity, expiry,
+privacy/role, cancellation and retention behavior remains unverified by these live scenarios.
+
+Host-only session/device/time checks, provider/recovery/alert work and other pending gates are not
+silently waived. Retain group 2 and both unopened DRAFTs; do not create/open further fixtures for the
+skipped cases. Skipping execution is not approval to promote production or a production risk sign-off.
 
 Current outcome: group **2** retained. Initial **STG-03 failed with HTTP 500 and partial configuration**;
 after the approved fix, exact event **1 / EV-5W39RNZG** was repaired through its normal editor and
@@ -52,6 +66,7 @@ secret extraction and authentication bypass are outside this approval.
 | LOCAL/CI-PASS | Automated synthetic/disposable tests passed on the release; not live acceptance |
 | PENDING | Not executed; dependency or account missing |
 | BLOCKED | Attempted but a stated prerequisite prevents the positive journey; not a silent skip |
+| SKIPPED-OWNER | Owner explicitly declined execution; unverified live behavior, never a pass or production sign-off |
 | FAIL | Observed behavior violates the expected contract; capture a regression before promotion |
 
 Existing release evidence: 125 unit + 69 real-MySQL integration + 72 frontend tests passed in the
@@ -72,15 +87,47 @@ that the live matrix below has run.
 | Live | Real owner session, normal UI: repair exact A01, create A02 once, re-fetch response columns, full reload/list persistence. Browser error capture after final reload: 0. API preflight allows exact staging origin + credentials and rejects unrelated origin 403. |
 | Not certified | New-POST idempotency across reloads, live forced-failure/concurrent editing, applicants/other roles, true scheduler expiry, Safari/two-zone host editing, providers, payments, restore/alerts and production. |
 
+### Read-only follow-up — October 19
+
+Backend remains `306c1c7`; frontend remains `720d6af`, asset `index-JJgbleg3.js`.
+No application, deployment, schema, credential, permission or fixture mutation in this follow-up.
+
+- Unauthenticated HTTPS **GET**, without cookies or Authorization: all 13 routes returned **401**:
+  `/api/events`, `/api/events/1`, `/api/events/1/consents`, `/api/events/1/payment-info`,
+  `/api/events/1/refund-policy`, `/api/events/1/chat-access`, `/api/dashboard/events`,
+  `/api/dashboard/events/1`, and that dashboard event's `/consents`, `/payment-policy`,
+  `/refund-policy`, `/participants`, `/consent-responses`. Response bodies were discarded.
+  This verifies the signed-out boundary only, not isolation between authenticated accounts/roles.
+- Public health/info: 200, UP, exact backend revision. Frontend HTML/bundle: 200, expected revision,
+  staging API target present, production API target absent. Actual API preflight: staging origin
+  200 with exact allow-origin/credentials; unrelated origin 403 with neither header. No OAuth POST.
+- H's normal desktop UI loads A01 detail and editor: two synthetic response items, 10-minute window,
+  saved notice, capacity 2, DRAFT, 18:00–20:00 on October 25. No fields changed or save/open/delete
+  controls used. After a full reload and permission loading, management access returns normally.
+- Chrome viewport override **390×844**: Home is 390px wide with 390px document/body scroll width;
+  no horizontal overflow observed. Management is deliberately desktop-only at 1024px+, so this
+  does not certify mobile host editing. F03 below records the misleading mobile navigation.
+  Temporary viewport override reset after inspection; no timezone/offline emulation was performed.
+- Local frontend rerun: **87/87 tests**, typecheck; **13/13 timestamp tests in each**
+  `TZ=America/Los_Angeles` and `TZ=Asia/Seoul`, bundled Node **24.19.0**. CI's pinned Node 22 was
+  not rerun here. These are helper/jsdom/transport tests, not live Safari or two-zone host editing.
+- `ops/deploy/test/smoke-test.sh` and `ops/backup/test/smoke-test.sh` passed using local fakes.
+  Review of `docs/r2-backups.md` confirms an isolated schema-revision-aware restore drill is still
+  required; no private backup downloaded/decrypted/restored, backup service started or alert sent.
+
+Unexecuted work remains explicit: genuine token expiry/refresh, offline/throttle/background recovery,
+Safari and two-device-zone host/browser acceptance, provider availability/delivery, real restore,
+alert delivery and measured mobile performance. No extra Kakao accounts requested for skipped tests.
+
 ## Accounts and fixtures
 
 | Alias | Required capability | Availability / limit |
 | --- | --- | --- |
 | H | Current owner-approved staging session, active crew captain or explicitly assigned event manager, certified host-group owner | Real backend group creation succeeded; new group's member page confirms owner. No role/crew grants were made. |
-| A1 | Ordinary eligible applicant, distinct from H | Pending owner-designated login; no fabricated account or verification bypass |
-| A2 | Second distinct eligible applicant | Pending; required for capacity/race tests |
-| O | Outsider/non-host, optionally unverified or wrong-crew account for denial cases | Pending; do not change a real user's membership to manufacture a role |
-| M/V | Host manager/viewer with the intended actual permissions | Pending separate role/account authorization; H/admin alone cannot certify negative-role behavior |
+| A1 | Ordinary eligible applicant, distinct from H | SKIPPED-OWNER for this run; no further login request, fabricated account or verification bypass |
+| A2 | Second distinct eligible applicant | SKIPPED-OWNER; live capacity/race checks not certified |
+| O | Outsider/non-host, optionally unverified or wrong-crew account for denial cases | Extra-account live checks SKIPPED-OWNER; never change a real membership to manufacture a role |
+| M/V | Host manager/viewer with the intended actual permissions | Extra-account live checks SKIPPED-OWNER; H/admin alone cannot certify negative-role behavior |
 
 Fixture names start `STG-TEST-20261018`. Proposed group: `STG-TEST-20261018 Event Acceptance`.
 All event descriptions/location labels say **TEST ONLY — no meeting, no payment, no messages**.
@@ -100,24 +147,24 @@ Create only fixtures needed for the next executable case, not a batch of unused 
 
 ## Execution order and pass criteria
 
-| ID / priority | Scenario and actions | Required result / evidence | Dependency / initial status |
+| ID / priority | Scenario and actions | Required result / evidence | Dependency / current status |
 | --- | --- | --- | --- |
 | STG-01 P0 | Real sign-in; reload; open management pages | Stays authenticated after reload; server-backed pages load. Do not equate reload with token-expiry/refresh testing. | H; LIVE-PASS for sign-in/reload/navigation only |
 | STG-02 P0 | Create labelled host group once; reload and inspect | Group persists, correct crew-backed owner; no duplicate group or privilege bypass | H; LIVE-PASS for creation, owner, re-fetch and full page reload |
 | STG-03 P0 | Create synthetic DRAFT with consent; repair/re-fetch/reload | Fields, Korean times, capacity, policy and consent persist; known partial save repairs the same draft | Initial LIVE-FAIL retained below. Post-fix LIVE-PASS: exact A01 repaired; fresh A02 created once; response columns persist and reload lists exactly two DRAFTs. Local failure-injection/retry tests passed; no live forced-outage test. |
-| STG-04 P0 | Open A01; A1 joins, retries/double-clicks, saves draft, reloads, submits | One participant, stable hold/deadline, atomic evidence, JOINED only after complete consent; correct occupancy | A1; CI-PASS / live PENDING |
-| STG-05 P0 | Missing/refused mandatory answer, malformed number/phone/date, >5000 chars, stale document/hash or foreign/duplicate item | Client/server reject appropriately; no partial evidence; ordinary validation retains draft | A1; CI-PASS / live PENDING; raw contract tampering remains automated unless separately approved |
-| STG-06 P0 | A02 consent then host approval/rejection | Final consent returns PENDING; no seat/bank/chat promise before approval; only authorized host approves | A1/H; CI-PASS / live PENDING |
-| STG-07 P0 | A1/A2 compete for A03's last seat; repeat joins; separate approval race | Exactly one seat; loser gets business rejection, no 5xx/duplicate row. CI races repeat five times; browser sequential clicks are not concurrency proof. | A1/A2/H; CI-PASS / live PENDING |
-| STG-08 P0 | Abandon A04 hold, wait past actual deadline, observe real scanner; retry final at boundary | Occupancy releases by deadline + two expected scan intervals; expiry error reconciles UI; new applicant can join | A1/A2; service CI-PASS / real scheduler PENDING |
-| STG-09 P0 | Two final submissions; applicant/host cancellation racing final | Complete immutable evidence returned once, completed timestamp retained, no lost metadata or over-capacity | CI-PASS repeated races; live PENDING, scoped browser retries only |
-| STG-10 P0 | Eligible A1 cancels/reapplies; repeat after synthetic PAID bookkeeping | Capacity/access update; row identity preserved, stale cancellation reason cleared; retry never resets PAID | A1/H; CI-PASS / live PENDING |
-| STG-11 P0 | Outsider/early applicant attempts bank/chat access; host viewer vs owner private answers | Default masking and actual 403/404 boundaries; authorized synthetic reveal needs reason + audit. Never reveal existing participant answers. | O/M/V + A05; CI-PASS / live PENDING |
-| STG-12 P0 | After a test participant exists, try replacing test consent/payment config; close event | Unsafe replacement rejected; closing preserves finalized evidence. Do not delete an event to prove retention. | A1/H; CI-PASS / live PENDING |
-| STG-13 P1 | Session expiry/refresh, failed requests, offline/throttled browser, page hide/new tab | Honest loading/retry, no duplicate writes or loss of draft/consent/payment state. Do not edit session tokens or send them to tooling. | A1/H; PENDING; use documented browser emulation only |
-| STG-14 P1 | Chrome/Safari mobile; Korean/LA device zones; opening >25 days, DST boundary, resume background tab | Same absolute opening, explicit Korean event times, normal clicks unobstructed; host editor time also correct | Local browser/unit evidence partial; live two-zone/Safari PENDING |
-| STG-15 P1 | Full, CLOSED, restricted crew, invite-only, removed applicant, payment cutoff | UI and API both enforce state; no invitation/verification bypass or unapproved crew modification | Relevant approved accounts; CI coverage partial / live PENDING |
-| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production API target, unexpected console errors or wrong-origin acceptance | LIVE-PASS for exact revisions/HTTPS/asset/API preflight; 0 captured browser errors after final reload. Not a whole-session network trace. |
+| STG-04 P0 | Open A01; A1 joins, retries/double-clicks, saves draft, reloads, submits | One participant, stable hold/deadline, atomic evidence, JOINED only after complete consent; correct occupancy | A1; CI-PASS / live SKIPPED-OWNER |
+| STG-05 P0 | Missing/refused mandatory answer, malformed number/phone/date, >5000 chars, stale document/hash or foreign/duplicate item | Client/server reject appropriately; no partial evidence; ordinary validation retains draft | A1; CI-PASS / live SKIPPED-OWNER; raw tampering not authorized |
+| STG-06 P0 | A02 consent then host approval/rejection | Final consent returns PENDING; no seat/bank/chat promise before approval; only authorized host approves | A1/H; CI-PASS / live SKIPPED-OWNER |
+| STG-07 P0 | A1/A2 compete for A03's last seat; repeat joins; separate approval race | Exactly one seat; loser gets business rejection, no 5xx/duplicate row. CI races repeat five times; browser sequential clicks are not concurrency proof. | A1/A2/H; CI-PASS / live SKIPPED-OWNER |
+| STG-08 P0 | Abandon A04 hold, wait past actual deadline, observe real scanner; retry final at boundary | Occupancy releases by deadline + two expected scan intervals; expiry error reconciles UI; new applicant can join | A1/A2; service CI-PASS / real scheduler SKIPPED-OWNER |
+| STG-09 P0 | Two final submissions; applicant/host cancellation racing final | Complete immutable evidence returned once, completed timestamp retained, no lost metadata or over-capacity | CI-PASS repeated races; live SKIPPED-OWNER |
+| STG-10 P0 | Eligible A1 cancels/reapplies; repeat after synthetic PAID bookkeeping | Capacity/access update; row identity preserved, stale cancellation reason cleared; retry never resets PAID | A1/H; CI-PASS / live SKIPPED-OWNER |
+| STG-11 P0 | Outsider/early applicant attempts bank/chat access; host viewer vs owner private answers | Default masking and actual 403/404 boundaries; authorized synthetic reveal needs reason + audit. Never reveal existing participant answers. | O/M/V + A05; CI-PASS / live SKIPPED-OWNER |
+| STG-12 P0 | After a test participant exists, try replacing test consent/payment config; close event | Unsafe replacement rejected; closing preserves finalized evidence. Do not delete an event to prove retention. | A1/H; CI-PASS / live SKIPPED-OWNER |
+| STG-13 P1 | Session expiry/refresh, failed requests, offline/throttled browser, page hide/new tab | Honest loading/retry, no duplicate writes or loss of draft/consent/payment state. Do not edit session tokens or send them to tooling. | H reload/navigation passed again October 19; genuine expiry/refresh/interruption PENDING. Applicant portion SKIPPED-OWNER; use documented emulation only |
+| STG-14 P1 | Chrome/Safari mobile; Korean/LA device zones; opening >25 days, DST boundary, resume background tab | Same absolute opening, explicit Korean event times, normal clicks unobstructed; host editor time also correct | 390×844 Home overflow check passed; mobile management intentionally desktop-only, navigation defect F03. LA/Seoul helper tests rerun; live two-zone/Safari PENDING |
+| STG-15 P1 | Full, CLOSED, restricted crew, invite-only, removed applicant, payment cutoff | UI and API both enforce state; no invitation/verification bypass or unapproved crew modification | Extra-account portions SKIPPED-OWNER; other host-only checks PENDING; CI coverage partial |
+| STG-16 P1 | Actual frontend/API revisions, HTTPS, staging API, positive/negative CORS, browser exceptions | Correct release; no production API target, unexpected console errors or wrong-origin acceptance | LIVE-PASS for exact revisions/HTTPS/asset/API preflight, rechecked October 19; 13 anonymous GETs denied 401. October 18 error capture: 0. Not a whole-session network trace or authenticated cross-role test. |
 | STG-17 P1 | Verification availability, new onboarding, email/SMS delivery | UI agrees with actual provider configuration; no false enabled/success state | Read-only availability only; real delivery/account creation NOT authorized |
 | STG-18 P2 | Backup/rollback access, staffed support, alert delivery, mobile performance | Known-good artifacts + recoverable DB reference; alert reaches owner; measured latency/bundle follow-up | Current pre-deploy gzip integrity verified; restore/alerts/performance still pending, production/paid services NOT authorized |
 
@@ -129,7 +176,8 @@ sanitized UI evidence, final state and cleanup decision. No tokens, OTPs, privat
 contact details in source, screenshots, terminal output or chat.
 
 - A LIVE-PASS applies only to its observed steps/accounts. Missing roles or provider approval stay
-  explicitly pending/blocked. A green unit test cannot fill a live-result cell.
+  explicitly pending/blocked; owner-declined execution is SKIPPED-OWNER. A green unit test cannot
+  fill a live-result cell.
 - On failure: stop the affected scenario; preserve the current synthetic state and safe error
   metadata. Do not repeatedly submit, change permissions, patch rows or redeploy as an experiment.
 - Reproduce locally, add a regression, propose a focused fix and revalidate the affected critical
@@ -214,6 +262,57 @@ Group list labels H as “호스트 그룹 매니저”; the new group's actual 
 as a display defect; backend membership/creation checks were not bypassed. Add a component/contract
 test using actual role data (or neutral wording), separate from the permission boundary tests.
 
+**Local correction after “fix all issues,” October 19:** neutral group badge and member-list role
+guidance replace the simulated role and unconditional management claim. Five rendered regressions
+and local Chrome synthetic-data inspection pass. No API role field, extra membership-data read or
+permission grant added. Prepared on web `fix/staging-readiness-issues`; not deployed/accepted live.
+
+### F03 — mobile Operations Center button has no lasting explanation
+
+Observed October 19, H, deployed `720d6af`, Chrome 390×844. Home displays **운영 센터**;
+one normal click ends back on Home, with no lasting message explaining desktop-only management.
+`Home.tsx` renders the organizer button regardless of viewport; `App.tsx` resets dashboard and
+Operations Center views to Home below the 1024px desktop breakpoint, superseding the existing
+`DesktopRequired` view. Desktop-only management itself is intentional; the misleading entry is
+the usability defect. No permissions were changed or bypassed.
+
+Proposed scoped regression/fix: at 390px, an authorized host clicking this entry should reach a
+persistent desktop-required explanation or see an explicitly desktop-only/disabled entry; at 1024px+
+the same host should still reach management. Negative-role/API authorization must remain unchanged.
+The initial documentation-only follow-up did not fix this. The later owner request produced a
+local fix: preserve the route and let `DesktopRequired` explain the restriction. Actual App tests
+cover click/direct entry/breakpoints/non-host denial; local Chrome 390×844 confirms persistent
+guidance and a working return action, no horizontal overflow. Not deployed or live-accepted yet.
+Management remains desktop-only. Initial ignored evidence: web
+`output/playwright/staging-readiness-20261019/mobile-operation-center-stays-home.jpg`.
+
+### F04 and additional local readiness corrections — October 19
+
+Source review found device-local parsing still used in Home/list opening checks and displays,
+host editor offset conversions and manager timestamps, although participant detail already used
+Korean time. A UTC/offset editor value renders 02:00 instead of the equivalent Korean 18:00 under
+LA in the pre-fix rendered regression. The local patch shares Korean-time parsing, opening checks,
+formatting and input conversion; labels host fields 한국 시간. DST-offset/midnight, actual Home/list
+opening boundaries and editor save tests now pass in both complete timezone runs.
+
+The same branch fixes eight hook warnings without suppressions, preserves unsaved editor input
+across callback rerenders, ignores obsolete draft-load replies, removes duplicate initial personal
+calendar requests and forces day-cache refresh after reservation writes (null days do not loop).
+Heavier screens load on demand with loading/failure/Home recovery. Build's largest JS chunk falls
+from roughly 794 KB to **402,648 bytes**; all chunks must stay within a 500,000-byte build budget.
+
+**Local result:** 128/128 tests in each full LA/Seoul run, typecheck, zero-warning lint, build/budget;
+Node 24.19.0, not a new hosted Node 22 run. Chrome visual QA uses synthetic localhost simulation,
+API `127.0.0.1:9`, never the staged session or live API. Local override reset, viewport restored,
+tab closed/server stopped. Ignored proof: web
+`output/playwright/staging-readiness-fixes-20261019/`. Detailed web evidence:
+`docs/staging-readiness-fixes-2026-10-19.md`. Later approved publication: web commit `5c917f8`,
+[PR #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), hosted Node 22 CI passed; merged
+develop `9f684d9` at `2026-10-19T15:07:40Z` (October 20 KST). Staging release/acceptance pending
+at this snapshot: a merge does not change a LIVE-PASS cell. Existing staged DRAFTs
+and SKIPPED-OWNER cases retained. Restore/alerts/providers/Safari/live two-zone/session interruption
+and production gates remain open, not made green by local tests.
+
 ### Automation boundary, not an established application defect
 
 The browser automation's direct datetime `fill` changed the DOM but did not survive another React
@@ -238,6 +337,9 @@ production timestamp bug. The separate host-editor LA/Seoul and Safari scenarios
 | 2026-10-18 | One normal edit/save to existing A01 | Success feedback; both response columns re-fetched. Same event 1, version 2, DRAFT; never deleted/recreated/opened. |
 | 2026-10-18 | One fresh A02 create with nonempty response + refund configurations | Success feedback and detail page; event 2 / EV-9FXAXQ5X, APPROVAL_REQUIRED, DRAFT, 0/2. No approval or applicant action tested. |
 | 2026-10-18 | Scoped READ ONLY metadata for these two synthetic titles/group; full page reload and management list re-fetch | Both: 10-minute window, two OTHER items (required CHECKBOX + optional TEXT), configured refund notice, zero participants. List contains exactly the two DRAFTs. No SQL repair, private answers, new account/role, messages or payments. |
+| 2026-10-19 | Owner said “so just skip this part” after Kakao account/profile clarification | Live multi-account/applicant execution SKIPPED-OWNER, not PASS. No further accounts requested/provisioned, fixtures opened/deleted, auth bypass, deployment or production approval. Other checks remain pending. |
+| 2026-10-19 | Read-only follow-up after “continue”: signed-out GETs, health/revision/bundle/CORS, desktop draft/editor/reload, mobile Home, local tests and recovery-document review | 13 GETs denied 401; release/routing correct; 87 frontend + 13 timestamp tests per timezone and typecheck passed; fake-backed deployment/backup smoke passed. F03 recorded. No save/open/delete, new fixture/account, token extraction, message/payment, restore, deployment or production action. |
+| 2026-10-19 | Owner requested “fix all issues”; isolated web fixes and regression/visual QA | F02/F03/F04, eight hook warnings, stale/duplicate fetches and bundle issue fixed locally. 128 tests per full timezone run; typecheck/lint/build/budget pass. Local simulation only, restored afterward. Uncommitted/unpublished; release approval requested. No live fixture/account/permission change, message/payment, restore, deployment or production action. |
 
 ## Created-resource register
 
@@ -248,7 +350,11 @@ production timestamp bug. The separate host-editor LA/Seoul and Safari scenarios
 | A02 event | `STG-TEST-20261018 A02 Approval`, ID **2**, public code **EV-9FXAXQ5X** | **DRAFT, complete synthetic configuration, 0 participants**; version 2, same two items/window/notice, approval required. Retain unopened until applicant scenario. |
 | A03–A06 | Not created | Do not create unused open events or manufacture account roles. |
 
-Initial plan/failure evidence published in backend PR #13. Post-fix evidence is recorded on
-`docs/event-save-release-record` for publication. Generated screenshots are local ignored artifacts
-under web `output/playwright/event-save-fix-20261018/`; never commit tokens or private account captures.
+Initial plan/failure evidence published in backend PR #13. Post-fix deployment evidence was published
+in backend PR #14, merged into develop as `b220295`. The owner skip decision and October 19 follow-up
+are prepared on `docs/remaining-staging-readiness` from that develop revision; owner approved
+publication and a checked frontend staging release with “continue”. Web #6 is merged after green
+CI; staged verification and this documentation PR are in progress. Generated screenshots are local
+ignored artifacts under web `output/playwright/`;
+never commit tokens or private account captures.
 Update results as actions complete; proposed fixtures/applicant cases are not already accepted.
