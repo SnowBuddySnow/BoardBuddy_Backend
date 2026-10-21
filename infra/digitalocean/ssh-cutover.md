@@ -1,8 +1,10 @@
 # SSH firewall cutover
 
-Read-only SSH checks on 2026-10-03 confirmed both hosts are reachable with the existing operator
-deployment key and that neither has cloudflared installed. Neither host has an active Tailscale
+Read-only, pinned-host SSH checks on 2026-10-08 confirmed both hosts are reachable with the existing
+operator deployment key and that neither has cloudflared installed. Neither host has an active Tailscale
 service. The live deployment workflow still connects to their public IPs from GitHub-hosted runners.
+Both GitHub Environments still have no `SSH_TRANSPORT` or `CF_ACCESS_SSH_HOSTNAME` variable and no
+Cloudflare Access service-token secrets, so the deployment helper defaults to direct SSH.
 
 | Environment | Public SSH target | Private VPC address |
 | --- | --- | --- |
@@ -21,26 +23,45 @@ and CI policies. Follow the
 R2 alone does not provide this access route. On 2026-10-03 the account required Zero Trust enrollment:
 its Free checkout displayed a saved card, terms acceptance and authorization for overage billing.
 Enrollment must be completed by the account owner; it was not activated by this implementation.
+On 2026-10-08 the Cloudflare One overview still presented `Get started` linking to onboarding,
+not an activated account overview. No plan, payment authorization or terms were submitted.
 
-### Domain prerequisite — not yet approved
+### Domain prerequisite — Cloudflare active; recursive propagation/mail checks pending
 
-On 2026-10-03 public DNS returned `ns.gabia.co.kr`, `ns1.gabia.co.kr` and `ns.gabia.net` as the
-authoritative nameservers for `boardbuddy.kr`; the Cloudflare account's Domains overview displayed
-no configured domains. The existing API A records still point directly to the two Droplets.
+On 2026-10-08 initial public DNS returned `ns.gabia.co.kr`, `ns1.gabia.co.kr` and `ns.gabia.net` as the
+authoritative nameservers for `boardbuddy.kr`. The Cloudflare account initially had no configured
+domains; following explicit owner approval, a Free zone was created and all eight existing records
+were staged DNS-only with their original TTLs. Both assigned authorities matched the Gabia inventory
+exactly. After separate cutover approval and Gabia's owner-verification handoff, the owner saved
+the registrar change. Both Gabia and the `.kr` parent now return `conrad.ns.cloudflare.com` and
+`rihana.ns.cloudflare.com`; existing API A records still point directly to the two Droplets.
+Cloudflare's dashboard initially checked activation; a later read-only check on 2026-10-08 confirmed
+activation and all eight records still DNS-only. Recursive NS caches have not fully converged.
+All eight record values match through three public resolvers and both API health checks
+return `UP`. No SSH route was provisioned.
 The [published-tunnel prerequisites](https://developers.cloudflare.com/tunnel/get-started/) require
 a domain on Cloudflare. Zero Trust activation alone will not make the planned SSH hostnames usable.
 
-For a Free-plan published SSH route, either select another domain already managed by Cloudflare or
-review a full DNS-hosting migration of `boardbuddy.kr` from Gabia. Moving DNS hosting does not require
-moving the registrar or changing web/API hosting, but an incomplete record transfer can interrupt
-the app or email. Inventory all records in the existing DNS dashboard, including mail, verification,
-wildcard, CAA and DNSSEC settings; preserve current application routes as DNS-only records initially;
-then separately approve the exact record set, assigned nameservers, verification and rollback plan
-before any nameserver change. Do not rely on an automatic DNS scan as a complete inventory.
+For the selected Free-plan published SSH route, a full DNS-hosting migration of `boardbuddy.kr`
+from Gabia was approved and its registrar change is saved, including an approved original-nameserver
+rollback plan for DNS-related failure. This does not move the registrar or change web/API hosting.
+Keep the old Gabia zone intact during cache propagation, and confirm convergence and vendor/mail
+checks before treating migration acceptance as complete. No DNSSEC change is authorized. Do not enable proxying as part
+of this migration or rely on an automatic DNS scan as a complete inventory.
+
+The [DNS migration preparation](dns-migration.md) records the authenticated eight-record Gabia
+inventory, independently reconciled against its export and live authoritative DNS. It includes three
+Resend records missing from the initial public baseline, current application checks, and the DNSSEC,
+approval and rollback gates. Gabia's registrar view now shows the two Cloudflare nameservers and no
+DNSSEC entries. The assigned servers are `conrad.ns.cloudflare.com` and `rihana.ns.cloudflare.com`; the
+observed parent delegation TTL is 86400 seconds. The document is not an import file or permission
+to change delegation, DNSSEC, Access policies or firewall rules.
 
 [Partial CNAME setup](https://developers.cloudflare.com/dns/zone-setups/partial-setup/) keeps the
 existing authoritative DNS provider but requires a Business or Enterprise plan. Do not purchase a
-plan or substitute an unreviewed access architecture. No domain was added or DNS changed by this PR.
+plan or substitute an unreviewed access architecture. The approved Free zone staging was a separate
+operator action, not a Terraform apply or a deployment. The subsequent registrar cutover was
+saved by the owner and independently verified; no firewall or SSH-transport change was included.
 
 ### Access policies
 

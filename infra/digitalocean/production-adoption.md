@@ -1,12 +1,16 @@
 # Production adoption
 
+The [operations ledger](operations-ledger.md) consolidates the owner/agent action history, current
+credential deadlines, unresolved recovery/access gaps and historical date-source caveats.
+
 Status on 2026-10-06: production adoption completed in its separate backend. The approved tags-only
 apply added `boardbuddy`, `production`, and `terraform`, retaining `prod`. A locked follow-up plan
 returned exit `0` with no resource or output changes, and the encrypted serial-2 recovery point was
 uploaded, downloaded, and decrypted successfully. No server rebuild, resize, application release,
 schema operation, DNS change, firewall change, or paid-backup activation was performed.
-Production's GitHub Environment currently has no Terraform variables or R2/DO API secrets;
-the manual production plan therefore remains disabled by its existing fail-closed checks.
+Production's separately approved GitHub plan-only configuration was completed on 2026-10-07.
+The manual production plan passed from `main` without infrastructure changes; see
+[Verified production GitHub plan](#verified-production-github-plan).
 
 ## Inventoried pre-adoption baseline
 
@@ -150,11 +154,11 @@ Do not lock the live state or `.tflock` key with R2 retention. Do not create a r
 enable paid backups, attach storage, change SSH transport, close port 22, or move DNS as part of
 adoption. Firewall hardening remains gated by proven operator and headless CI access on both hosts.
 
-## Production GitHub configuration (not applied)
+## Production GitHub configuration
 
-After the import and reviewed baseline, configure the following in the existing `production`
-Environment. It currently permits only branch `main`; preserve that policy and its existing SSH
-secrets. Adding Terraform secrets allows workflows on `main` using this Environment to request
+After the import and reviewed baseline, the following were configured in the existing `production`
+Environment with separate approval. It permits only branch `main`; preserve that policy and its
+existing SSH secrets. Adding Terraform secrets allows workflows on `main` using this Environment to request
 them, so secret setup is a separate authorization step.
 
 | Variable | Production value |
@@ -178,8 +182,39 @@ them, so secret setup is a separate authorization step.
 
 Required Environment secrets are `DO_API_TOKEN`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`.
 The existing manual workflow verifies the selected state key and imported ID and never applies.
-Only dispatch it on `main` once configuration is complete; a drift result requires review, not an
-automatic fix.
+Only dispatch it on `main`; a drift result requires review, not an automatic fix.
+
+### Verified production GitHub plan
+
+On 2026-10-07 (America/Los_Angeles; 2026-10-08 UTC), all 16 Environment variables matched the adopted
+production baseline and the three Terraform secrets were installed without changing the existing
+SSH secrets or `main`-only branch policy.
+
+- [Manual production plan run 37724963954](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/37724963954)
+  passed on `main` commit `23e70752a628bd77c8e8fb3d3c7ee34755689c98`, including the imported-Droplet
+  identity check. Its summary was `No infrastructure changes.` No apply or application deployment ran.
+- The DigitalOcean token has exactly eight read-only scopes: `droplet:read`, `tag:read`, `vpc:read`,
+  `regions:read`, `sizes:read`, `actions:read`, `image:read`, and `snapshot:read`. Tags and VPC reads are
+  necessary: an earlier six-scope token omitted those fields and would have produced misleading drift.
+  The corrected inventory matched the operator inventory; the incomplete token was revoked and
+  returned HTTP 401, while the corrected token returned HTTP 200.
+- The corrected DigitalOcean token has a 60-day lifetime. Its details page displayed **2026-12-07**;
+  rotate it before that date rather than relying on the January deadline originally requested.
+- The R2 key has Object Read & Write access only to `boardbuddy-terraform-state`, expiring
+  **2027-01-05**. It can access both environment prefixes in this shared bucket; it is not
+  production-prefix isolation. Backup-object access returned HTTP 403. Write permission is needed
+  for the temporary S3 state lock; the workflow never applies infrastructure changes.
+- After the run, production state remained serial `2` with the same lineage, sole managed Droplet
+  `596061416`, and canonical full-state SHA-256
+  `688b65f71fde4102f92441feb708118761b0538ee2781783647766e9056349d1`.
+  Its ETag, length and last-modified time were unchanged; the lock returned HTTP 404.
+  Staging state metadata was unchanged too.
+- The current credential recovery archive was encrypted and decrypted successfully with the existing
+  backup identity. Temporary plaintext credential captures were removed. This does not establish
+  that the private identity has a verified off-device copy.
+
+This verifies plan-only CI, not firewall hardening or unattended private SSH. Those separate gates
+remain in [SSH firewall cutover](ssh-cutover.md) and [State recovery](state-recovery.md).
 
 ## Offline validation
 

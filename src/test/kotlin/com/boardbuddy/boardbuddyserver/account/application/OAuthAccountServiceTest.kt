@@ -18,8 +18,12 @@ import org.junit.jupiter.api.Test
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.util.EnumMap
 
 @DataJpaTest(
@@ -51,6 +55,9 @@ class OAuthAccountServiceTest {
     @Resource
     private lateinit var socialIdentityRepository: SocialIdentityRepository
 
+    @MockitoBean
+    private lateinit var accountDeletionService: AccountDeletionService
+
     @Test
     fun firstOAuthLoginCreatesAccountAndSocialIdentity() {
         val result = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
@@ -75,7 +82,7 @@ class OAuthAccountServiceTest {
     }
 
     @Test
-    fun verifiedOAuthLoginReactivatesSoftDeletedAccount() {
+    fun verifiedOAuthLoginReplacesLegacySoftDeletedAccount() {
         val first = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
         val deleted = accountRepository.findById(first.accountId!!).orElseThrow()
         accountProfileRepository.save(
@@ -88,13 +95,20 @@ class OAuthAccountServiceTest {
         deleted.activate()
         deleted.delete()
         accountRepository.saveAndFlush(deleted)
+        doAnswer {
+            socialIdentityRepository.deleteAllByAccountId(deleted.id!!)
+            socialIdentityRepository.flush()
+            accountProfileRepository.deleteById(deleted.id!!)
+            accountProfileRepository.flush()
+        }.whenever(accountDeletionService).eraseLegacyDeletedAccount(deleted.id!!)
 
-        val recovered = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+        val replacement = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
 
-        assertThat(recovered.accountId).isEqualTo(first.accountId)
-        assertThat(recovered.status).isEqualTo(AccountStatus.ACTIVE)
-        assertThat(accountRepository.count()).isEqualTo(1)
+        assertThat(replacement.accountId).isNotEqualTo(first.accountId)
+        assertThat(replacement.status).isEqualTo(AccountStatus.PENDING_PROFILE)
+        assertThat(accountRepository.count()).isEqualTo(2)
         assertThat(socialIdentityRepository.count()).isEqualTo(1)
+        verify(accountDeletionService).eraseLegacyDeletedAccount(deleted.id!!)
     }
 
     @Test

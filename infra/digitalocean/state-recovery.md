@@ -1,5 +1,12 @@
 # Terraform state recovery
 
+See the [operations ledger](operations-ledger.md#credential-and-sensitive-file-register--references-only)
+for credential deadlines, exact sensitive-file references and the full action history. A 2026-10-08
+read-only check confirmed three older plaintext staging-state snapshots still exist locally, with
+file mode `0600` inside a `0700` directory. The newer encrypted helper did not retroactively remove
+them. Verify encrypted recovery and obtain targeted cleanup approval; never broadly delete the
+operator credential/backup directories. No cleanup was performed during this record-keeping review.
+
 ## Verified staging recovery point
 
 On 2026-10-01, state serial `2` for imported Droplet `580147022` was validated, encrypted using the
@@ -20,6 +27,26 @@ matching private `age` identity stays on the operator machine at
 `~/.config/boardbuddy/prod-backup-age-key.txt`; ensure a second recovery copy is stored off-device in
 the approved secret store. That second copy has not been verified. Neither the private identity nor
 backup-bucket credentials belong on staging or in this repo.
+
+### Off-device private identity verification (pending)
+
+The operator identity's permissions and public recipient were rechecked on 2026-10-08. The recipient is
+`age1ku7q97spvrdha3nauu2j67e8j850r0crmvy8u6acrvjx5vvg55qqr9d0ar`. A second copy remains unverified;
+choose an approved password-manager vault or encrypted removable device before copying the private
+identity. Do not upload it to GitHub, either Droplet, the state/archive bucket, or a chat message.
+Copy the existing identity; generating another identity does not recover archives encrypted to this one.
+
+1. Store the existing private identity in the chosen off-device secret store using its secure file or
+   secret facility. Confirm who can access it and how it can be recovered without this laptop.
+2. Retrieve that stored copy into a fresh private temporary directory with restrictive permissions.
+   Do not use the original laptop key for the verification or print either private identity.
+3. Run `age-keygen -y /path/to/retrieved-identity` and compare the public recipient above.
+4. Use the retrieved identity to decrypt a downloaded current production state recovery point as
+   a stream. Check its recorded exact/canonical checksum, serial, lineage and Droplet ID as described
+   below. Never push that state to the live backend as part of this drill.
+5. Remove the temporary retrieved identity and any temporary plaintext after successful verification;
+   retain the off-device copy and record the vault/item or device reference, date and recovery-test
+   result without recording the private key itself.
 
 ## Verified production recovery point
 

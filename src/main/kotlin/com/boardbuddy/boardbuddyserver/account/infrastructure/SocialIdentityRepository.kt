@@ -23,5 +23,6 @@ interface SocialIdentityRepository : JpaRepository<SocialIdentity, Long> {
     ): Optional<Account>
 
     fun findAllByAccountId(accountId: Long): List<SocialIdentity>
+    fun deleteAllByAccountId(accountId: Long)
     fun existsByAccountIdAndProvider(accountId: Long, provider: SocialLoginProvider): Boolean
 }

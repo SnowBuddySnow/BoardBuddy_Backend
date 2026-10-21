@@ -5,6 +5,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.application.PersonalDataExportService
+import com.boardbuddy.boardbuddyserver.account.application.AccountDeletionService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
@@ -33,7 +34,8 @@ class UserController(
     private val phoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val membershipRepository: CrewMembershipRepository,
     private val bookingRepository: ReservationBookingRepository,
-    private val personalDataExportService: PersonalDataExportService
+    private val personalDataExportService: PersonalDataExportService,
+    private val accountDeletionService: AccountDeletionService
 ) {
 
     @GetMapping("/me")
@@ -70,10 +72,8 @@ class UserController(
     }
 
     @DeleteMapping("/me")
-    @Transactional
     fun deleteMe(@CurrentAccount accountId: Long): ApiResponse<Void?> {
-        val account = requireAccount(accountId)
-        account.delete()
+        accountDeletionService.deleteForFreshSignup(accountId)
         return ApiResponse.success(200, "Account deleted", null)
     }
 

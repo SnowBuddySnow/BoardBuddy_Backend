@@ -10,4 +10,5 @@ interface SchoolEmailVerificationChallengeRepository : JpaRepository<SchoolEmail
     fun findByTokenHash(tokenHash: String): Optional<SchoolEmailVerificationChallenge>
     fun countByAccountIdAndCreatedAtAfter(accountId: Long, after: LocalDateTime): Long
     fun findFirstByAccountIdOrderByCreatedAtDesc(accountId: Long): Optional<SchoolEmailVerificationChallenge>
+    fun deleteAllByAccountId(accountId: Long)
 }

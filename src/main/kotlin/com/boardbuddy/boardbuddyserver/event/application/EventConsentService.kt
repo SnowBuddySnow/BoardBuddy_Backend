@@ -23,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepo
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.annotation.Isolation
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URISyntaxException
@@ -260,7 +261,7 @@ class EventConsentService(
         return consentItemRepository.countByEventId(eventId) > 0
     }
 
-    @Transactional(noRollbackFor = [ConsentDeadlineExpiredException::class])
+    @Transactional(noRollbackFor = [ConsentDeadlineExpiredException::class], isolation = Isolation.READ_COMMITTED)
     fun submitResponses(
         accountId: Long,
         eventId: Long,

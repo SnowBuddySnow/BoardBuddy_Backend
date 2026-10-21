@@ -1,5 +1,12 @@
 # BoardBuddy DigitalOcean adoption
 
+Start with the [operations ledger](operations-ledger.md) for the action history, current ownership,
+credential deadlines, recovery gaps and next approval gates. Keep it updated for material operations.
+
+Application rollout is a separate gate: see [event release readiness](../../docs/event-release-readiness.md)
+for staging scenarios, limited-production preparation and incident/rollback safeguards. A clean
+Terraform plan does not validate application behavior or approve a release.
+
 This Terraform root adopts the existing BoardBuddy Droplet without rebuilding it. Its initial
 scope is intentionally narrow: record the existing Droplet in remote state, protect it from
 destruction, and establish a reviewable baseline before managing additional resources.
@@ -10,7 +17,8 @@ repeat the import for staging; use the manual plan workflow to check for drift.
 
 Production adoption completed on 2026-10-06 in its separate backend: the approved tags-only update
 was applied, a locked follow-up plan showed no changes, and the encrypted serial-2 recovery point
-was downloaded and decrypted successfully. GitHub production Terraform secrets remain unconfigured.
+was downloaded and decrypted successfully. Production's approved plan-only GitHub configuration
+was verified on 2026-10-07; its manual plan from `main` passed with no infrastructure changes.
 Production has a larger Droplet and enabled IPv6; do not reuse the staging examples or repeat its import. See
 [Production adoption](production-adoption.md) for the evidence and remaining approval gates.
 
@@ -75,8 +83,9 @@ Configure these variables in `staging` before using the manual plan workflow:
 The `staging` Environment allows branches `develop` and `main` (verified 2026-10-01). After the
 workflow is merged to the default `main` branch, dispatch it from `main` with `environment=staging`.
 This policy permits other workflows on `main` to request staging Environment secrets too. Production
-is now imported in its own state, but GitHub planning remains unconfigured pending separate approval
-to install the production Terraform variables and secrets.
+is imported in its own state, and its separately approved plan-only configuration is now verified.
+Production still allows only `main`; see [Production adoption](production-adoption.md#verified-production-github-plan)
+for the successful run, credential scope and rotation deadlines.
 
 | Variable | Staging value |
 | --- | --- |
@@ -129,9 +138,10 @@ renaming, or moving the Droplet. Small in-place metadata changes such as adding 
 
 Both existing Droplets are now adopted with clean baseline plans. Remaining reviewed stages:
 
-1. authorize production's plan-only GitHub Environment credentials and verify its manual workflow;
-2. replace the shared open-SSH firewall with restricted per-environment policy;
-3. add Reserved IPs and update DNS deliberately;
+1. verify an off-device copy of the existing recovery identity in an approved secret store;
+2. establish tested operator and unattended CI access, then replace the shared open-SSH firewall
+   with restricted per-environment policy;
+3. consider Reserved IPs and update DNS deliberately;
 4. design persistent database storage and migration before attaching a volume;
 5. decide whether to enable paid automated Droplet backups in addition to database backups; and
 6. adapt the existing hardened cloud-init configuration only for future Droplet replacement, never
