@@ -789,6 +789,42 @@ service identity. An approval for one phase did not authorize later applies, sec
   Owner-skipped live journeys remain SKIPPED-OWNER; missing Vercel trigger remains undiagnosed.
   **Staging release complete; production NO-GO.**
 
+### Staging safeguard release requested — 2026-10-22, Asia/Seoul (publication pending)
+
+- **Actor/authority:** owner requested **“deploy to stg and audit”** after local reservation-hold,
+  event and mobile regressions passed. Scope is checked develop publication, backend-first staging
+  release, Vercel staging and deployed audit. No main merge/production release, recruitment,
+  infrastructure/secret/policy change, new identity/role, real message/payment or skipped applicant
+  execution is inferred. Earlier production-day/audit records remain preserved in the older local
+  staging-release checkout; this entry does not overwrite or claim to republish those records.
+- **Prepared:** backend application commit `998896d`, `fix: enforce reservation hold and event
+  admission guards`; web commit `982857d`, `fix: hold season reservations and harden mobile event
+  flows`. Isolated `fix/browser-audit-guards` branches; original dirty worktrees and untracked older
+  frontend screenshots preserved. Local evidence: 130 backend test-task + 81 real-MySQL integration
+  tests, 180 frontend tests in UTC/LA, typecheck/lint/build/budget and five-width synthetic browser
+  checks. Desired SQL/Atlas/Compose/workflow/release scripts unchanged; stable volume and normal
+  backup/dry-run/apply/convergence/image/health ordering remain mandatory.
+- **Fresh read-only baseline:** staging API healthy at
+  `306c1c794a2de4fd3ffac35ce4f00e47f2be9989`; production API healthy at
+  `efa8ee536267524edc78db546b745b4bb73cb80d`. Neither application was redeployed in preparation.
+- **Blocker:** GitHub CLI login returns HTTP 401; private backend fetch did not complete. Connected
+  GitHub integration can read its profile but returns 404 for this private repository. No token
+  extraction, new access, permission expansion or authentication-policy bypass attempted. Owner
+  asked to reauthenticate the existing CLI; terminal-panel open request queued, not assumed open.
+- **Status/follow-up:** local release documentation is being packaged; no push, PR, merge, hosted
+  deployment, live fixture mutation or deployed-patch audit completed. Restore existing GitHub auth,
+  refetch/review both remote branches, run hosted gates and release only staging. Backend guard
+  must precede UI hiding. Rolling back to an unguarded backend can reopen reservations; preserve
+  the hold and newer consent/payment data. See [release/audit record](../../docs/staging-guard-release-2026-10-22.md).
+- **Correction/continuation:** after owner pointed out that existing resources should be reused,
+  regular-browser access to the private repository was verified. Develop head is `5cf0279`; an
+  isolated feature branch was created from it. CLI refresh of its existing broad grant was blocked
+  by automated action review and canceled; no replacement token or additional access authorized.
+  Extension upload required file access that was not enabled; native picker interaction failed and
+  its owned tab was closed. Publication proceeds through the normal repository editor, not credential
+  extraction or an authentication-policy bypass. Browser commit IDs differ from local prepared IDs;
+  exact file-content verification and hosted checks remain required before any develop merge.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
