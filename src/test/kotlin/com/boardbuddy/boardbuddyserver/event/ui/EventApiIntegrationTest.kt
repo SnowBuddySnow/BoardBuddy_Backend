@@ -226,6 +226,56 @@ class EventApiIntegrationTest {
     private fun participant(id: Long, who: Account = member) = participants.findByEventIdAndAccountId(id, who.id!!).orElseThrow()
 
     @Test
+    fun newAdmissionsCloseExactlyAtStartButExistingApplicationRetriesAreStable() {
+        val id = createEvent(capacity = 4)
+        val existing = data(join(id)).path("id").asLong()
+        clock.advance(Duration.ofDays(1).minusSeconds(1))
+        join(id, other) // One second before the Korean start time is still valid.
+        clock.advance(Duration.ofSeconds(1))
+        val late = account()
+        mvc.perform(post("/api/events/{id}/join", id).header("Authorization", bearer(late)))
+            .andExpect(status().isBadRequest)
+        assertThat(participants.findByEventIdAndAccountId(id, late.id!!)).isEmpty
+        assertThat(data(join(id)).path("id").asLong()).isEqualTo(existing)
+        clock.advance(Duration.ofDays(2))
+        mvc.perform(post("/api/events/{id}/join", id).header("Authorization", bearer(late)))
+            .andExpect(status().isBadRequest)
+        assertThat(data(join(id)).path("id").asLong()).isEqualTo(existing)
+    }
+
+    @Test
+    fun ordinaryEditsPreserveConsentIdentityAndEvidenceAndRejectDocumentChanges() {
+        val id = createEvent(capacity = 2)
+        configureConsent(id)
+        join(id)
+        submit(id, responseCommands(id))
+        fun configuration() = data(mvc.perform(get("/api/dashboard/events/{id}/consents", id)
+            .header("Authorization", bearer(owner))).andExpect(status().isOk).andReturn())
+        val before = configuration()
+        assertThat(before.path("configurationLocked").asBoolean()).isTrue()
+        mvc.perform(patch("/api/dashboard/events/{id}", id).header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(mapOf(
+                "title" to "Ordinary title edit", "startsAt" to now().plusDays(1).toString(),
+                "capacity" to 2, "visibilityType" to "PUBLIC", "joinPolicy" to "INSTANT", "kusbfAssociated" to false))))
+            .andExpect(status().isOk)
+        configureConsent(id) // Exact resubmission must be a no-op, not a destructive replacement.
+        assertThat(configuration().path("items")).isEqualTo(before.path("items"))
+        val evidence = sheet(id).path("responses")
+        val changed = mapOf("consentWindowMinutes" to 10, "items" to listOf(mapOf(
+            "category" to "OTHER", "title" to "Changed", "content" to "Changed document",
+            "responseType" to "CHECKBOX", "required" to true, "displayOrder" to 0)))
+        mvc.perform(put("/api/dashboard/events/{id}/consents", id).header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(changed)))
+            .andExpect(status().isBadRequest)
+        assertThat(configuration().path("items")).isEqualTo(before.path("items"))
+        assertThat(sheet(id).path("responses")).isEqualTo(evidence)
+        mvc.perform(post("/api/events/{id}/cancel", id).header("Authorization", bearer(member)))
+            .andExpect(status().isOk)
+        assertThat(configuration().path("configurationLocked").asBoolean()).isTrue()
+        configureConsent(id) // Cancellation does not unlock or replace historical documents.
+    }
+
+    @Test
     @DisplayName("EV-A18: sequential configuration repairs the exact partial DRAFT and persists both documents")
     fun partialDraftConfigurationCanBeReconciledWithoutRecreatingEvent() {
         val id = createEvent(open = false)
