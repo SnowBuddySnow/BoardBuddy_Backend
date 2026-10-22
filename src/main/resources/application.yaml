@@ -32,6 +32,8 @@ logging:
     com.boardbuddy: INFO  # 애플리케이션 로그는 INFO 레벨
 
 boardbuddy:
+  features:
+    season-house-reservations-enabled: false
   build:
     revision: ${APP_REVISION:local}
   web:
