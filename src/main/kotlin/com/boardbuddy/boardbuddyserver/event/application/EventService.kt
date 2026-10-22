@@ -115,6 +115,7 @@ class EventService(
     }
 
     fun canJoinEvent(user: Account, event: Event): Boolean {
+        if (!LocalDateTime.now(clock).isBefore(event.startsAt)) return false
         if (event.status != EventStatus.OPEN) {
             return false
         }
@@ -222,6 +223,11 @@ class EventService(
             )
         ) {
             return existing
+        }
+
+        // Existing applications above remain idempotently readable; no new admissions at/after start.
+        if (!LocalDateTime.now(clock).isBefore(event.startsAt)) {
+            throw IllegalStateException("Event applications have closed because the event has started")
         }
 
         val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)

@@ -766,13 +766,15 @@ class EventsController(
 
     data class ConsentConfigurationResponse(
         val consentWindowMinutes: Int?,
-        val items: List<ConsentItemResponse>
+        val items: List<ConsentItemResponse>,
+        val configurationLocked: Boolean
     ) {
         companion object {
             fun from(configuration: EventConsentService.ConsentConfiguration): ConsentConfigurationResponse {
                 return ConsentConfigurationResponse(
                     configuration.consentWindowMinutes,
-                    configuration.items.map { ConsentItemResponse.from(it) }
+                    configuration.items.map { ConsentItemResponse.from(it) },
+                    configuration.configurationLocked
                 )
             }
         }

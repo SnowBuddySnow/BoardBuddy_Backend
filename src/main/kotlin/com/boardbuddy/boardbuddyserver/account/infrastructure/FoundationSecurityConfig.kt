@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.infrastructure
 
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.common.config.WebCorsProperties
+import com.boardbuddy.boardbuddyserver.common.config.FeatureAvailabilityProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -18,11 +19,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 import tools.jackson.databind.ObjectMapper
 
 @Configuration
-@EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class)
+@EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class, FeatureAvailabilityProperties::class)
 class FoundationSecurityConfig(
     private val jwtAuthenticationFilter: FoundationJwtAuthenticationFilter,
     private val objectMapper: ObjectMapper,
-    private val webCorsProperties: WebCorsProperties
+    private val webCorsProperties: WebCorsProperties,
+    private val features: FeatureAvailabilityProperties
 ) {
 
     @Bean
@@ -35,6 +37,17 @@ class FoundationSecurityConfig(
             .cors { cors -> cors.configurationSource(corsConfigurationSource) }
             .sessionManagement { session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests { auth ->
+                if (!features.seasonHouseReservationsEnabled) {
+                    // Deny every method and role, including direct member/guest/admin requests.
+                    // Do not block crew/profile APIs needed by the event-only release.
+                    auth.requestMatchers(
+                        "/api/crews/*/reservations", "/api/crews/*/reservations/**",
+                        "/api/crews/*/calendar", "/api/crews/*/calendar/**",
+                        "/api/crews/*/usage-statistics", "/api/users/me/reservations",
+                        "/api/reservations", "/api/reservations/**",
+                        "/api/guests", "/api/guests/**"
+                    ).denyAll()
+                }
                 auth
                     .requestMatchers(
                         "/api/auth/**",
@@ -47,6 +60,11 @@ class FoundationSecurityConfig(
                     .anyRequest().authenticated()
             }
             .exceptionHandling { exception ->
+                exception.accessDeniedHandler { _, response, _ ->
+                    response.status = 403
+                    response.contentType = MediaType.APPLICATION_JSON_VALUE
+                    objectMapper.writeValue(response.writer, ApiResponse.error<Any>(403, "Access is not available"))
+                }
                 exception.authenticationEntryPoint { _, response, _ ->
                     response.status = 401
                     response.contentType = MediaType.APPLICATION_JSON_VALUE
