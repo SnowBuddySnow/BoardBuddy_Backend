@@ -53,7 +53,8 @@ import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@SpringBootTest
+// Retain legacy reservation contract coverage; separate tests exercise the release default OFF.
+@SpringBootTest(properties = ["boardbuddy.features.season-house-reservations-enabled=true"])
 @AutoConfigureMockMvc
 class FoundationApiIntegrationTest {
 

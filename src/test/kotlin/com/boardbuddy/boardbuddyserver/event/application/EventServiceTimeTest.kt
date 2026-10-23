@@ -14,6 +14,8 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import java.time.Clock
@@ -69,6 +71,15 @@ class EventServiceTimeTest {
             participantConsentRepository,
             consentService
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["2035-08-18T00:59:59Z", "2035-08-18T01:00:00Z", "2035-08-18T01:00:01Z"])
+    fun admissionClosesAtTheExactKoreanStartTime(instant: String) {
+        val service = serviceWith(Clock.fixed(Instant.parse(instant), SEOUL))
+        assertThat(service.canJoinEvent(Account(id = 1L, isPlatformAdmin = true),
+            joinableEvent(LocalDateTime.of(2035, 8, 17, 22, 31))))
+            .isEqualTo(instant == "2035-08-18T00:59:59Z")
     }
 
     private fun joinableEvent(applicationStartsAt: LocalDateTime): Event {
