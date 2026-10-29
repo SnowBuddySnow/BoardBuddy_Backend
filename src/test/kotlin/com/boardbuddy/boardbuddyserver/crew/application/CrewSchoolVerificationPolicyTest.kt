@@ -49,7 +49,7 @@ class CrewSchoolVerificationPolicyTest {
     fun unverifiedAccountCannotApplyWhenCrewRequiresSchoolVerification() {
         val applicant = account(1L, UniversityVerificationStatus.NOT_VERIFIED)
         val crew = crew(true)
-        prepareCrewLookup(applicant, crew)
+        prepareApplicationLookup(applicant, crew)
 
         assertThatThrownBy { service.apply(applicant.id!!, crew.id!!, "1234") }
             .isInstanceOf(IllegalStateException::class.java)
@@ -61,8 +61,8 @@ class CrewSchoolVerificationPolicyTest {
     fun verifiedAccountCanApplyWhenCrewRequiresSchoolVerification() {
         val applicant = account(1L, UniversityVerificationStatus.VERIFIED)
         val crew = crew(true)
-        prepareCrewLookup(applicant, crew)
-        `when`(membershipRepository.findByAccountAndStatus(applicant, CrewMembershipStatus.ACTIVE))
+        prepareApplicationLookup(applicant, crew)
+        `when`(membershipRepository.findForCrewJoin(applicant, CrewMembershipStatus.ACTIVE))
             .thenReturn(Optional.empty())
         `when`(
             applicationRepository.existsByAccountAndCrewAndStatus(
@@ -91,6 +91,7 @@ class CrewSchoolVerificationPolicyTest {
         )
         prepareManagerLookup(manager, crew, managerMembership)
         `when`(applicationRepository.findById(application.id!!)).thenReturn(Optional.of(application))
+        `when`(accountRepository.findForCrewJoin(applicant.id!!)).thenReturn(Optional.of(applicant))
         prepareClock()
 
         assertThatThrownBy {
@@ -123,6 +124,11 @@ class CrewSchoolVerificationPolicyTest {
 
     private fun prepareCrewLookup(account: Account, crew: CoreCrew) {
         `when`(accountRepository.findById(account.id!!)).thenReturn(Optional.of(account))
+        `when`(crewRepository.findById(crew.id!!)).thenReturn(Optional.of(crew))
+    }
+
+    private fun prepareApplicationLookup(account: Account, crew: CoreCrew) {
+        `when`(accountRepository.findForCrewJoin(account.id!!)).thenReturn(Optional.of(account))
         `when`(crewRepository.findById(crew.id!!)).thenReturn(Optional.of(crew))
     }
 

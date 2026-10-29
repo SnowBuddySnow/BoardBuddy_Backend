@@ -14,6 +14,11 @@ interface MembershipApplicationRepository : JpaRepository<MembershipApplication,
         status: MembershipApplicationStatus
     ): List<MembershipApplication>
     fun findByIdAndAccount(id: Long, account: Account): Optional<MembershipApplication>
+    fun findAllByAccountAndCrewAndStatus(
+        account: Account,
+        crew: CoreCrew,
+        status: MembershipApplicationStatus
+    ): List<MembershipApplication>
     fun existsByAccountAndCrewAndStatus(
         account: Account,
         crew: CoreCrew,
