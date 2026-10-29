@@ -23,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -43,6 +44,9 @@ class CrewService(
     private val clock: Clock
 ) {
 
+    @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
+    private var schoolVerificationEnforcementEnabled: Boolean = false
+
     @Transactional(readOnly = true)
     fun getCrew(accountId: Long, crewId: Long): CrewView {
         val account = requireAccount(accountId)
@@ -62,7 +66,7 @@ class CrewService(
             .map { it.displayName }
             .findFirst()
             .orElse("")
-        return CrewView.from(crew, currentMembership, captainName, memberships.size)
+        return CrewView.from(crew, currentMembership, captainName, memberships.size, schoolVerificationEnforcementEnabled)
     }
 
     @Transactional(readOnly = true)
@@ -119,7 +123,8 @@ class CrewService(
         }.map { crew ->
             CrewDiscoveryView.from(
                 crew,
-                membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)
+                membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE),
+                schoolVerificationEnforcementEnabled
             )
         }
     }
@@ -256,7 +261,7 @@ class CrewService(
             command.reservationPeriodLimitDays,
             command.dailyCapacity,
             command.capacityLimited,
-            command.schoolVerificationRequired,
+            if (schoolVerificationEnforcementEnabled) command.schoolVerificationRequired else null,
             command.verifiedSchoolAutoJoinEnabled
         )
     }
@@ -433,7 +438,7 @@ class CrewService(
     }
 
     private fun requireSchoolVerificationIfConfigured(account: Account, crew: CoreCrew) {
-        if (!crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
+        if (schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
             account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
             throw IllegalStateException("School verification is required to join this crew")
         }
@@ -494,10 +499,13 @@ class CrewService(
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
         val schoolVerificationRequired: Boolean,
-        val verifiedSchoolAutoJoinEnabled: Boolean
+        val verifiedSchoolAutoJoinEnabled: Boolean,
+        val schoolVerificationEnforcementEnabled: Boolean = false,
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
     ) {
         companion object {
-            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int): CrewView {
+            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int,
+                     schoolVerificationEnforcementEnabled: Boolean = false): CrewView {
                 return CrewView(
                     crewId = crew.id,
                     crew_id = crew.id,
@@ -524,8 +532,10 @@ class CrewService(
                     isCapacityLimited = java.lang.Boolean.TRUE == crew.capacityLimited,
                     kusbfAssociated = crew.isKusbfAssociated(),
                     seasonHouseActive = crew.isSeasonHouseActive(),
-                    schoolVerificationRequired = crew.isSchoolVerificationRequired(),
-                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled
+                    schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
+                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
+                    schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
                 )
             }
         }
@@ -620,10 +630,12 @@ class CrewService(
         val memberCount: Long,
         val profileImageUrl: String?,
         val schoolVerificationRequired: Boolean,
-        val verifiedSchoolAutoJoinEnabled: Boolean
+        val verifiedSchoolAutoJoinEnabled: Boolean,
+        val schoolVerificationEnforcementEnabled: Boolean = false,
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
     ) {
         companion object {
-            fun from(crew: CoreCrew, memberCount: Long): CrewDiscoveryView {
+            fun from(crew: CoreCrew, memberCount: Long, schoolVerificationEnforcementEnabled: Boolean = false): CrewDiscoveryView {
                 return CrewDiscoveryView(
                     crewId = crew.id,
                     crewCode = crew.publicCode ?: "",
@@ -632,8 +644,10 @@ class CrewService(
                     schoolName = crew.affiliatedSchool?.name,
                     memberCount = memberCount,
                     profileImageUrl = crew.profileImageUrl,
-                    schoolVerificationRequired = crew.isSchoolVerificationRequired(),
-                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled
+                    schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
+                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
+                    schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
                 )
             }
         }

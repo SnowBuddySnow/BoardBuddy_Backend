@@ -18,6 +18,8 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBoo
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.BeforeEach
+import org.springframework.test.util.ReflectionTestUtils
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.InjectMocks
 import org.mockito.Mock
@@ -44,6 +46,11 @@ class CrewSchoolVerificationPolicyTest {
     @Mock lateinit var bookingRepository: ReservationBookingRepository
     @Mock lateinit var clock: Clock
     @InjectMocks lateinit var service: CrewService
+
+    @BeforeEach
+    fun enableEnforcementForLegacyPolicyCoverage() {
+        ReflectionTestUtils.setField(service, "schoolVerificationEnforcementEnabled", true)
+    }
 
     @Test
     fun unverifiedAccountCannotApplyWhenCrewRequiresSchoolVerification() {
