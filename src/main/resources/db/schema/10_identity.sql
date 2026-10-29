@@ -1,5 +1,15 @@
 -- Identity and authentication. Managed declaratively by Atlas.
 
+CREATE TABLE signup_policy (
+    id BIGINT NOT NULL,
+    regular_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    student_enabled TINYINT(1) NOT NULL DEFAULT 1,
+    version BIGINT NOT NULL DEFAULT 0,
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT chk_signup_policy_singleton CHECK (id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `accounts` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `public_code` char(11) COLLATE utf8mb4_unicode_ci NOT NULL,

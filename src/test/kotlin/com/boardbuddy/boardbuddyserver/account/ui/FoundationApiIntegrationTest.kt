@@ -9,6 +9,8 @@ import com.boardbuddy.boardbuddyserver.account.domain.SchoolAlias
 import com.boardbuddy.boardbuddyserver.account.domain.SchoolEmailDomain
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
@@ -100,6 +102,9 @@ class FoundationApiIntegrationTest {
     @MockitoBean
     private lateinit var developerAccess: SchoolManagementDeveloperAccess
 
+    @Autowired
+    private lateinit var signupPolicyRepository: SignupPolicyRepository
+
     @Test
     fun configuredWebOriginCanSendCredentialedApiRequests() {
         mockMvc.perform(
@@ -132,6 +137,7 @@ class FoundationApiIntegrationTest {
 
     @Test
     fun accountRequestLifecyclePersistsThroughControllerServiceAndMySql() {
+        signupPolicyRepository.saveAndFlush(SignupPolicy(regularEnabled = true))
         `when`(oauthProviderClient.fetchUserInfo(SocialLoginProvider.KAKAO, "provider-access-token"))
             .thenReturn(
                 OAuthProviderUserInfo(

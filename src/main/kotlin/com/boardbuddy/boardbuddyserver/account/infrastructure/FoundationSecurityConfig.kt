@@ -49,6 +49,7 @@ class FoundationSecurityConfig(
                     ).denyAll()
                 }
                 auth
+                    .requestMatchers(HttpMethod.GET, "/api/signup-policy").permitAll()
                     .requestMatchers(
                         "/api/auth/**",
                         "/api/accounts/school-email-verifications/activate",
