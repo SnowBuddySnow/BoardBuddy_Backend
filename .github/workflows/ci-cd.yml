@@ -63,6 +63,12 @@ jobs:
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
 
+      - name: Test Readiness Handoff and Recovery
+        run: |
+          export CADDY_BINARY=$(bash ops/deploy/test/install-caddy.sh)
+          test -x "$CADDY_BINARY"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
+
   deploy:
     name: Build & Deploy
     needs: verify
@@ -152,8 +158,10 @@ jobs:
         run: |
           install -d .deploy-bundle/src/main/resources/db/schema
           install -d .deploy-bundle/ops/backup
+          install -d .deploy-bundle/ops/deploy
           cp docker-compose.yml atlas.hcl .deploy-bundle/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
+          cp ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
           cp \
             ops/backup/boardbuddy-r2-backup.service \
             ops/backup/boardbuddy-r2-backup.sh \
