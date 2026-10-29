@@ -115,6 +115,7 @@ class EventService(
     }
 
     fun canJoinEvent(user: Account, event: Event): Boolean {
+        if (!hasGroupizeAdmission(user, event)) return false
         if (!LocalDateTime.now(clock).isBefore(event.startsAt)) return false
         if (event.status != EventStatus.OPEN) {
             return false
@@ -131,8 +132,10 @@ class EventService(
         if (!canViewEvent(user, event)) {
             return false
         }
-        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
-        if (occupiedCount >= event.capacity) {
+        val occupiedCount = if (event.groupizeEnabled) {
+            participantRepository.countByEventIdAndStatusIn(event.id!!, GroupizeService.ACTIVE_POOL)
+        } else participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        if (event.capacityLimited && occupiedCount >= event.capacity) {
             return false
         }
         if (isCrewLimitReached(user, event)) {
@@ -180,11 +183,13 @@ class EventService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
         val user = getAccount(accountId)
-        val event = eventRepository.findByIdForUpdate(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
 
         if (!canViewEvent(user, event)) {
             throw ResourceNotFoundException("Event not found")
+        }
+        if (!hasGroupizeAdmission(user, event)) {
+            throw ForbiddenException("Join the parent event and wait for a subevent assignment")
         }
 
         if (!meetsEventCrewRequirements(user, event)) {
@@ -230,8 +235,10 @@ class EventService(
             throw IllegalStateException("Event applications have closed because the event has started")
         }
 
-        val occupiedCount = participantRepository.countCapacityOccupyingByEventId(event.id!!)
-        if (occupiedCount >= event.capacity) {
+        val occupiedCount = if (event.groupizeEnabled) {
+            participantRepository.countByEventIdAndStatusIn(event.id!!, GroupizeService.ACTIVE_POOL)
+        } else participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        if (event.capacityLimited && occupiedCount >= event.capacity) {
             throw IllegalStateException("Event capacity exceeded")
         }
 
@@ -283,11 +290,10 @@ class EventService(
         return participantRepository.save(participant)
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun cancelParticipation(accountId: Long, eventId: Long): EventParticipant {
         val user = getAccount(accountId)
-        val event = eventRepository.findById(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
 
         if (!canViewEvent(user, event)) {
             throw ResourceNotFoundException("Event not found")
@@ -301,6 +307,15 @@ class EventService(
             throw ForbiddenException("You cannot cancel membership if you were removed")
         }
 
+        if (event.groupizeEnabled) {
+            participantRepository.findByEventParentEventIdAndAccountId(eventId, accountId).forEach { child ->
+                if (child.status in GroupizeService.ACTIVE_POOL) {
+                    child.cancel()
+                    child.cancellationReason = "PARENT_APPLICATION_CANCELLED"
+                    consentService.discardDrafts(child.id)
+                }
+            }
+        }
         participant.cancel()
         consentService.discardDrafts(participant.id)
         return participantRepository.save(participant)
@@ -341,13 +356,14 @@ class EventService(
             locationName = command.locationName,
             locationAddress = command.locationAddress,
             capacity = command.capacity,
-            crewMemberLimit = validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType),
+            crewMemberLimit = validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType, command.capacityLimited ?: true),
             kusbfAssociated = normalizeKusbfAssociated(command.kusbfAssociated),
             status = EventStatus.DRAFT,
             visibilityType = command.visibilityType,
             joinPolicy = command.joinPolicy,
             createdByUserId = user.id!!,
-            organizerGroup = group
+            organizerGroup = group,
+            capacityLimited = command.capacityLimited ?: true
         )
 
         val saved = eventRepository.save(event)
@@ -395,11 +411,10 @@ class EventService(
         return event
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun updateEvent(accountId: Long, eventId: Long, command: UpdateEventCommand): Event {
         val user = getAccount(accountId)
-        val event = eventRepository.findById(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
 
         if (!canEditEvent(user, event)) {
             throw ForbiddenException("You do not have permission to edit this event")
@@ -420,6 +435,15 @@ class EventService(
             )
         }
 
+        if (command.organizerGroupId != null && command.organizerGroupId != event.organizerGroup.id &&
+            (event.parentEvent != null || eventRepository.existsByParentEventId(eventId))) {
+            throw IllegalStateException("Grouped events must retain their organizer group")
+        }
+        val limited = command.capacityLimited ?: event.capacityLimited
+        val occupied = if (event.groupizeEnabled) participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
+            else participantRepository.countCapacityOccupyingByEventId(eventId)
+        require(!limited || command.capacity >= occupied) { "Capacity is below the current participant count" }
+        event.capacityLimited = limited
         var group = event.organizerGroup
         if (command.organizerGroupId != null && command.organizerGroupId != group.id) {
             group = organizerGroupService.requireGroup(command.organizerGroupId)
@@ -439,7 +463,7 @@ class EventService(
             command.locationName,
             command.locationAddress,
             command.capacity,
-            validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType),
+            validateCrewMemberLimit(command.crewMemberLimit, command.capacity, command.visibilityType, event.capacityLimited),
             normalizeKusbfAssociated(command.kusbfAssociated),
             command.visibilityType,
             command.joinPolicy,
@@ -468,6 +492,9 @@ class EventService(
         if (!canDeleteEvent(user, event)) {
             throw ForbiddenException("You do not have permission to delete this event")
         }
+        if (event.parentEvent != null || eventRepository.existsByParentEventId(eventId)) {
+            throw IllegalStateException("Grouped events must be closed or cancelled instead of deleted")
+        }
         if (participantConsentRepository.existsByConsentItemEventId(eventId)) {
             throw IllegalStateException(
                 "Events with consent evidence cannot be deleted; close or archive the event instead"
@@ -493,8 +520,7 @@ class EventService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun updateParticipantStatus(accountId: Long, eventId: Long, targetUserId: Long, newStatus: ParticipantStatus): EventParticipant {
         val user = getAccount(accountId)
-        val event = eventRepository.findByIdForUpdate(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
 
         if (!canEditEvent(user, event)) {
             throw ForbiddenException("You do not have permission to manage participants")
@@ -502,6 +528,10 @@ class EventService(
 
         val participant = participantRepository.findByEventIdAndAccountIdForUpdate(eventId, targetUserId)
             .orElseThrow { ResourceNotFoundException("Participant not found") }
+
+        if (newStatus == ParticipantStatus.JOINED && !hasGroupizeAdmission(participant.account, event)) {
+            throw ForbiddenException("A current parent application and subevent assignment are required")
+        }
 
         if (newStatus == ParticipantStatus.JOINED &&
             participant.consentCompletedAt == null &&
@@ -512,13 +542,23 @@ class EventService(
 
         if (newStatus == ParticipantStatus.JOINED && participant.status != ParticipantStatus.JOINED) {
             val occupiedCount = participantRepository.countCapacityOccupyingByEventId(eventId)
-            if (occupiedCount >= event.capacity) {
+            if (event.capacityLimited && occupiedCount >= event.capacity) {
                 throw IllegalStateException("Event capacity exceeded")
             }
             validateCrewCapacity(participant.account, event)
         }
 
         participant.status = newStatus
+        if (event.groupizeEnabled && newStatus in listOf(ParticipantStatus.CANCELLED, ParticipantStatus.REMOVED)) {
+            participantRepository.findByEventParentEventIdAndAccountId(eventId, targetUserId).forEach { child ->
+                if (child.status in GroupizeService.ACTIVE_POOL) {
+                    child.cancel()
+                    child.status = newStatus
+                    child.cancellationReason = "PARENT_APPLICATION_CANCELLED"
+                    consentService.discardDrafts(child.id)
+                }
+            }
+        }
         if (newStatus == ParticipantStatus.JOINED) {
             participant.initializePaymentStatus(event.isPaymentRequired())
         }
@@ -576,8 +616,7 @@ class EventService(
         chatInstructions: String?
     ): Event {
         val user = getAccount(accountId)
-        val event = eventRepository.findById(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
         if (!canEditEvent(user, event)) {
             throw ForbiddenException("You do not have permission to edit chat access")
         }
@@ -598,6 +637,9 @@ class EventService(
 
     @Transactional(readOnly = true)
     fun getJoinedCount(eventId: Long): Long {
+        if (eventRepository.findById(eventId).orElse(null)?.groupizeEnabled == true) {
+            return participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
+        }
         return participantRepository.countCapacityOccupyingByEventId(eventId)
     }
 
@@ -638,6 +680,20 @@ class EventService(
             LocalDateTime.now(clock).isBefore(event.applicationStartsAt)
     }
 
+    private fun lockForMutation(eventId: Long): Event {
+        eventRepository.findParentId(eventId).orElse(null)?.let {
+            eventRepository.findByIdForUpdate(it).orElseThrow { ResourceNotFoundException("Parent event not found") }
+        }
+        return eventRepository.findByIdForUpdate(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
+    }
+
+    private fun hasGroupizeAdmission(user: Account, event: Event): Boolean {
+        val parent = event.parentEvent ?: return true
+        return participantRepository.hasGroupizeAssignment(event.id!!, user.id!!) &&
+            participantRepository.existsByEventIdAndAccountIdAndStatusIn(parent.id!!, user.id!!,
+                listOf(ParticipantStatus.JOINED, ParticipantStatus.PENDING))
+    }
+
     private fun isAfterPaymentDeadline(event: Event): Boolean {
         return event.isPaymentRequired() &&
             event.paymentDeadlineAt != null &&
@@ -669,14 +725,14 @@ class EventService(
         }
     }
 
-    private fun validateCrewMemberLimit(crewMemberLimit: Int?, capacity: Int, visibilityType: VisibilityType): Int? {
+    private fun validateCrewMemberLimit(crewMemberLimit: Int?, capacity: Int, visibilityType: VisibilityType, capacityLimited: Boolean = true): Int? {
         if (crewMemberLimit == null) {
             return null
         }
         if (visibilityType != VisibilityType.PUBLIC && visibilityType != VisibilityType.CREW_LIMITED) {
             throw IllegalArgumentException("Crew member limit is only available for public or crew-limited parties")
         }
-        if (crewMemberLimit < 1 || crewMemberLimit > capacity) {
+        if (crewMemberLimit < 1 || (capacityLimited && crewMemberLimit > capacity)) {
             throw IllegalArgumentException("Crew member limit must be between 1 and event capacity")
         }
         return crewMemberLimit
@@ -718,7 +774,8 @@ class EventService(
         val kusbfAssociated: Boolean?,
         val visibilityType: VisibilityType,
         val joinPolicy: JoinPolicy,
-        val organizerGroupId: Long
+        val organizerGroupId: Long,
+        val capacityLimited: Boolean? = null
     )
 
     data class UpdateEventCommand(
@@ -737,7 +794,8 @@ class EventService(
         val visibilityType: VisibilityType?,
         val joinPolicy: JoinPolicy?,
         val organizerGroupId: Long?,
-        val status: EventStatus?
+        val status: EventStatus?,
+        val capacityLimited: Boolean? = null
     ) {
         fun isStatusOnly(): Boolean {
             return status != null &&
@@ -755,7 +813,7 @@ class EventService(
                 kusbfAssociated == null &&
                 visibilityType == null &&
                 joinPolicy == null &&
-                organizerGroupId == null
+                organizerGroupId == null && capacityLimited == null
         }
     }
 }

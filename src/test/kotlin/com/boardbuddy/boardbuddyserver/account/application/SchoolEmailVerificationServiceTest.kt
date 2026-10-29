@@ -56,6 +56,7 @@ class SchoolEmailVerificationServiceTest {
         sender.email = null
         sender.code = null
         sender.link = null
+        sender.failDelivery = false
     }
 
     @Test
@@ -140,6 +141,58 @@ class SchoolEmailVerificationServiceTest {
             .isEqualTo(1)
     }
 
+    @Test
+    fun unavailableOptionalDeliveryDoesNotBlockOnboardingOrLeaveAnUnsentChallenge() {
+        val account = student("student@university.ac.kr")
+        sender.failDelivery = true
+        assertThat(service.startIfConfigured(account.id!!)).isEmpty
+        assertThat(challenges.count()).isZero
+        assertThat(accounts.findById(account.id!!).orElseThrow().universityVerificationStatus)
+            .isEqualTo(UniversityVerificationStatus.NOT_VERIFIED)
+    }
+
+    @Test
+    fun consumingCodeAlsoInvalidatesTheLinkAndRejectsCodeReplay() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val code = sender.code
+        val token = sender.link!!.substringAfter("token=")
+        service.confirmCode(account.id!!, started.challengeId, code)
+        assertThatThrownBy { service.activate(token) }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, code) }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun expiredProofAndChangedSchoolOrEmailCannotVerifyAnAccount() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val challenge = challenges.findById(started.challengeId).orElseThrow()
+        challenge.expiresAt = java.time.LocalDateTime.now().minusSeconds(1)
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .isInstanceOf(IllegalStateException::class.java)
+        challenge.expiresAt = java.time.LocalDateTime.now().plusMinutes(15)
+        val profile = profiles.findById(account.id!!).orElseThrow()
+        profile.updateEmail("changed@university.ac.kr")
+        assertThatThrownBy { service.activate(sender.link!!.substringAfter("token=")) }
+            .hasMessageContaining("changed")
+        profile.updateEmail("student@university.ac.kr")
+        profile.school = schools.saveAndFlush(School(name = "Other school"))
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .hasMessageContaining("changed")
+    }
+
+    @Test
+    fun resendCooldownAndDailyLimitAreEnforced() {
+        val account = student("student@university.ac.kr")
+        properties.schoolEmailVerification.minRequestIntervalSeconds = 60
+        service.start(account.id!!)
+        assertThatThrownBy { service.start(account.id!!) }.isInstanceOf(IllegalStateException::class.java)
+        properties.schoolEmailVerification.minRequestIntervalSeconds = 0
+        properties.schoolEmailVerification.maxRequestsPerDay = 1
+        assertThatThrownBy { service.start(account.id!!) }.isInstanceOf(IllegalStateException::class.java)
+    }
+
     private fun student(email: String): Account {
         val school = schools.saveAndFlush(School(name = "Test University"))
         domains.saveAndFlush(SchoolEmailDomain(school = school, domain = "university.ac.kr"))
@@ -173,12 +226,14 @@ class SchoolEmailVerificationServiceTest {
         var email: String? = null
         var code: String? = null
         var link: String? = null
+        var failDelivery: Boolean = false
 
         override fun isConfigured(): Boolean {
             return configured
         }
 
         override fun send(email: String, schoolName: String, code: String, activationLink: String, expiresInSeconds: Long) {
+            if (failDelivery) throw com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException("Synthetic transport failure")
             this.email = email
             this.code = code
             this.link = activationLink

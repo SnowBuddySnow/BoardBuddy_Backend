@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ko" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
+  <title>보드버디 이메일 인증 안내</title>
+  <!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+  <style>
+    body, table, td, a { -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
+    table, td { mso-table-lspace:0pt; mso-table-rspace:0pt; }
+    table { border-collapse:collapse; }
+    @media screen and (max-width:600px) {
+      .outer { padding:24px 12px !important; }
+      .inset { padding-left:24px !important; padding-right:24px !important; }
+      .headline { font-size:30px !important; line-height:41px !important; }
+      .code { font-size:36px !important; letter-spacing:7px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;color:#142d49;font-family:'Apple SD Gothic Neo','Malgun Gothic','맑은 고딕','Noto Sans KR',Arial,Helvetica,sans-serif;word-break:keep-all;">
+  <div style="display:none;font-size:1px;color:#f1f5f9;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">보드버디 인증번호는 {{otp}}입니다. 링크로도 바로 인증할 수 있어요. {{expires_in_minutes}}분 안에 인증을 완료해 주세요.</div>
+  <table role="presentation" width="100%" bgcolor="#f1f5f9" style="font-family:'Apple SD Gothic Neo','Malgun Gothic','맑은 고딕','Noto Sans KR',Arial,Helvetica,sans-serif;word-break:keep-all;width:100%;background-color:#f1f5f9;">
+    <tr><td class="outer" align="center" style="padding:48px 20px;">
+      <!--[if mso]><table role="presentation" width="560"><tr><td><![endif]-->
+      <table role="presentation" width="100%" bgcolor="#ffffff" style="width:100%;max-width:560px;background-color:#ffffff;border:1px solid #e0e7ef;border-radius:20px;">
+        <tr><td class="inset" style="padding:32px 40px;border-bottom:1px solid #e8eef4;">
+          <table role="presentation"><tr><td bgcolor="#2369df" style="width:28px;height:28px;background-color:#2369df;border-radius:8px;text-align:center;color:#ffffff;font-size:19px;font-weight:bold;">b</td><td style="padding-left:10px;font-size:17px;font-weight:bold;letter-spacing:-0.5px;">BoardBuddy</td></tr></table>
+        </td></tr>
+        <tr><td class="inset" style="padding:36px 40px 0;">
+          <p style="margin:0 0 16px;font-size:11px;line-height:16px;letter-spacing:0.8px;font-weight:bold;color:#2369df;">보드버디 이메일 인증</p>
+          <h1 class="headline" style="margin:0;font-size:36px;line-height:48px;letter-spacing:-1.2px;font-weight:bold;">이메일 인증을<br>완료해 주세요.</h1>
+          <p style="margin:18px 0 26px;font-size:15px;line-height:24px;color:#5c6d80;">아래 6자리 인증번호를 입력해 주세요.<br>버튼을 눌러 바로 인증할 수도 있어요.</p>
+        </td></tr>
+        <tr><td class="inset" style="padding:0 40px;">
+          <table role="presentation" width="100%" bgcolor="#eaf4ff" style="width:100%;background-color:#eaf4ff;border:1px solid #d4e7fa;border-radius:12px;">
+            <tr><td align="center" style="padding:20px 12px 7px;font-size:10px;line-height:16px;font-weight:bold;letter-spacing:0.8px;color:#52729c;">6자리 인증번호</td></tr>
+            <tr><td class="code" align="center" style="padding:0 4px 16px 12px;font-family:'Courier New',Courier,monospace;font-size:42px;line-height:52px;letter-spacing:9px;font-weight:bold;color:#174a9c;">{{otp}}</td></tr>
+          </table>
+          <p style="margin:12px 0 26px;text-align:center;font-size:12px;line-height:18px;color:#7a8797;">유효시간 {{expires_in_minutes}}분 · 1회 사용</p>
+          <table role="presentation" width="100%"><tr><td width="42%" style="border-top:1px solid #e6ecf2;font-size:1px;line-height:1px;">&nbsp;</td><td align="center" style="font-size:12px;line-height:18px;color:#8190a0;white-space:nowrap;padding:0 12px;">또는</td><td width="42%" style="border-top:1px solid #e6ecf2;font-size:1px;line-height:1px;">&nbsp;</td></tr></table>
+          <p style="margin:22px 0 15px;font-size:14px;line-height:22px;color:#5c6d80;">인증번호 입력 없이 간편하게 인증하려면</p>
+          <table role="presentation" width="100%"><tr><td align="center" bgcolor="#2369df" style="background-color:#2369df;border-radius:9px;mso-padding-alt:16px 24px;">
+            <a href="{{magic_link}}" style="display:block;padding:16px 24px;border:1px solid #2369df;border-radius:9px;font-size:15px;line-height:20px;font-weight:bold;text-decoration:none;color:#ffffff;mso-padding-alt:0;">이메일 인증하기 &rarr;</a>
+          </td></tr></table>
+          <p style="margin:14px 0 28px;font-size:12px;line-height:19px;color:#7a8797;">인증 링크도 {{expires_in_minutes}}분 동안만 사용할 수 있어요.</p>
+        </td></tr>
+        <tr><td class="inset" style="padding:24px 40px 28px;border-top:1px solid #e8eef4;">
+          <p style="margin:0 0 10px;font-size:12px;line-height:20px;color:#7a8797;">버튼이 작동하지 않으면 아래 주소를 복사해 브라우저에 붙여넣어 주세요.</p>
+          <p style="margin:0;font-size:11px;line-height:18px;word-break:break-all;overflow-wrap:anywhere;"><a href="{{magic_link}}" style="color:#2369df;text-decoration:underline;word-break:break-all;">{{magic_link}}</a></p>
+        </td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+      <table role="presentation" width="100%" style="width:100%;max-width:480px;"><tr><td align="center" style="padding:24px 12px 0;font-size:11px;line-height:19px;color:#7a8797;">받는 주소: <span style="word-break:break-all;">{{recipient_email}}</span><br>직접 요청하지 않았다면 이 메일을 무시해 주세요.<br>인증번호와 링크는 다른 사람에게 공유하지 마세요.</td></tr></table>
+    </td></tr>
+  </table>
+</body>
+</html>
