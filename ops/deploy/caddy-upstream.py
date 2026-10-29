@@ -10,14 +10,15 @@ import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 
 def request(admin, payload=None):
     req = Request(admin.rstrip('/') + ('/load' if payload is not None else '/config/'),
                   data=json.dumps(payload).encode() if payload is not None else None,
                   headers={'Content-Type': 'application/json'})
-    with urlopen(req, timeout=10) as response:
+    # Admin configuration stays on loopback even when the host exports HTTP_PROXY.
+    with build_opener(ProxyHandler({})).open(req, timeout=10) as response:
         body = response.read()
     return json.loads(body) if body.strip() else None
 

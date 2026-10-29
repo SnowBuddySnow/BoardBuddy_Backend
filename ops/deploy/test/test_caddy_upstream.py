@@ -182,6 +182,13 @@ class LiveCaddyTest(unittest.TestCase):
                 self.assertEqual(self.config.read_text(), self.original)
                 self.assertEqual(self.http()['backend'], 'primary')
 
+    def test_host_proxy_environment_cannot_redirect_admin_traffic(self):
+        with patch.dict(os.environ, {'http_proxy': 'http://127.0.0.1:1', 'HTTP_PROXY': 'http://127.0.0.1:1',
+                                     'no_proxy': '', 'NO_PROXY': ''}):
+            result = self.helper()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.ports[0]))
+
     def test_persisted_runtime_mismatch_refuses_to_overwrite_either(self):
         for changed in [self.original.replace(f':{self.ports[0]} {{ #', f':{self.ports[1]} {{ #'),
                         self.original.replace('X-Deployment-Test retained', 'X-Deployment-Test edited')]:
