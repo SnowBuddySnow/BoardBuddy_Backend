@@ -2,7 +2,7 @@
 set -euo pipefail
 echo "==> Starting deployment of ${TARGET_IMAGE} (${ENV_NAME})..."
 
-DEPLOY_DIR="/opt/boardbuddy"
+DEPLOY_DIR="${DEPLOY_DIR:-/opt/boardbuddy}"
 cd "${DEPLOY_DIR}"
 
 # Serialize backend and any operator-driven releases on this host.
@@ -23,44 +23,85 @@ case "$(uname -m)" in
     ;;
 esac
 
-# Install the reviewed candidate only after taking the deployment
-# lock. The previous definition and environment remain available
-# for a complete application rollback.
+HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-60}
+HEALTH_SLEEP_SECONDS=${HEALTH_SLEEP_SECONDS:-3}
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-180}
+[[ ${HEALTH_ATTEMPTS} =~ ^[1-9][0-9]*$ && ${HEALTH_SLEEP_SECONDS} =~ ^[0-9]+$ && ${HEALTH_TIMEOUT_SECONDS} =~ ^[1-9][0-9]*$ ]] || exit 1
+
+wait_for_backend() {
+  local revision=$1 attempt deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  for ((attempt=0; attempt<HEALTH_ATTEMPTS; attempt++)); do
+    (( SECONDS < deadline )) || break
+    if [[ $(docker inspect --format='{{.State.Health.Status}}' boardbuddy-backend 2>/dev/null) == healthy ]] &&
+       docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
+       docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health/readiness | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
+       docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/info | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("revision") != sys.argv[1])' "${revision}" 2>/dev/null; then
+      return 0
+    fi
+    sleep "${HEALTH_SLEEP_SECONDS}"
+  done
+  echo 'ERROR: Backend health/readiness/revision checks failed; inspect application logs on the host.' >&2
+  return 1
+}
+
+# Database image/volume changes require separately planned maintenance. Read only
+# these non-secret fields from rendered Compose; never print the full environment.
+DESIRED_DATABASE=$(docker compose --project-directory "${DEPLOY_DIR}" --env-file "${DEPLOY_DIR}/.env" \
+  -f "${INCOMING_COMPOSE}" config --format json | python3 -c '
+import json,sys
+config=json.load(sys.stdin)
+print(config["services"]["boardbuddy-mysql"]["image"], config["volumes"]["db_data"]["name"])
+')
+read -r MYSQL_DESIRED_IMAGE MYSQL_DESIRED_VOLUME <<< "${DESIRED_DATABASE}"
+MYSQL_RUNNING_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-mysql)
+MYSQL_RUNNING_VOLUME=$(docker inspect --format='{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}' boardbuddy-mysql)
+if [[ ${MYSQL_RUNNING_IMAGE} != "${MYSQL_DESIRED_IMAGE}" || ${MYSQL_RUNNING_VOLUME} != "${MYSQL_DESIRED_VOLUME}" ]]; then
+  echo 'ERROR: Database image/volume change requires separate maintenance; no containers were changed.' >&2
+  exit 1
+fi
+
 ROLLBACK_COMPOSE="${DEPLOY_DIR}/.docker-compose.yml.rollback"
 ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
-PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend 2>/dev/null || true)
-PREVIOUS_BACKEND_HEALTH=$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' boardbuddy-backend 2>/dev/null || true)
+PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend)
+PREVIOUS_BACKEND_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
+PREVIOUS_BACKEND_REVISION=$(docker exec boardbuddy-backend sh -lc 'printf %s "$APP_REVISION"')
+wait_for_backend "${PREVIOUS_BACKEND_REVISION}"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
 cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
-cp "${INCOMING_COMPOSE}" docker-compose.yml
 
 DEPLOY_SUCCEEDED=0
+PRIMARY_TOUCHED=0
 ATLAS_USER_VALUE=""
 MYSQL_ROOT_PASSWORD_VALUE=""
 rollback_on_exit() {
   STATUS=$?
-  if [ "${DEPLOY_SUCCEEDED}" -eq 1 ]; then
-    return
-  fi
-
+  if [[ ${DEPLOY_SUCCEEDED} == 1 ]]; then return; fi
   set +e
-  echo "==> Deployment failed; restoring the previous Compose definition and environment..."
-  if [ -n "${ATLAS_USER_VALUE}" ] && [ -n "${MYSQL_ROOT_PASSWORD_VALUE}" ]; then
+  echo '==> Deployment failed; restoring the previous Compose definition and environment...'
+  if [[ -n ${ATLAS_USER_VALUE} && -n ${MYSQL_ROOT_PASSWORD_VALUE} ]]; then
     docker exec boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "DROP USER IF EXISTS '${ATLAS_USER_VALUE}'@'%';" >/dev/null 2>&1 || true
   fi
   cd "${DEPLOY_DIR}"
   cp "${ROLLBACK_COMPOSE}" docker-compose.yml
   cp "${ROLLBACK_ENV}" .env
-  if [ "${PREVIOUS_BACKEND_HEALTH}" = "healthy" ] && [ -n "${PREVIOUS_BACKEND_IMAGE_ID}" ] && docker image inspect "${PREVIOUS_BACKEND_IMAGE_ID}" >/dev/null 2>&1; then
-    ROLLBACK_BACKEND_IMAGE=$(docker compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["boardbuddy-backend"]["image"])')
-    docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "${ROLLBACK_BACKEND_IMAGE}"
-    docker compose up -d --no-build boardbuddy-backend
-  else
-    echo "==> No previously healthy backend is available to restart."
+  if [[ ${PRIMARY_TOUCHED} == 1 ]]; then
+    if docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "${PREVIOUS_BACKEND_IMAGE}" &&
+       APP_REVISION="${PREVIOUS_BACKEND_REVISION}" BACKEND_IMAGE="${PREVIOUS_BACKEND_IMAGE}" \
+         docker compose up -d --no-deps --no-build boardbuddy-backend &&
+       wait_for_backend "${PREVIOUS_BACKEND_REVISION}"; then
+      echo '==> Previous backend image and revision restored and healthy.'
+    else
+      echo 'ERROR: Automatic recovery is incomplete; the previous definition/image are retained for operator recovery.' >&2
+    fi
   fi
   return "${STATUS}"
 }
 trap rollback_on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+cp "${INCOMING_COMPOSE}" docker-compose.yml
+# Retain the known previous image without pruning tagged rollback images.
+docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "boardbuddy-backend-rollback:${ENV_NAME}"
 
 # 1. Pull immutable image
 echo "==> Pulling target image..."
@@ -85,13 +126,28 @@ case "${ENV_NAME}" in
 esac
 
 upsert_env() {
-  KEY="$1"
-  VALUE="$2"
-  if grep -q "^${KEY}=" .env; then
-    sed -i "s|^${KEY}=.*|${KEY}=${VALUE}|" .env
-  else
-    echo "${KEY}=${VALUE}" >> .env
-  fi
+  python3 - "$1" "$2" <<'PY'
+import os, pathlib, sys, tempfile
+path = pathlib.Path('.env')
+key, value = sys.argv[1:]
+lines = path.read_text().splitlines()
+output = [f'{key}={value}' if line.startswith(key+'=') else line for line in lines]
+if not any(line.startswith(key+'=') for line in lines):
+    output.append(f'{key}={value}')
+metadata = path.stat()
+fd, temporary = tempfile.mkstemp(prefix='.env-next-', dir='.')
+try:
+    with os.fdopen(fd, 'w') as target:
+        os.fchmod(target.fileno(), metadata.st_mode & 0o777)
+        if os.geteuid() == 0:
+            os.fchown(target.fileno(), metadata.st_uid, metadata.st_gid)
+        target.write('\n'.join(output)+'\n')
+        target.flush()
+        os.fsync(target.fileno())
+    os.replace(temporary, path)
+finally:
+    if os.path.exists(temporary): os.unlink(temporary)
+PY
 }
 
 echo "==> Updating deployment routing for ${ENV_NAME}"
@@ -109,7 +165,7 @@ fi
 # 3. Start MySQL on the stable volume, back it up, and let Atlas OSS
 # reconcile the actual schema with this commit's desired state.
 echo "==> Preparing database..."
-docker compose up -d --no-build boardbuddy-mysql
+docker compose up -d --no-build --no-recreate boardbuddy-mysql
 
 MYSQL_HEALTHY=0
 for i in $(seq 1 60); do
@@ -179,50 +235,28 @@ SCHEMA_RELEASE_DIR="${DEPLOY_DIR}/schema-releases/${APP_REVISION}"
 install -d "${SCHEMA_RELEASE_DIR}"
 cp src/main/resources/db/schema/*.sql "${SCHEMA_RELEASE_DIR}/"
 printf '%s\n' "${APP_REVISION}" > "${SCHEMA_RELEASE_DIR}/REVISION"
-ln -sfn "${SCHEMA_RELEASE_DIR}" "${DEPLOY_DIR}/schema-current.next"
-mv -Tf "${DEPLOY_DIR}/schema-current.next" "${DEPLOY_DIR}/schema-current"
+python3 - "${SCHEMA_RELEASE_DIR}" "${DEPLOY_DIR}/schema-current" <<'PY'
+import os, sys
+source, target = sys.argv[1:]
+temporary = target + '.next'
+if os.path.lexists(temporary): os.unlink(temporary)
+os.symlink(source, temporary)
+os.replace(temporary, target)
+PY
 
 docker compose exec -T boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "DROP USER IF EXISTS '${ATLAS_USER_VALUE}'@'%';"
 ATLAS_USER_VALUE=""
 cd "${DEPLOY_DIR}"
 
-# 4. Replace the backend container with the immutable candidate.
-echo "==> Restarting boardbuddy-backend service..."
-docker compose up -d --no-build boardbuddy-backend
-
+# This host uses one backend process. Replacement has a startup interruption;
+# graceful shutdown drains existing work, and failure restores the verified image.
+echo '==> Replacing the single backend; a startup interruption is expected...'
+PRIMARY_TOUCHED=1
+docker compose up -d --no-deps --no-build boardbuddy-backend
 RUNNING_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
-if [ "${RUNNING_IMAGE}" != "${TARGET_IMAGE}" ]; then
-  echo "ERROR: boardbuddy-backend is running ${RUNNING_IMAGE}, expected ${TARGET_IMAGE}."
-  exit 1
-fi
-
-# 5. Verify Health Status
-echo "==> Waiting for backend health check..."
-HEALTHY=0
-for i in $(seq 1 30); do
-  if docker compose exec -T boardbuddy-backend curl -fsS http://localhost:8080/actuator/health 2>/dev/null | grep -q '"status":"UP"'; then
-    echo "==> Backend container is healthy and UP!"
-    HEALTHY=1
-    break
-  fi
-  echo "Attempt $i: waiting for application startup (5s)..."
-  sleep 5
-done
-
-if [ "${HEALTHY}" -ne 1 ]; then
-  echo "ERROR: Backend health check failed after timeout!"
-  docker compose logs --tail=100 boardbuddy-backend
-  exit 1
-fi
-
-INTERNAL_INFO=$(docker compose exec -T boardbuddy-backend curl -fsS http://localhost:8080/actuator/info)
-if ! echo "${INTERNAL_INFO}" | grep --fixed-strings "\"revision\":\"${APP_REVISION}\"" >/dev/null; then
-  echo "ERROR: Healthy container does not report revision ${APP_REVISION}."
-  echo "${INTERNAL_INFO}"
-  exit 1
-fi
-
-# 6. Cleanup dangling images only after the candidate is healthy.
-docker image prune -af --filter "until=72h" || true
+[[ ${RUNNING_IMAGE} == "${TARGET_IMAGE}" ]] || { echo 'ERROR: Backend image mismatch.' >&2; exit 1; }
+wait_for_backend "${APP_REVISION}"
+# Preserve previous tagged images needed by rollback.
+docker image prune -f --filter "until=72h" || true
 DEPLOY_SUCCEEDED=1
-echo "==> Deployment completed successfully."
+echo '==> Deployment completed successfully.'

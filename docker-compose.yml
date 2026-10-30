@@ -30,6 +30,7 @@ services:
       SOLAPI_API_SECRET: ${SOLAPI_API_SECRET}
       SOLAPI_SENDER_NUMBER: ${SOLAPI_SENDER_NUMBER}
       SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER: ${SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER:-boardbuddy-school-email-verification-${JWT_SECRET}}
+      CREW_SCHOOL_VERIFICATION_ENFORCED: ${CREW_SCHOOL_VERIFICATION_ENFORCED:-false}
       SCHOOL_EMAIL_SMTP_ENABLED: ${SCHOOL_EMAIL_SMTP_ENABLED:-false}
       SCHOOL_EMAIL_FROM_ADDRESS: ${SCHOOL_EMAIL_FROM_ADDRESS:-no-reply@boardbuddy.app}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
@@ -55,12 +56,18 @@ services:
           memory: 512M
     ports:
       - "${APP_PORT:-8080}:8080"
+    stop_grace_period: 45s
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     networks:
       - boardbuddy-network
@@ -94,6 +101,11 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     networks:
       - boardbuddy-network

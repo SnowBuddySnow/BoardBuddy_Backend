@@ -56,6 +56,15 @@ class MembershipApplication(
         resolve(MembershipApplicationStatus.APPROVED, processor, processedAt)
     }
 
+    fun approveAutomatically(processedAt: LocalDateTime) {
+        if (this.status != MembershipApplicationStatus.PENDING) {
+            throw IllegalStateException("Only pending applications can be processed")
+        }
+        this.status = MembershipApplicationStatus.APPROVED
+        this.processedByMembership = null
+        this.processedAt = processedAt
+    }
+
     fun reject(processor: CrewMembership, processedAt: LocalDateTime) {
         resolve(MembershipApplicationStatus.REJECTED, processor, processedAt)
     }
