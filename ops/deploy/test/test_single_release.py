@@ -1,0 +1,106 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[3]
+FAKE = Path(__file__).with_name('fake-single-host.py')
+
+
+class SingleBackendReleaseTest(unittest.TestCase):
+    def deploy(self, scenario='success'):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        host = root / 'host'
+        incoming = host / '.incoming/.deploy-bundle'
+        (incoming / 'src/main/resources/db/schema').mkdir(parents=True)
+        for source in (REPO / 'src/main/resources/db/schema').glob('*.sql'):
+            shutil.copy(source, incoming / 'src/main/resources/db/schema')
+        shutil.copy(REPO / 'docker-compose.yml', incoming / 'docker-compose.yml')
+        shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
+        shutil.copy(FAKE, incoming / 'atlas')
+        (incoming / 'atlas').chmod(0o755)
+        old, new = 'a' * 40, 'b' * 40
+        original_env = f'BACKEND_IMAGE=backend:old\nAPP_REVISION={old}\n'
+        (host / '.env').write_text(original_env)
+        (host / '.env').chmod(0o600)
+        (host / 'docker-compose.yml').write_text('previous-compose\n')
+        state_path = root / 'state.json'
+        state_path.write_text(json.dumps({'old': old, 'new': new, 'revision': old, 'scenario': scenario, 'events': []}))
+        commands = root / 'bin'
+        commands.mkdir()
+        for name in ['docker', 'uname', 'flock', 'sleep']:
+            target = commands / name
+            shutil.copy(FAKE, target)
+            target.chmod(0o755)
+        env = os.environ | {'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'DEPLOY_DIR': str(host),
+                            'RELEASE_TEST_STATE': str(state_path), 'APP_REVISION': new, 'TARGET_IMAGE': 'backend:new',
+                            'ENV_NAME': 'stg', 'GHCR_ACTOR': 'test', 'GHCR_AUTH_TOKEN': 'private-test-registry',
+                            'HEALTH_ATTEMPTS': '2', 'HEALTH_SLEEP_SECONDS': '0', 'HEALTH_TIMEOUT_SECONDS': '10'}
+        result = subprocess.run(['bash', str(REPO / 'ops/deploy/deploy-remote.sh')], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertNotIn('private-test-', result.stdout + result.stderr)
+        return result, json.loads(state_path.read_text()), host, original_env
+
+    def test_backup_and_schema_converge_before_replacing_backend(self):
+        result, state, host, _ = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        events = state['events']
+        for before, after in [('backup', 'plan'), ('plan', 'apply'), ('apply', 'converged'), ('converged', 'new_backend')]:
+            self.assertLess(events.index(before), events.index(after))
+        self.assertIn('mysql_preserved', events)
+        self.assertEqual(state['revision'], state['new'])
+        self.assertEqual((host / '.env').stat().st_mode & 0o777, 0o600)
+
+    def test_startup_revision_and_interruption_failures_restore_previous_image_and_revision(self):
+        for scenario in ['startup_failure', 'wrong_revision', 'interruption']:
+            with self.subTest(scenario=scenario):
+                result, state, host, original_env = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(state['revision'], state['old'])
+                self.assertIn('rollback_backend', state['events'])
+                self.assertIn('restored and healthy', result.stdout)
+                self.assertEqual((host / '.env').read_text(), original_env)
+
+    def test_schema_failure_preserves_the_serving_backend_without_restarting_it(self):
+        result, state, host, original_env = self.deploy('schema_failure')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('new_backend', state['events'])
+        self.assertNotIn('rollback_backend', state['events'])
+        self.assertEqual((host / '.env').read_text(), original_env)
+
+    def test_database_identity_changes_fail_before_any_mutation(self):
+        for scenario in ['database_image_change', 'database_volume_change']:
+            with self.subTest(scenario=scenario):
+                result, state, host, original_env = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(state['events'], [])
+                self.assertEqual((host / '.env').read_text(), original_env)
+
+    def test_failed_recovery_is_reported_and_previous_definition_is_retained(self):
+        result, _, host, original_env = self.deploy('rollback_failure')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Automatic recovery is incomplete', result.stderr)
+        self.assertEqual((host / '.env').read_text(), original_env)
+
+
+class ContainerContractTest(unittest.TestCase):
+    def test_logs_shutdown_and_database_volume_contract(self):
+        result = subprocess.run(['docker', 'compose', 'config', '--format', 'json'], cwd=REPO,
+                                capture_output=True, text=True, check=True)
+        config = json.loads(result.stdout)
+        backend = config['services']['boardbuddy-backend']
+        mysql = config['services']['boardbuddy-mysql']
+        self.assertEqual(backend['stop_grace_period'], '45s')
+        for service in [backend, mysql]:
+            self.assertEqual(service['logging'], {'driver': 'json-file', 'options': {'max-size': '10m', 'max-file': '3'}})
+        self.assertEqual(mysql['volumes'][0]['source'], 'db_data')
+        self.assertEqual(config['volumes']['db_data']['name'], 'boardbuddy_backend_db_data')
+
+
+if __name__ == '__main__':
+    unittest.main()
