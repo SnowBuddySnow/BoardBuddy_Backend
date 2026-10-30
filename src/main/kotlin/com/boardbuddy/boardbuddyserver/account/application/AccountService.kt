@@ -25,7 +25,8 @@ class AccountService(
     private val schoolRepository: SchoolRepository,
     private val verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val authProperties: FoundationAuthProperties,
-    private val transactionManager: PlatformTransactionManager
+    private val transactionManager: PlatformTransactionManager,
+    private val signupPolicyService: SignupPolicyService
 ) {
 
     fun registerOrFindSocialAccount(command: SocialAccountCommand): Account {
@@ -53,6 +54,7 @@ class AccountService(
             throw IllegalArgumentException("Gender is required")
         }
         val profileType = if (command.userType == AccountType.KUSBF) AccountType.KUSBF else AccountType.REGULAR
+        signupPolicyService.requireEnabled(profileType)
         if (profileType == AccountType.KUSBF && command.schoolId == null) {
             throw IllegalArgumentException("Student profile requires a school")
         }

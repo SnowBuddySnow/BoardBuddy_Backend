@@ -17,6 +17,7 @@ class ReleaseTest(unittest.TestCase):
         root=Path(self.temp.name); host=root/'host'; incoming=host/'.incoming'/'.deploy-bundle'
         (incoming/'ops'/'deploy').mkdir(parents=True)
         (incoming/'src'/'main'/'resources'/'db'/'schema').mkdir(parents=True)
+        shutil.copy(REPO/'ops/deploy/deploy-with-bridge.sh', incoming/'ops/deploy')
         for source in (REPO/'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source,incoming/'src/main/resources/db/schema')
         shutil.copy(REPO/'docker-compose.yml',incoming/'docker-compose.yml')
@@ -33,7 +34,7 @@ class ReleaseTest(unittest.TestCase):
         commands=root/'bin'; commands.mkdir()
         for name in ['docker','curl','caddy','uname','flock','sleep']:
             target=commands/name; shutil.copy(FAKE,target); target.chmod(0o755)
-        env=os.environ|{'PATH':str(commands)+os.pathsep+os.environ['PATH'],'RELEASE_TEST_STATE':str(state),'DEPLOY_DIR':str(host),'MEMINFO_PATH':str(mem),'TARGET_IMAGE':'ghcr.io/test/backend:new','ENV_NAME':'stg','APP_REVISION':new,'GHCR_ACTOR':'test','GHCR_AUTH_TOKEN':'private-test-registry-token','HEALTH_ATTEMPTS':'2','HEALTH_SLEEP_SECONDS':'0','DRAIN_SECONDS':'0'}
+        env=os.environ|{'BACKEND_DEPLOYMENT_MODE':'bridge','PATH':str(commands)+os.pathsep+os.environ['PATH'],'RELEASE_TEST_STATE':str(state),'DEPLOY_DIR':str(host),'MEMINFO_PATH':str(mem),'TARGET_IMAGE':'ghcr.io/test/backend:new','ENV_NAME':'stg','APP_REVISION':new,'GHCR_ACTOR':'test','GHCR_AUTH_TOKEN':'private-test-registry-token','HEALTH_ATTEMPTS':'2','HEALTH_SLEEP_SECONDS':'0','DRAIN_SECONDS':'0'}
         result=subprocess.run(['bash',str(REPO/'ops/deploy/deploy-remote.sh')],env=env,capture_output=True,text=True,timeout=30)
         self.assertNotIn('private-test-root-secret',result.stdout+result.stderr)
         self.assertNotIn('private-test-registry-token',result.stdout+result.stderr)

@@ -1,6 +1,12 @@
 # Readiness-first backend deployment
 
-The release keeps a healthy HTTP backend serving while the next JVM starts. It uses Caddy's
+The default release uses the tested single-backend replacement and rollback flow, including on
+the existing 1 GiB staging host. Set the GitHub Environment variable
+`BACKEND_DEPLOYMENT_MODE=bridge` only after meeting the prerequisites below. Unset or `single`
+keeps the current rollout; any other value is rejected before host changes. No resize or
+monitoring host is provisioned by this change.
+
+The optional bridge release keeps a healthy HTTP backend serving while the next JVM starts. It uses Caddy's
 local admin API to reload the existing API route, without restarting Caddy. The final state
 keeps the existing `boardbuddy-backend` name and application port, so backup and operator
 commands continue to address the canonical container.
@@ -13,10 +19,9 @@ commands continue to address the canonical container.
   to make space. Account for MySQL, Atlas's temporary dev database and peak application use
   when sizing the host; passing the check is not a load or OOM guarantee.
 - The read-only audit on 2026-10-30 found STG has about **1 GiB total RAM and 148 MiB available**.
-  Provision adequate STG capacity before merging this change into `develop`: the merge triggers
-  the existing STG pipeline, which will otherwise fail safely at preflight. No host has been
-  resized or deployed as part of this PR. A 4 GiB host is a practical starting point matching
-  production; verify actual available memory under load.
+  Keep `BACKEND_DEPLOYMENT_MODE` unset (or `single`) at this capacity. Enabling `bridge`
+  requires adequate available memory and a separately authorized capacity change. The bridge
+  fails safely at preflight when memory is insufficient; the default rollout does not overlap JVMs.
 - Caddy must expose its existing HTTP admin API on loopback, with one literal
   `reverse_proxy 127.0.0.1:<port>` (or `localhost:<port>`) directive for the exact environment
   API hostname. Directive blocks are supported. Existing headers, TLS, logs and transport

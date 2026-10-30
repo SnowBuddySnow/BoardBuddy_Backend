@@ -62,7 +62,7 @@ jobs:
           while IFS= read -r -d '' script; do bash -n "$script"; done < <(find ops -type f -name '*.sh' -print0)
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_inspect_host.py' -v
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
       - name: Test Readiness Handoff and Recovery
         run: |
@@ -162,7 +162,7 @@ jobs:
           install -d .deploy-bundle/ops/deploy
           cp docker-compose.yml atlas.hcl .deploy-bundle/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
-          cp ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
+          cp ops/deploy/deploy-with-bridge.sh ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
           cp \
             ops/backup/boardbuddy-r2-backup.service \
             ops/backup/boardbuddy-r2-backup.sh \
@@ -204,6 +204,7 @@ jobs:
           TARGET_IMAGE: ${{ steps.meta.outputs.tag_sha }}
           ENV_NAME: ${{ steps.meta.outputs.env_prefix }}
           APP_REVISION: ${{ github.sha }}
+          BACKEND_DEPLOYMENT_MODE: ${{ vars.BACKEND_DEPLOYMENT_MODE || 'single' }}
           GHCR_ACTOR: ${{ github.actor }}
           GHCR_AUTH_TOKEN: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
