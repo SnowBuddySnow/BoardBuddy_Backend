@@ -8,6 +8,9 @@ import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.domain.School
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
@@ -18,6 +21,7 @@ import jakarta.annotation.Resource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.BeforeEach
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.context.annotation.Import
@@ -32,7 +36,7 @@ import java.time.LocalDateTime
         "boardbuddy.auth.phone-verification.required=true"
     ]
 )
-@Import(AccountService::class, AccountServiceTest.Config::class)
+@Import(AccountService::class, SignupPolicyService::class, SchoolManagementDeveloperAccess::class, AccountServiceTest.Config::class)
 class AccountServiceTest {
 
     @EnableConfigurationProperties(FoundationAuthProperties::class)
@@ -58,6 +62,14 @@ class AccountServiceTest {
 
     @Resource
     private lateinit var authProperties: FoundationAuthProperties
+
+    @Resource
+    private lateinit var signupPolicyRepository: SignupPolicyRepository
+
+    @BeforeEach
+    fun allowSignupForExistingProfileValidationScenarios() {
+        signupPolicyRepository.saveAndFlush(SignupPolicy(regularEnabled = true))
+    }
 
     @Test
     fun registerOrFindSocialAccountIsIdempotentForProviderIdentity() {

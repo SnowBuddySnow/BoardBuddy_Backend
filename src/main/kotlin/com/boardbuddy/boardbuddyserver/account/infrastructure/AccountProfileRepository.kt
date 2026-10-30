@@ -8,4 +8,5 @@ import java.util.Optional
 interface AccountProfileRepository : JpaRepository<AccountProfile, Long> {
     fun findByAccount(account: Account): Optional<AccountProfile>
     fun findByAccountIdIn(accountIds: Collection<Long>): List<AccountProfile>
+    fun existsBySchoolIdAndStudentNumber(schoolId: Long, studentNumber: String): Boolean
 }

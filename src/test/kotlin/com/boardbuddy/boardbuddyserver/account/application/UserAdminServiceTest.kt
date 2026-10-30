@@ -6,6 +6,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
@@ -39,6 +40,7 @@ class UserAdminServiceTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
+    @Mock lateinit var schoolRepository: SchoolRepository
     @InjectMocks lateinit var service: UserAdminService
 
     @Test
