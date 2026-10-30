@@ -10,6 +10,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.annotation.Isolation
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.util.Locale
@@ -22,10 +23,11 @@ class EventPaymentService(
     private val organizerGroupService: OrganizerGroupService
 ) {
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun configure(accountId: Long, eventId: Long, command: PaymentPolicyCommand): Event {
         val account = getAccount(accountId)
-        val event = getEvent(eventId)
+        val event = eventRepository.findByIdForUpdate(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
         requireManager(account, event)
 
         if (participantRepository.existsByEventId(eventId)) {
@@ -73,10 +75,11 @@ class EventPaymentService(
         return eventRepository.save(event)
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun configureRefundPolicy(accountId: Long, eventId: Long, refundPolicy: String?): Event {
         val account = getAccount(accountId)
-        val event = getEvent(eventId)
+        val event = eventRepository.findByIdForUpdate(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
         requireManager(account, event)
 
         val normalizedPolicy = normalizeOptional(refundPolicy, 20000)

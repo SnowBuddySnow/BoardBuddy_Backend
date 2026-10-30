@@ -20,6 +20,8 @@ class SingleBackendReleaseTest(unittest.TestCase):
         (incoming / 'src/main/resources/db/schema').mkdir(parents=True)
         for source in (REPO / 'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source, incoming / 'src/main/resources/db/schema')
+        (incoming / 'ops').mkdir(exist_ok=True)
+        shutil.copy(REPO / 'ops/validate-school-email-env.sh', incoming / 'ops')
         shutil.copy(REPO / 'docker-compose.yml', incoming / 'docker-compose.yml')
         shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
         shutil.copy(FAKE, incoming / 'atlas')

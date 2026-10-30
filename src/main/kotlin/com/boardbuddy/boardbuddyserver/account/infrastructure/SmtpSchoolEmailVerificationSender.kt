@@ -1,10 +1,13 @@
 package com.boardbuddy.boardbuddyserver.account.infrastructure
 
+import jakarta.mail.MessagingException
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.core.io.ClassPathResource
 import org.springframework.mail.MailException
-import org.springframework.mail.SimpleMailMessage
 import org.springframework.mail.javamail.JavaMailSender
+import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.stereotype.Component
+import org.springframework.web.util.HtmlUtils
 
 @Component
 @ConditionalOnProperty(prefix = "boardbuddy.auth.school-email-verification.smtp", name = ["enabled"], havingValue = "true")
@@ -13,6 +16,9 @@ class SmtpSchoolEmailVerificationSender(
     private val properties: FoundationAuthProperties
 ) : SchoolEmailVerificationSender {
 
+    private val htmlTemplate = loadTemplate("school-email-verification.html")
+    private val textTemplate = loadTemplate("school-email-verification.txt")
+
     override fun send(
         email: String,
         schoolName: String,
@@ -20,23 +26,38 @@ class SmtpSchoolEmailVerificationSender(
         activationLink: String,
         expiresInSeconds: Long
     ) {
-        val message = SimpleMailMessage()
-        message.from = properties.schoolEmailVerification.smtp.fromAddress
-        message.setTo(email)
-        message.subject = "[BoardBuddy] $schoolName student verification"
-        message.text = """
-            Verify your $schoolName student account using either method below.
-
-            6-digit code: $code
-
-            Activation link: $activationLink
-
-            Both proofs expire in ${Math.max(1, expiresInSeconds / 60)} minutes. If you did not request this, ignore this email.
-        """.trimIndent()
+        val values = mapOf(
+            "otp" to code,
+            "magic_link" to activationLink,
+            "expires_in_minutes" to maxOf(1, expiresInSeconds / 60).toString(),
+            "recipient_email" to email
+        )
         try {
+            val message = mailSender.createMimeMessage()
+            MimeMessageHelper(message, true, Charsets.UTF_8.name()).apply {
+                setFrom(properties.schoolEmailVerification.smtp.fromAddress)
+                setTo(email)
+                setSubject("[보드버디] $schoolName 이메일 인증 안내")
+                setText(
+                    render(textTemplate, values),
+                    render(htmlTemplate, values.mapValues { HtmlUtils.htmlEscape(it.value, Charsets.UTF_8.name()) })
+                )
+            }
             mailSender.send(message)
         } catch (ex: MailException) {
             throw SchoolEmailVerificationUnavailableException("School verification email could not be sent", ex)
+        } catch (ex: MessagingException) {
+            throw SchoolEmailVerificationUnavailableException("School verification email could not be prepared", ex)
         }
+    }
+
+    private fun loadTemplate(name: String): String =
+        ClassPathResource("mail/$name").inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+    private fun render(template: String, values: Map<String, String>): String =
+        TEMPLATE_VARIABLE.replace(template) { values.getValue(it.groupValues[1]) }
+
+    companion object {
+        private val TEMPLATE_VARIABLE = Regex("\\{\\{([a-z_]+)}}")
     }
 }

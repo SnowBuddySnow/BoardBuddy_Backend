@@ -110,6 +110,10 @@ CREATE TABLE events (
     join_policy VARCHAR(20) NOT NULL,
     created_by_user_id BIGINT NOT NULL,
     organizer_group_id BIGINT NOT NULL,
+    parent_event_id BIGINT NULL,
+    capacity_limited TINYINT(1) NOT NULL DEFAULT 1,
+    groupize_enabled TINYINT(1) NOT NULL DEFAULT 0,
+    groupize_revision BIGINT NOT NULL DEFAULT 0,
     version BIGINT NOT NULL DEFAULT 0,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -118,6 +122,8 @@ CREATE TABLE events (
     chat_instructions VARCHAR(1000) NULL,
     PRIMARY KEY (id),
     CONSTRAINT uq_events_public_code UNIQUE (public_code),
+    KEY idx_events_parent (parent_event_id),
+    CONSTRAINT fk_events_parent FOREIGN KEY (parent_event_id) REFERENCES events (id) ON DELETE RESTRICT,
     CONSTRAINT fk_pe_organizer_group FOREIGN KEY (organizer_group_id) REFERENCES event_organizer_groups (id) ON DELETE CASCADE,
     CONSTRAINT chk_events_planning_mode CHECK (planning_mode IN ('MANAGER_PLANNED', 'MEMBER_PLANNED')),
     CONSTRAINT chk_events_application_start CHECK (application_starts_at IS NULL OR application_starts_at < starts_at),
@@ -200,10 +206,13 @@ CREATE TABLE event_participants (
     consent_due_at DATETIME(6) NULL,
     consent_completed_at DATETIME(6) NULL,
     cancellation_reason VARCHAR(50) NULL,
+    payment_credit_participant_id BIGINT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     CONSTRAINT uq_event_participants_public_code UNIQUE (public_code),
+    KEY idx_participant_payment_credit (payment_credit_participant_id),
+    CONSTRAINT fk_participant_payment_credit FOREIGN KEY (payment_credit_participant_id) REFERENCES event_participants (id) ON DELETE RESTRICT,
     KEY idx_event_participants_account_joined (user_id, joined_at),
     KEY idx_event_participants_consent_expiry (status, consent_due_at),
     CONSTRAINT fk_pp_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
@@ -354,4 +363,19 @@ CREATE TABLE event_participant_consent_drafts (
     CONSTRAINT uq_event_consent_drafts_response
         UNIQUE (event_participant_id, consent_item_id),
     CONSTRAINT chk_event_consent_drafts_version CHECK (document_version > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_group_assignments (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    parent_event_id BIGINT NOT NULL,
+    child_event_id BIGINT NOT NULL,
+    account_id BIGINT NOT NULL,
+    placement_locked TINYINT(1) NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_group_assignment_parent_account UNIQUE (parent_event_id, account_id),
+    KEY idx_group_assignment_child (child_event_id),
+    KEY idx_group_assignment_account (account_id),
+    CONSTRAINT fk_group_assignment_parent FOREIGN KEY (parent_event_id) REFERENCES events (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_group_assignment_child FOREIGN KEY (child_event_id) REFERENCES events (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_group_assignment_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -477,13 +477,14 @@ class EventsController(
         @field:NotNull
         val joinPolicy: JoinPolicy,
         @field:NotNull
-        val organizerGroupId: Long
+        val organizerGroupId: Long,
+        val capacityLimited: Boolean? = null
     ) {
         fun toCommand(): EventService.CreateEventCommand {
             return EventService.CreateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId
+                organizerGroupId, capacityLimited
             )
         }
     }
@@ -510,13 +511,14 @@ class EventsController(
         val visibilityType: VisibilityType?,
         val joinPolicy: JoinPolicy?,
         val organizerGroupId: Long?,
-        val status: EventStatus?
+        val status: EventStatus?,
+        val capacityLimited: Boolean? = null
     ) {
         fun toCommand(): EventService.UpdateEventCommand {
             return EventService.UpdateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, status
+                organizerGroupId, status, capacityLimited
             )
         }
     }
@@ -688,7 +690,11 @@ class EventsController(
         val organizerGroupId: Long,
         val organizerGroupName: String,
         val joinedCount: Long,
-        val currentUserStatus: ParticipantStatus?
+        val currentUserStatus: ParticipantStatus?,
+        val capacityLimited: Boolean = true,
+        val groupizeEnabled: Boolean = false,
+        val parentEventId: Long? = null,
+        val parentEventTitle: String? = null
     ) {
         companion object {
             fun from(
@@ -724,7 +730,11 @@ class EventsController(
                     organizerGroupId = event.organizerGroup.id!!,
                     organizerGroupName = organizerGroupName,
                     joinedCount = joinedCount,
-                    currentUserStatus = currentUserStatus
+                    currentUserStatus = currentUserStatus,
+                    capacityLimited = event.capacityLimited,
+                    groupizeEnabled = event.groupizeEnabled,
+                    parentEventId = event.parentEvent?.id,
+                    parentEventTitle = event.parentEvent?.title
                 )
             }
         }

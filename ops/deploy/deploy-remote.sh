@@ -172,6 +172,9 @@ if ! docker compose config --images | grep --fixed-strings --line-regexp "${TARG
   exit 1
 fi
 
+# Reject enabled-but-incomplete mail settings before touching the database.
+bash "${INCOMING_DIR}/ops/validate-school-email-env.sh" "${DEPLOY_DIR}/.env"
+
 # 3. Start MySQL on the stable volume, back it up, and let Atlas OSS
 # reconcile the actual schema with this commit's desired state.
 echo "==> Preparing database..."

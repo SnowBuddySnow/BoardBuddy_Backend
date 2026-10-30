@@ -20,6 +20,7 @@ class ReleaseTest(unittest.TestCase):
         shutil.copy(REPO/'ops/deploy/deploy-with-bridge.sh', incoming/'ops/deploy')
         for source in (REPO/'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source,incoming/'src/main/resources/db/schema')
+        shutil.copy(REPO/'ops/validate-school-email-env.sh',incoming/'ops')
         shutil.copy(REPO/'docker-compose.yml',incoming/'docker-compose.yml')
         shutil.copy(REPO/'atlas.hcl',incoming/'atlas.hcl')
         shutil.copy(REPO/'ops/deploy/readiness-bridge.sh',incoming/'ops/deploy')

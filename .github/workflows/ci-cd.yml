@@ -60,6 +60,7 @@ jobs:
       - name: Validate Operations Scripts
         run: |
           while IFS= read -r -d '' script; do bash -n "$script"; done < <(find ops -type f -name '*.sh' -print0)
+          bash ops/test/school-email-env-test.sh
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
@@ -163,6 +164,7 @@ jobs:
           install -d .deploy-bundle/ops/monitoring
           install -d .deploy-bundle/ops/monitoring/agent
           cp docker-compose.yml atlas.hcl .deploy-bundle/
+          cp ops/validate-school-email-env.sh .deploy-bundle/ops/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
           cp ops/deploy/deploy-with-bridge.sh ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
           cp \

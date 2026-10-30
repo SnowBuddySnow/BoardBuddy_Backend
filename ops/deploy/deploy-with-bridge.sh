@@ -138,6 +138,9 @@ fi
 
 # 3. Start MySQL on the stable volume, back it up, and let Atlas OSS
 # reconcile the actual schema with this commit's desired state.
+# Reject enabled-but-incomplete mail settings before touching the database.
+bash "${INCOMING_DIR}/ops/validate-school-email-env.sh" "${DEPLOY_DIR}/.env"
+
 echo "==> Preparing database..."
 # Logging settings and DB image changes must not cause an incidental MySQL restart.
 # Existing DB containers are preserved; planned maintenance applies immutable log options.

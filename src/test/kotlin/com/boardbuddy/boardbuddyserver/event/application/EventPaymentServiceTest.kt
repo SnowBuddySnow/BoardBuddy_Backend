@@ -54,7 +54,7 @@ class EventPaymentServiceTest {
             joinPolicy = com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy.INSTANT
         )
         `when`(accountRepository.findById(1L)).thenReturn(Optional.of(manager))
-        `when`(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        `when`(eventRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         `when`(participantRepository.existsByEventId(10L)).thenReturn(false)
         `when`(eventRepository.save(event)).thenReturn(event)
 
@@ -95,7 +95,7 @@ class EventPaymentServiceTest {
             joinPolicy = com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy.INSTANT
         )
         `when`(accountRepository.findById(1L)).thenReturn(Optional.of(manager))
-        `when`(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        `when`(eventRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         `when`(participantRepository.existsByEventId(10L)).thenReturn(true)
 
         assertThatThrownBy {
@@ -124,7 +124,7 @@ class EventPaymentServiceTest {
             joinPolicy = com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy.INSTANT
         )
         `when`(accountRepository.findById(1L)).thenReturn(Optional.of(manager))
-        `when`(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        `when`(eventRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         `when`(participantRepository.existsByEventId(10L)).thenReturn(false)
         `when`(eventRepository.save(event)).thenReturn(event)
 
@@ -152,7 +152,7 @@ class EventPaymentServiceTest {
             joinPolicy = com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy.INSTANT
         )
         `when`(accountRepository.findById(1L)).thenReturn(Optional.of(manager))
-        `when`(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        `when`(eventRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         `when`(participantRepository.existsByEventId(10L)).thenReturn(false)
         `when`(eventRepository.save(event)).thenReturn(event)
 
@@ -182,7 +182,7 @@ class EventPaymentServiceTest {
             joinPolicy = com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy.INSTANT
         )
         `when`(accountRepository.findById(1L)).thenReturn(Optional.of(manager))
-        `when`(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        `when`(eventRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         `when`(participantRepository.existsByEventId(10L)).thenReturn(true)
 
         assertThatThrownBy { service.configureRefundPolicy(1L, 10L, "새 취소 정책") }

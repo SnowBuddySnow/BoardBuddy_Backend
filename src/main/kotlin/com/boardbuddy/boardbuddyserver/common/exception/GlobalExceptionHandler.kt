@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.common.exception
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.event.application.GroupizeConflictException
 import jakarta.persistence.OptimisticLockException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
@@ -13,6 +14,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+
+    @ExceptionHandler(GroupizeConflictException::class)
+    fun handleGroupizeConflict(ex: GroupizeConflictException): ResponseEntity<ApiResponse<Void>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error(409, ex.message))
 
     @ExceptionHandler(OptimisticLockingFailureException::class, OptimisticLockException::class)
     fun handleConcurrentUpdate(): ResponseEntity<ApiResponse<Void>> {
