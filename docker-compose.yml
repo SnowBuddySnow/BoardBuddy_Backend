@@ -17,6 +17,10 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       APP_REVISION: ${APP_REVISION:-local}
+      OBSERVABILITY_ENVIRONMENT: ${OBSERVABILITY_ENVIRONMENT:-local}
+      METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
+      GLITCHTIP_DSN: ${GLITCHTIP_DSN:-}
+      LOGGING_FILE_NAME: /var/log/boardbuddy/application.log
       SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:-}
       SCHOOL_IMPORT_ENABLED: ${SCHOOL_IMPORT_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
@@ -61,7 +65,11 @@ services:
         reservations:
           memory: 512M
     ports:
-      - "${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      # Authenticated metrics are bound to loopback unless a private VPC IP is set.
+      - "${METRICS_BIND_IP:-127.0.0.1}:${METRICS_PORT:-9091}:8080"
+    volumes:
+      - backend_logs:/var/log/boardbuddy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s
@@ -124,6 +132,8 @@ volumes:
     # directory is renamed. Both staging's legacy data and a fresh production
     # install use this host-local, stable volume name.
     name: ${MYSQL_DATA_VOLUME:-boardbuddy_backend_db_data}
+  backend_logs:
+    name: ${BACKEND_LOG_VOLUME:-boardbuddy_backend_logs}
 
 networks:
   boardbuddy-network:
