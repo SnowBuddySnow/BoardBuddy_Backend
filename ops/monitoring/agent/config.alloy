@@ -1,0 +1,61 @@
+local.file "loki_password" {
+	filename  = "/run/secrets/loki-ingest-password"
+	is_secret = true
+}
+
+local.file_match "backend" {
+	path_targets = [{
+		"__path__"    = "/var/log/boardbuddy/*.log",
+		"service"     = "boardbuddy-backend",
+		"environment" = sys.env("OBSERVABILITY_ENVIRONMENT"),
+	}]
+}
+
+local.file_match "caddy" {
+	path_targets = [{
+		"__path__"    = "/var/log/caddy/*.log",
+		"service"     = "caddy",
+		"environment" = sys.env("OBSERVABILITY_ENVIRONMENT"),
+	}]
+}
+
+loki.source.file "boardbuddy" {
+	targets    = array.concat(local.file_match.backend.targets, local.file_match.caddy.targets)
+	forward_to = [loki.process.privacy.receiver]
+}
+
+loki.process "privacy" {
+	// Defense in depth for the credential shapes most likely to appear in access/error logs.
+	stage.replace {
+		expression = "(?i)(?:authorization[=: ]+bearer[ ]+)([A-Za-z0-9._~-]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)(?:access_token|refresh_token|token|code|state|password|secret)=([^&\\s]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
+		replace    = "[REDACTED_EMAIL]"
+	}
+
+	stage.replace {
+		expression = "((?:\\+82[- ]?|0)1[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4})"
+		replace    = "[REDACTED_PHONE]"
+	}
+
+	forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+	endpoint {
+		url = sys.env("LOKI_PUSH_URL")
+
+		basic_auth {
+			username = sys.env("LOKI_INGEST_USERNAME")
+			password = local.file.loki_password.content
+		}
+	}
+}

@@ -30,11 +30,27 @@ server:
   shutdown: graceful
 
 logging:
+  logback:
+    rollingpolicy:
+      max-file-size: 10MB
+      max-history: 7
+      total-size-cap: 200MB
+      clean-history-on-start: true
   level:
     org.hibernate.SQL: WARN  # SQL 쿼리는 경고 레벨 이상만 출력
     org.hibernate.type.descriptor.sql.BasicBinder: WARN  # 파라미터 바인딩 로그 비활성화
     org.springframework.web: INFO
     com.boardbuddy: INFO  # 애플리케이션 로그는 INFO 레벨
+
+# GlitchTip accepts the Sentry protocol. An empty DSN keeps reporting disabled for local development.
+sentry:
+  dsn: ${GLITCHTIP_DSN:}
+  environment: ${OBSERVABILITY_ENVIRONMENT:local}
+  release: boardbuddy-backend@${APP_REVISION:local}
+  send-default-pii: false
+  max-request-body-size: NONE
+  traces-sample-rate: 0
+  in-app-includes: com.boardbuddy.boardbuddyserver
 
 boardbuddy:
   features:
@@ -100,7 +116,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -108,3 +124,11 @@ management:
   health:
     mail:
       enabled: ${MAIL_HEALTH_ENABLED:${SCHOOL_EMAIL_SMTP_ENABLED:false}}
+  metrics:
+    tags:
+      application: boardbuddy-backend
+      environment: ${OBSERVABILITY_ENVIRONMENT:local}
+      revision: ${APP_REVISION:local}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
