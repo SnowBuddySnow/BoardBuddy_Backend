@@ -63,6 +63,7 @@ jobs:
           bash ops/test/school-email-env-test.sh
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
   deploy:
     name: Build & Deploy

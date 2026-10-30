@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import jakarta.annotation.Resource
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -38,6 +39,8 @@ import java.util.EnumMap
 @Import(
     OAuthAccountService::class,
     AccountService::class,
+    SignupPolicyService::class,
+    SchoolManagementDeveloperAccess::class,
     FoundationJwtService::class,
     OAuthAccountServiceTest.OAuthAccountServiceTestConfig::class
 )

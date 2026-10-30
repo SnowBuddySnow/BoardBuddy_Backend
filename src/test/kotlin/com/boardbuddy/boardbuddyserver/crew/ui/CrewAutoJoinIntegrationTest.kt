@@ -87,6 +87,37 @@ class CrewAutoJoinIntegrationTest {
     }
 
     @Test
+    fun defaultPauseAllowsUnverifiedApplicationAndApprovalForEverySchoolDespiteSavedRequirements() {
+        val (student, crew) = fixture(UniversityVerificationStatus.NOT_VERIFIED, autoJoin = false)
+        crew.schoolVerificationRequired = true
+        crews.saveAndFlush(crew)
+        val (_, anotherSchoolCrew) = fixture(UniversityVerificationStatus.NOT_VERIFIED, autoJoin = false)
+        anotherSchoolCrew.schoolVerificationRequired = true
+        crews.saveAndFlush(anotherSchoolCrew)
+        mvc.perform(get("/api/crews/${crew.id}").header("Authorization", bearer(student)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.schoolVerificationRequired").value(false))
+            .andExpect(jsonPath("$.data.schoolVerificationEnforcementEnabled").value(false))
+            .andExpect(jsonPath("$.data.configuredSchoolVerificationRequired").value(true))
+        mvc.perform(get("/api/crews/discover").header("Authorization", bearer(student)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[*].schoolVerificationRequired", org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.`is`(false))))
+        apply(student, crew).andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.status").value("PENDING"))
+        val pending = applications.findAllByAccountOrderByCreatedAtDesc(student).single()
+        val manager = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        memberships.saveAndFlush(CrewMembership(account = manager, crew = crew, role = CrewRole.CREW_MANAGER,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+        mvc.perform(post("/api/crews/${crew.id}/applications/${pending.id}/approve")
+            .header("Authorization", bearer(manager)).contentType(MediaType.APPLICATION_JSON).content("""{"decision":1}"""))
+            .andExpect(status().isOk)
+        assertThat(memberships.findByAccountAndStatus(student, CrewMembershipStatus.ACTIVE)).isPresent()
+        assertThat(accounts.findById(student.id!!).orElseThrow().universityVerificationStatus)
+            .isEqualTo(UniversityVerificationStatus.NOT_VERIFIED)
+        assertThat(crews.findById(crew.id!!).orElseThrow().schoolVerificationRequired).isTrue()
+    }
+
+    @Test
     fun verificationAtAnotherSchoolDoesNotAutoAdmit() {
         val (student, crew) = fixture(autoJoin = true)
         val profile = profiles.findByAccount(student).orElseThrow()

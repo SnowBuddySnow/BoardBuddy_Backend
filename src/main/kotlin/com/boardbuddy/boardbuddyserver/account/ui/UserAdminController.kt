@@ -5,6 +5,9 @@ import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import jakarta.validation.Valid
 import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Positive
+import jakarta.validation.constraints.Size
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
@@ -31,6 +34,18 @@ class UserAdminController(private val userAdminService: UserAdminService) {
                 userAdminService.search(accountId, query, limit)
             )
         )
+    }
+
+    @PatchMapping("/{targetAccountId}/student-profile")
+    fun convertToStudent(
+        @CurrentAccount accountId: Long,
+        @PathVariable targetAccountId: Long,
+        @Valid @RequestBody request: StudentProfileRequest
+    ): ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> {
+        val user = userAdminService.convertToStudent(
+            accountId, targetAccountId, request.displayName, request.schoolId, request.studentNumber
+        )
+        return ResponseEntity.ok(ApiResponse.success(200, "Student profile updated", user))
     }
 
     @PatchMapping("/{targetAccountId}/platform-admin")
@@ -94,6 +109,12 @@ class UserAdminController(private val userAdminService: UserAdminService) {
         )
         return ResponseEntity.ok(ApiResponse.success(200, "Event manager access updated", user))
     }
+
+    data class StudentProfileRequest(
+        @field:NotBlank @field:Size(max = 50) val displayName: String,
+        @field:Positive val schoolId: Long,
+        @field:NotBlank @field:Size(max = 30) val studentNumber: String
+    )
 
     data class PlatformAdminRequest(@field:NotNull val platformAdmin: Boolean)
 
