@@ -53,6 +53,8 @@ sentry:
   in-app-includes: com.boardbuddy.boardbuddyserver
 
 boardbuddy:
+  background-jobs:
+    enabled: ${BOARD_BUDDY_BACKGROUND_JOBS_ENABLED:true}
   features:
     # Temporary global pause until school-email verification is operational.
     crew-school-verification-enforced: ${CREW_SCHOOL_VERIFICATION_ENFORCED:false}
