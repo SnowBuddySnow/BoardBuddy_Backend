@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.crew.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -22,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -42,6 +44,9 @@ class CrewService(
     private val clock: Clock
 ) {
 
+    @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
+    private var schoolVerificationEnforcementEnabled: Boolean = false
+
     @Transactional(readOnly = true)
     fun getCrew(accountId: Long, crewId: Long): CrewView {
         val account = requireAccount(accountId)
@@ -61,7 +66,7 @@ class CrewService(
             .map { it.displayName }
             .findFirst()
             .orElse("")
-        return CrewView.from(crew, currentMembership, captainName, memberships.size)
+        return CrewView.from(crew, currentMembership, captainName, memberships.size, schoolVerificationEnforcementEnabled)
     }
 
     @Transactional(readOnly = true)
@@ -118,22 +123,50 @@ class CrewService(
         }.map { crew ->
             CrewDiscoveryView.from(
                 crew,
-                membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)
+                membershipRepository.countByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE),
+                schoolVerificationEnforcementEnabled
             )
         }
     }
 
     @Transactional
-    fun apply(accountId: Long, crewId: Long, pin: String) {
-        val account = requireAccount(accountId)
+    fun apply(accountId: Long, crewId: Long, pin: String): JoinResult {
+        val account = accountRepository.findForCrewJoin(accountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
         val crew = requireCrew(crewId)
-        if (!crew.isActive()) throw IllegalStateException("Crew is not active")
-        if (!PIN_ENCODER.matches(pin, crew.crewPinHash)) {
+        if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
+            throw IllegalStateException("Crew is not active")
+        }
+        if (!pin.matches(Regex("[0-9]{4}")) || !PIN_ENCODER.matches(pin, crew.crewPinHash)) {
             throw IllegalArgumentException("Invalid crew PIN")
         }
         requireSchoolVerificationIfConfigured(account, crew)
-        if (membershipRepository.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).isPresent) {
+        if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) {
             throw IllegalStateException("Account already belongs to a crew")
+        }
+        if (canAutomaticallyJoin(account, crew)) {
+            val now = LocalDateTime.now(clock)
+            membershipRepository.save(
+                CrewMembership(
+                    account = account,
+                    crew = crew,
+                    role = CrewRole.CREW_MEMBER,
+                    status = CrewMembershipStatus.ACTIVE,
+                    joinedAt = now
+                )
+            )
+            val pending = applicationRepository.findAllByAccountAndCrewAndStatus(
+                account, crew, MembershipApplicationStatus.PENDING
+            )
+            if (pending.isEmpty()) {
+                applicationRepository.save(
+                    MembershipApplication(account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
+                        .apply { approveAutomatically(now) }
+                )
+            } else {
+                pending.forEach { it.approveAutomatically(now) }
+            }
+            return JoinResult(crewId, JoinStatus.JOINED)
         }
         if (applicationRepository.existsByAccountAndCrewAndStatus(
                 account,
@@ -150,6 +183,7 @@ class CrewService(
                 status = MembershipApplicationStatus.PENDING
             )
         )
+        return JoinResult(crewId, JoinStatus.PENDING)
     }
 
     @Transactional
@@ -184,9 +218,14 @@ class CrewService(
             .filter { it.crew.id == crewId }
             .orElseThrow { ResourceNotFoundException("Crew application not found") }
         val now = LocalDateTime.now(clock)
+        if (application.status != MembershipApplicationStatus.PENDING) {
+            throw IllegalStateException("Only pending applications can be processed")
+        }
         if (approve) {
+            accountRepository.findForCrewJoin(application.account.id!!)
+                .orElseThrow { ResourceNotFoundException("Account not found") }
             requireSchoolVerificationIfConfigured(application.account, crew)
-            if (membershipRepository.findByAccountAndStatus(
+            if (membershipRepository.findForCrewJoin(
                     application.account,
                     CrewMembershipStatus.ACTIVE
                 ).isPresent
@@ -222,7 +261,8 @@ class CrewService(
             command.reservationPeriodLimitDays,
             command.dailyCapacity,
             command.capacityLimited,
-            command.schoolVerificationRequired
+            if (schoolVerificationEnforcementEnabled) command.schoolVerificationRequired else null,
+            command.verifiedSchoolAutoJoinEnabled
         )
     }
 
@@ -398,14 +438,26 @@ class CrewService(
     }
 
     private fun requireSchoolVerificationIfConfigured(account: Account, crew: CoreCrew) {
-        if (crew.isSchoolVerificationRequired() && account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
+        if (schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
+            account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
             throw IllegalStateException("School verification is required to join this crew")
         }
+    }
+
+    private fun canAutomaticallyJoin(account: Account, crew: CoreCrew): Boolean {
+        if (!crew.verifiedSchoolAutoJoinEnabled || !account.isActive() || account.userType != AccountType.KUSBF ||
+            account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) return false
+        val schoolId = crew.affiliatedSchool?.id ?: return false
+        return profileRepository.findByAccount(account).orElse(null)?.school?.id == schoolId
     }
 
     companion object {
         private val PIN_ENCODER = BCryptPasswordEncoder()
     }
+
+    enum class JoinStatus { JOINED, PENDING }
+
+    data class JoinResult(val crewId: Long, val status: JoinStatus)
 
     data class UpdateCrewCommand(
         val name: String?,
@@ -416,7 +468,8 @@ class CrewService(
         val reservationPeriodLimitDays: Int?,
         val dailyCapacity: Int?,
         val capacityLimited: Boolean?,
-        val schoolVerificationRequired: Boolean?
+        val schoolVerificationRequired: Boolean?,
+        val verifiedSchoolAutoJoinEnabled: Boolean? = null
     )
 
     data class CrewView(
@@ -445,10 +498,14 @@ class CrewService(
         val isCapacityLimited: Boolean,
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
-        val schoolVerificationRequired: Boolean
+        val schoolVerificationRequired: Boolean,
+        val verifiedSchoolAutoJoinEnabled: Boolean,
+        val schoolVerificationEnforcementEnabled: Boolean = false,
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
     ) {
         companion object {
-            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int): CrewView {
+            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int,
+                     schoolVerificationEnforcementEnabled: Boolean = false): CrewView {
                 return CrewView(
                     crewId = crew.id,
                     crew_id = crew.id,
@@ -475,7 +532,10 @@ class CrewService(
                     isCapacityLimited = java.lang.Boolean.TRUE == crew.capacityLimited,
                     kusbfAssociated = crew.isKusbfAssociated(),
                     seasonHouseActive = crew.isSeasonHouseActive(),
-                    schoolVerificationRequired = crew.isSchoolVerificationRequired()
+                    schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
+                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
+                    schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
                 )
             }
         }
@@ -569,10 +629,13 @@ class CrewService(
         val schoolName: String?,
         val memberCount: Long,
         val profileImageUrl: String?,
-        val schoolVerificationRequired: Boolean
+        val schoolVerificationRequired: Boolean,
+        val verifiedSchoolAutoJoinEnabled: Boolean,
+        val schoolVerificationEnforcementEnabled: Boolean = false,
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
     ) {
         companion object {
-            fun from(crew: CoreCrew, memberCount: Long): CrewDiscoveryView {
+            fun from(crew: CoreCrew, memberCount: Long, schoolVerificationEnforcementEnabled: Boolean = false): CrewDiscoveryView {
                 return CrewDiscoveryView(
                     crewId = crew.id,
                     crewCode = crew.publicCode ?: "",
@@ -581,7 +644,10 @@ class CrewService(
                     schoolName = crew.affiliatedSchool?.name,
                     memberCount = memberCount,
                     profileImageUrl = crew.profileImageUrl,
-                    schoolVerificationRequired = crew.isSchoolVerificationRequired()
+                    schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
+                    verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
+                    schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
                 )
             }
         }

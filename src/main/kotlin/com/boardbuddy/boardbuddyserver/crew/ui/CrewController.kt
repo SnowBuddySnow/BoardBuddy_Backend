@@ -77,9 +77,10 @@ class CrewController(
         @CurrentAccount accountId: Long,
         @PathVariable crewId: Long,
         @Valid @RequestBody request: ApplyRequest
-    ): ApiResponse<Void> {
-        crewService.apply(accountId, crewId, request.crewPIN)
-        return ApiResponse.success(201, "Crew application created", null)
+    ): ApiResponse<CrewService.JoinResult> {
+        val result = crewService.apply(accountId, crewId, request.crewPIN)
+        val message = if (result.status == CrewService.JoinStatus.JOINED) "Crew joined" else "Crew application created"
+        return ApiResponse.success(201, message, result)
     }
 
     @DeleteMapping("/my-applications/{applicationId}")
@@ -201,7 +202,8 @@ class CrewController(
         val reservationPeriodLimitDays: Int? = null,
         val dailyCapacity: Int? = null,
         val isCapacityLimited: Boolean? = null,
-        val schoolVerificationRequired: Boolean? = null
+        val schoolVerificationRequired: Boolean? = null,
+        val verifiedSchoolAutoJoinEnabled: Boolean? = null
     ) {
         fun toCommand(): CrewService.UpdateCrewCommand {
             return CrewService.UpdateCrewCommand(
@@ -213,7 +215,8 @@ class CrewController(
                 reservationPeriodLimitDays = reservationPeriodLimitDays,
                 dailyCapacity = dailyCapacity,
                 capacityLimited = isCapacityLimited,
-                schoolVerificationRequired = schoolVerificationRequired
+                schoolVerificationRequired = schoolVerificationRequired,
+                verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled
             )
         }
     }

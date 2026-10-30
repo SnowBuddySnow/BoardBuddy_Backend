@@ -71,6 +71,9 @@ class CoreCrew(
     @Column(name = "school_verification_required", nullable = false)
     var schoolVerificationRequired: Boolean = false,
 
+    @Column(name = "verified_school_auto_join_enabled", nullable = false)
+    var verifiedSchoolAutoJoinEnabled: Boolean = false,
+
     @Enumerated(EnumType.STRING)
     @Column(name = "reservation_open_day", length = 10)
     var reservationOpenDay: DayOfWeek? = null,
@@ -160,7 +163,8 @@ class CoreCrew(
         reservationPeriodLimitDays: Int?,
         dailyCapacity: Int?,
         capacityLimited: Boolean?,
-        schoolVerificationRequired: Boolean?
+        schoolVerificationRequired: Boolean?,
+        verifiedSchoolAutoJoinEnabled: Boolean? = null
     ) {
         if (!name.isNullOrBlank()) {
             this.name = name.trim()
@@ -172,6 +176,7 @@ class CoreCrew(
         if (dailyCapacity != null) this.dailyCapacity = dailyCapacity
         if (capacityLimited != null) this.capacityLimited = capacityLimited
         if (schoolVerificationRequired != null) this.schoolVerificationRequired = schoolVerificationRequired
+        if (verifiedSchoolAutoJoinEnabled != null) this.verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled
     }
 
     fun resetPin(crewPin: String?, crewPinHash: String?) {
