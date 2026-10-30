@@ -103,6 +103,14 @@ This change does not truncate existing logs or restart MySQL to apply logging se
 
 ## Verification
 
+The existing **Verify Deployment SSH** workflow accepts `inspect_host=true`. It honors the same
+configured SSH transport as application deployments and collects a read-only container/capacity
+report through the pinned connection. Credentials stay in the GitHub environment; the report
+omits environment values, raw container health output and raw application/proxy logs. A successful
+diagnostic job means collection succeeded; inspect the reported memory and container state before
+approving a rollout. Swap does not satisfy the physical-memory preflight. This workflow does not
+resize a host, restart containers, change routes or deploy the application.
+
 CI runs the actual release shell script against a stateful isolated host double. It asserts
 backup/schema ordering, no backend replacement before handoff, candidate health/revision failure,
 proxy reload failure, canonical failure, process interruption, rollback failure, cleanup failure,
