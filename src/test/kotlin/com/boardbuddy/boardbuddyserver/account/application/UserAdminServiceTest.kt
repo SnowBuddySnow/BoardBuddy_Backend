@@ -6,6 +6,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
@@ -39,6 +40,7 @@ class UserAdminServiceTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
+    @Mock lateinit var schoolRepository: SchoolRepository
     @InjectMocks lateinit var service: UserAdminService
 
     @Test
@@ -246,7 +248,7 @@ class UserAdminServiceTest {
     }
 
     @Test
-    fun captainCanLoseManagerAccessWithoutLosingCaptainDesignation() {
+    fun captainRetainsInheritedManagerAccessWhenStoredFlagIsCleared() {
         val user = activeAccount(12L)
         val crew = testCrew(id = 5L, name = "Flexible Crew")
         val membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN)
@@ -262,11 +264,11 @@ class UserAdminServiceTest {
         assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         val summary = updated.crewMemberships.single()
         assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        assertThat(summary.isCrewManager).isFalse()
+        assertThat(summary.isCrewManager).isTrue()
     }
 
     @Test
-    fun captainCanLoseEventManagerAccessWithoutLosingCaptainDesignation() {
+    fun captainRetainsInheritedEventManagerAccessWhenAssignmentIsRemoved() {
         val developer = activeAccount(99L)
         val user = activeAccount(12L)
         val crew = testCrew(id = 5L, name = "Flexible Crew")
@@ -292,7 +294,7 @@ class UserAdminServiceTest {
         assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         val summary = updated.crewMemberships.single()
         assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        assertThat(summary.isEventManager).isFalse()
+        assertThat(summary.isEventManager).isTrue()
         verify(eventManagerAssignmentRepository).delete(assignment)
     }
 

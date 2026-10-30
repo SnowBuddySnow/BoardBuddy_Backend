@@ -1,6 +1,8 @@
 spring:
   application:
     name: BoardBuddy-Backend
+  lifecycle:
+    timeout-per-shutdown-phase: 30s
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/boardbuddy?serverTimezone=Asia/Seoul&characterEncoding=UTF-8}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -24,6 +26,9 @@ spring:
     properties:
       mail.smtp.auth: ${SMTP_AUTH:true}
       mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+server:
+  shutdown: graceful
+
 logging:
   logback:
     rollingpolicy:
@@ -48,6 +53,10 @@ sentry:
   in-app-includes: com.boardbuddy.boardbuddyserver
 
 boardbuddy:
+  features:
+    # Temporary global pause until school-email verification is operational.
+    crew-school-verification-enforced: ${CREW_SCHOOL_VERIFICATION_ENFORCED:false}
+    season-house-reservations-enabled: false
   build:
     revision: ${APP_REVISION:local}
   web:

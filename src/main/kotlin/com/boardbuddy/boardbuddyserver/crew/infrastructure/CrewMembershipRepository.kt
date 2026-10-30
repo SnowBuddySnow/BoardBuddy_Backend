@@ -6,8 +6,10 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.Optional
@@ -25,6 +27,13 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
     ): Boolean
 
     fun findByAccountAndStatus(account: Account, status: CrewMembershipStatus): Optional<CrewMembership>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select membership from CrewMembership membership where membership.account = :account and membership.status = :status")
+    fun findForCrewJoin(
+        @Param("account") account: Account,
+        @Param("status") status: CrewMembershipStatus
+    ): Optional<CrewMembership>
 
     fun findAllByAccountIdAndStatus(accountId: Long, status: CrewMembershipStatus): List<CrewMembership>
 
@@ -55,11 +64,14 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
             FROM CrewMembership membership
             WHERE membership.status = :membershipStatus
               AND membership.crew.status = :crewStatus
-              AND EXISTS (
-                    SELECT assignment.id
-                    FROM CrewEventManagerAssignment assignment
-                    WHERE assignment.crew = membership.crew
-                      AND assignment.account = membership.account
+              AND (
+                    membership.role = com.boardbuddy.boardbuddyserver.crew.domain.CrewRole.CREW_CAPTAIN
+                    OR EXISTS (
+                        SELECT assignment.id
+                        FROM CrewEventManagerAssignment assignment
+                        WHERE assignment.crew = membership.crew
+                          AND assignment.account = membership.account
+                    )
               )
               AND NOT EXISTS (
                     SELECT groupMembership.id

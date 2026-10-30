@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
@@ -17,6 +18,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.springframework.data.domain.PageRequest
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
@@ -30,7 +32,8 @@ class UserAdminService(
     private val profileRepository: AccountProfileRepository,
     private val membershipRepository: CrewMembershipRepository,
     private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
-    private val developerAccess: SchoolManagementDeveloperAccess
+    private val developerAccess: SchoolManagementDeveloperAccess,
+    private val schoolRepository: SchoolRepository
 ) {
 
     @Transactional(readOnly = true)
@@ -63,6 +66,43 @@ class UserAdminService(
                 eventManagerCrews.getOrDefault(account.id!!, setOf())
             )
         }
+    }
+
+    @Transactional
+    fun convertToStudent(
+        developerAccountId: Long,
+        targetAccountId: Long,
+        displayName: String,
+        schoolId: Long,
+        studentNumber: String
+    ): UserAdminSummary {
+        requireDeveloper(developerAccountId)
+        val target = accountRepository.findById(targetAccountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+        check(target.isActive()) { "활성 계정만 학생으로 변경할 수 있습니다." }
+        check(target.userType != AccountType.KUSBF) { "이미 학생으로 등록된 계정입니다." }
+        val realName = displayName.trim()
+        val normalizedStudentNumber = studentNumber.trim()
+        require(realName.length in 1..50) { "실명은 1~50자로 입력해 주세요." }
+        require(normalizedStudentNumber.length in 1..30) { "학번은 1~30자로 입력해 주세요." }
+        val school = schoolRepository.findByIdAndActiveTrue(schoolId)
+            .orElseThrow { IllegalArgumentException("활성화된 학교를 선택해 주세요.") }
+        val profile = profileRepository.findByAccount(target)
+            .orElseThrow { IllegalStateException("가입 프로필이 없는 계정입니다.") }
+        require(!profileRepository.existsBySchoolIdAndStudentNumber(schoolId, normalizedStudentNumber)) {
+            "이미 등록된 학교와 학번입니다."
+        }
+
+        profile.confirmStudentIdentity(realName, school, normalizedStudentNumber)
+        target.userType = AccountType.KUSBF
+        target.clearUniversityVerification()
+        try {
+            // The unique constraint also protects against simultaneous conversions of the same student.
+            profileRepository.saveAndFlush(profile)
+        } catch (ex: DataIntegrityViolationException) {
+            throw IllegalArgumentException("이미 등록된 학교와 학번입니다.", ex)
+        }
+        return summary(target)
     }
 
     @Transactional
@@ -284,7 +324,7 @@ class UserAdminService(
                     membership.crew.name,
                     membership.role,
                     membership.hasManagerAccess(),
-                    eventManager
+                    eventManager || membership.role == CrewRole.CREW_CAPTAIN
                 )
             }
         }

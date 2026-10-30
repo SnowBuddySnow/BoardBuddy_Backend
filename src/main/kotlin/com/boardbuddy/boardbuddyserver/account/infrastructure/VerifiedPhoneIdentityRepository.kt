@@ -7,4 +7,5 @@ import java.util.Optional
 interface VerifiedPhoneIdentityRepository : JpaRepository<VerifiedPhoneIdentity, Long> {
     fun findByAccountId(accountId: Long): Optional<VerifiedPhoneIdentity>
     fun findByNormalizedPhoneNumber(normalizedPhoneNumber: String): Optional<VerifiedPhoneIdentity>
+    fun deleteByAccountId(accountId: Long)
 }

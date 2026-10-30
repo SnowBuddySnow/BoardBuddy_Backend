@@ -1,0 +1,72 @@
+name: Verify Deployment SSH
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to probe without deploying the application
+        required: true
+        type: choice
+        options: [staging, production]
+        default: staging
+      inspect_host:
+        description: Collect a read-only, sanitized container and capacity report
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  connectivity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: cloudflare-ssh-probe-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      SSH_ENVIRONMENT: ${{ inputs.environment }}
+      SSH_TRANSPORT: ${{ vars.SSH_TRANSPORT || 'direct' }}
+      SERVER_HOST: ${{ inputs.environment == 'production' && '206.189.93.103' || '152.42.195.70' }}
+      CF_ACCESS_SSH_HOSTNAME: ${{ vars.CF_ACCESS_SSH_HOSTNAME }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Install Verified Cloudflare Client
+        if: env.SSH_TRANSPORT == 'cloudflare'
+        run: |
+          CLOUDFLARED_BIN=$(bash ops/deploy/install-cloudflared.sh)
+          echo "CLOUDFLARED_BIN=$CLOUDFLARED_BIN" >> "$GITHUB_ENV"
+
+      - name: Prepare Pinned SSH Connection
+        env:
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          SSH_CONFIG_PATH=$(bash ops/deploy/prepare-ssh.sh)
+          echo "SSH_CONFIG_PATH=$SSH_CONFIG_PATH" >> "$GITHUB_ENV"
+
+      - name: Verify Unattended SSH and SFTP
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: bash ops/deploy/test-connectivity.sh
+
+      - name: Inspect Container Health and Deployment Capacity
+        if: inputs.inspect_host
+        env:
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          timeout 120s ssh -F "$SSH_CONFIG_PATH" boardbuddy-deploy \
+            "python3 - --environment '$SSH_ENVIRONMENT'" < ops/deploy/inspect-host.py
+
+      - name: Clean Up SSH Private Key
+        if: always()
+        run: bash ops/deploy/cleanup-ssh.sh

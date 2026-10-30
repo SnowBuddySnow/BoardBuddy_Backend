@@ -23,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepo
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.annotation.Isolation
 import java.math.BigDecimal
 import java.net.URI
 import java.net.URISyntaxException
@@ -60,7 +61,7 @@ class EventConsentService(
         private val PHONE_PATTERN = Pattern.compile("^[0-9+() .-]+$")
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun configure(
         accountId: Long,
         eventId: Long,
@@ -68,16 +69,28 @@ class EventConsentService(
         commands: List<ConsentItemCommand>?
     ): ConsentConfiguration {
         val account = getAccount(accountId)
-        val event = getEvent(eventId)
+        // Serialize configuration with admission so immutable evidence cannot race a new participant.
+        val event = eventRepository.findByIdForUpdate(eventId)
+            .orElseThrow { ResourceNotFoundException("Event not found") }
         requireEventManager(account, event)
 
-        if (participantRepository.existsByEventId(eventId) ||
-            participantConsentRepository.existsByConsentItemEventId(eventId)
-        ) {
+        val safeCommands = commands ?: emptyList()
+        val existingItems = consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(eventId)
+        val locked = configurationLocked(eventId)
+        val normalizedWindow = if (safeCommands.isEmpty()) null else consentWindowMinutes
+        // A normal event edit resends unchanged configuration. Preserve item identity/hash/version;
+        // never delete/recreate documents already used by participants (including cancelled ones).
+        if (event.consentWindowMinutes == normalizedWindow && existingItems.size == safeCommands.size &&
+            existingItems.zip(safeCommands.sortedBy { it.displayOrder }).all { (item, command) ->
+                item.category == command.category && item.title == command.title.trim() &&
+                    item.content == command.content.trim() && item.responseType == command.responseType &&
+                    item.required == command.required && item.displayOrder == command.displayOrder
+            }
+        ) return ConsentConfiguration(event.consentWindowMinutes, existingItems, locked)
+        if (locked) {
             throw IllegalStateException("Consent items cannot be changed after an event has participants")
         }
 
-        val safeCommands = commands ?: emptyList()
         if (safeCommands.isEmpty()) {
             consentItemRepository.deleteByEventId(eventId)
             consentItemRepository.flush()
@@ -161,9 +174,14 @@ class EventConsentService(
         }
         return ConsentConfiguration(
             event.consentWindowMinutes,
-            consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(eventId)
+            consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(eventId),
+            configurationLocked(eventId)
         )
     }
+
+    private fun configurationLocked(eventId: Long): Boolean =
+        participantRepository.existsByEventId(eventId) ||
+            participantConsentRepository.existsByConsentItemEventId(eventId)
 
     @Transactional(readOnly = true)
     fun getParticipantState(accountId: Long, eventId: Long): ParticipantConsentState {
@@ -260,7 +278,7 @@ class EventConsentService(
         return consentItemRepository.countByEventId(eventId) > 0
     }
 
-    @Transactional(noRollbackFor = [ConsentDeadlineExpiredException::class])
+    @Transactional(noRollbackFor = [ConsentDeadlineExpiredException::class], isolation = Isolation.READ_COMMITTED)
     fun submitResponses(
         accountId: Long,
         eventId: Long,
@@ -892,7 +910,8 @@ class EventConsentService(
 
     data class ConsentConfiguration(
         val consentWindowMinutes: Int?,
-        val items: List<EventConsentItem>
+        val items: List<EventConsentItem>,
+        val configurationLocked: Boolean = false
     )
 
     data class ParticipantConsentState(

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$@" > "${TEST_DIRECTORY}/remote-arguments"
+if [[ ${TEST_EXECUTE_RECEIVER:-} == yes ]]; then
+  COMMAND=${!#}
+  COMMAND=${COMMAND//\/opt\/boardbuddy\/.incoming\//${TEST_DIRECTORY}\/remote\/}
+  if [[ ${TEST_TRUNCATE_RECEIVER:-} == yes ]]; then
+    head -n 7 | bash -c "${COMMAND}"
+  else
+    bash -c "${COMMAND}"
+  fi
+  exit
+fi
+head -n 7 > "${TEST_DIRECTORY}/remote-preamble"

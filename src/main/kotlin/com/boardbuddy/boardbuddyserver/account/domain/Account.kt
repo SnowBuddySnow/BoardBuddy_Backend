@@ -71,6 +71,9 @@ class Account(
 
     fun delete() {
         this.status = AccountStatus.DELETED
+        this.userType = AccountType.GENERAL
+        this.universityVerificationStatus = UniversityVerificationStatus.NOT_VERIFIED
+        this.isPlatformAdmin = false
     }
 
     override fun publicCodePrefix(): String {

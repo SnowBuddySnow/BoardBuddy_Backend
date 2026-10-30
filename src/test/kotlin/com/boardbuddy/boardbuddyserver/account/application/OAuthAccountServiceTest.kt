@@ -1,21 +1,30 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import jakarta.annotation.Resource
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 import java.util.EnumMap
 
 @DataJpaTest(
@@ -30,6 +39,8 @@ import java.util.EnumMap
 @Import(
     OAuthAccountService::class,
     AccountService::class,
+    SignupPolicyService::class,
+    SchoolManagementDeveloperAccess::class,
     FoundationJwtService::class,
     OAuthAccountServiceTest.OAuthAccountServiceTestConfig::class
 )
@@ -42,7 +53,13 @@ class OAuthAccountServiceTest {
     private lateinit var accountRepository: AccountRepository
 
     @Resource
+    private lateinit var accountProfileRepository: AccountProfileRepository
+
+    @Resource
     private lateinit var socialIdentityRepository: SocialIdentityRepository
+
+    @MockitoBean
+    private lateinit var accountDeletionService: AccountDeletionService
 
     @Test
     fun firstOAuthLoginCreatesAccountAndSocialIdentity() {
@@ -65,6 +82,36 @@ class OAuthAccountServiceTest {
         assertThat(second.accountId).isEqualTo(first.accountId)
         assertThat(accountRepository.count()).isEqualTo(1)
         assertThat(socialIdentityRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun verifiedOAuthLoginReplacesLegacySoftDeletedAccount() {
+        val first = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+        val deleted = accountRepository.findById(first.accountId!!).orElseThrow()
+        accountProfileRepository.save(
+            AccountProfile(
+                account = deleted,
+                displayName = "Recovered user",
+                gender = ProfileGender.FEMALE
+            )
+        )
+        deleted.activate()
+        deleted.delete()
+        accountRepository.saveAndFlush(deleted)
+        doAnswer {
+            socialIdentityRepository.deleteAllByAccountId(deleted.id!!)
+            socialIdentityRepository.flush()
+            accountProfileRepository.deleteById(deleted.id!!)
+            accountProfileRepository.flush()
+        }.whenever(accountDeletionService).eraseLegacyDeletedAccount(deleted.id!!)
+
+        val replacement = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+
+        assertThat(replacement.accountId).isNotEqualTo(first.accountId)
+        assertThat(replacement.status).isEqualTo(AccountStatus.PENDING_PROFILE)
+        assertThat(accountRepository.count()).isEqualTo(2)
+        assertThat(socialIdentityRepository.count()).isEqualTo(1)
+        verify(accountDeletionService).eraseLegacyDeletedAccount(deleted.id!!)
     }
 
     @Test

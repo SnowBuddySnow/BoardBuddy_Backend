@@ -3,6 +3,8 @@ package com.boardbuddy.boardbuddyserver.common.exception
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import jakarta.persistence.OptimisticLockException
+import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -11,6 +13,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+
+    @ExceptionHandler(OptimisticLockingFailureException::class, OptimisticLockException::class)
+    fun handleConcurrentUpdate(): ResponseEntity<ApiResponse<Void>> {
+        // Never leak SQL, table names or entity values from persistence exceptions.
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiResponse.error(409, "This resource was changed by another request. Reload it before saving again."))
+    }
 
     @ExceptionHandler(PhoneVerificationUnavailableException::class, SchoolEmailVerificationUnavailableException::class)
     fun handleVerificationUnavailable(ex: RuntimeException): ResponseEntity<ApiResponse<Void>> {

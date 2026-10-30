@@ -440,16 +440,18 @@ class OrganizerGroupService(
         val membership = crewMembershipRepository
             .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
             .orElseThrow { ForbiddenException("An active event manager crew membership is required") }
-        if (!membership.crew.isActive() ||
-            !eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)
-        ) {
-            throw ForbiddenException("An active EVENT_MANAGER assignment is required")
+        if (!membership.crew.isActive() || !hasEventManagerAccess(membership, account)) {
+            throw ForbiddenException("Active event-manager access is required")
         }
         return membership
     }
 
     private fun isEligibleOrganizerRepresentative(membership: CrewMembership, account: Account): Boolean {
-        return membership.hasManagerAccess() ||
+        return membership.hasManagerAccess() || hasEventManagerAccess(membership, account)
+    }
+
+    private fun hasEventManagerAccess(membership: CrewMembership, account: Account): Boolean {
+        return membership.role == CrewRole.CREW_CAPTAIN ||
             eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)
     }
 

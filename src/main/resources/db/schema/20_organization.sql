@@ -87,6 +87,7 @@ CREATE TABLE `crews` (
   `approval_note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `season_house_active` tinyint(1) NOT NULL DEFAULT '1',
   `school_verification_required` tinyint(1) NOT NULL DEFAULT '0',
+  `verified_school_auto_join_enabled` tinyint(1) NOT NULL DEFAULT '0',
   `reservation_open_day` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `reservation_open_time` time DEFAULT NULL,
   `reservation_open_offset_days` int DEFAULT NULL,

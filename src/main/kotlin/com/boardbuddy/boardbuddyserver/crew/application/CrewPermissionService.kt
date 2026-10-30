@@ -44,7 +44,10 @@ class CrewPermissionService(
             return true
         }
         return crew.isActive() && activeMembership(account, crew)
-            .map { eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account) }
+            .map { membership ->
+                membership.role == CrewRole.CREW_CAPTAIN ||
+                    eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account)
+            }
             .orElse(false)
     }
 
@@ -106,7 +109,8 @@ class CrewPermissionService(
                     .map { it.displayName }
                     .orElse(null),
                 membership.role,
-                eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.account)
+                membership.role == CrewRole.CREW_CAPTAIN ||
+                    eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.account)
             )
         }
     }
@@ -127,6 +131,8 @@ class CrewPermissionService(
             if (membership.role == CrewRole.CREW_CAPTAIN) {
                 permissions.add(OperationPermission.CREW_MEMBERS_MANAGE)
                 permissions.add(OperationPermission.CREW_EVENT_MANAGERS_ASSIGN)
+                permissions.add(OperationPermission.PARTIES_CREATE)
+                permissions.add(OperationPermission.EVENT_GROUPS_CREATE)
             }
         }
         for (assignment in eventManagerAssignmentRepository.findByAccountId(accountId)) {
@@ -137,8 +143,16 @@ class CrewPermissionService(
         }
         organizerGroupMembershipRepository.findByAccountId(accountId).forEach { membership ->
             permissions.add(OperationPermission.EVENT_GROUPS_VIEW)
-            if (membership.role == EventOrganizerGroupRole.EVENT_GROUP_OWNER
-                || membership.role == EventOrganizerGroupRole.EVENT_GROUP_MANAGER
+            val membershipCrew = membership.crew
+            val activeCrewMembership = membershipCrew?.let { activeMembership(account, it).orElse(null) }
+            val hasCurrentRepresentativeAccess = activeCrewMembership != null &&
+                activeCrewMembership.crew.isActive() &&
+                (activeCrewMembership.hasManagerAccess() ||
+                    activeCrewMembership.role == CrewRole.CREW_CAPTAIN ||
+                    eventManagerAssignmentRepository.existsByCrewAndAccount(activeCrewMembership.crew, account))
+            if (hasCurrentRepresentativeAccess &&
+                (membership.role == EventOrganizerGroupRole.EVENT_GROUP_OWNER ||
+                    membership.role == EventOrganizerGroupRole.EVENT_GROUP_MANAGER)
             ) {
                 permissions.add(OperationPermission.EVENT_GROUPS_MANAGE)
                 permissions.add(OperationPermission.PARTIES_CREATE)

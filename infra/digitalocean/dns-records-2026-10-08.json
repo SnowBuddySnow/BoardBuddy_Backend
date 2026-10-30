@@ -1,0 +1,52 @@
+{
+  "purpose": "Historical public DNS inventory and sanitized acceptance evidence; not an executable import/deployment manifest",
+  "client_review_date": "2026-10-08",
+  "client_timezone": "America/Los_Angeles",
+  "domain": "boardbuddy.kr",
+  "source": "Authenticated Gabia eight-row dashboard and original XLS, independently reconciled with authoritative DNS; staged Cloudflare UI and both authorities matched",
+  "source_xls_sha256": "f5023478df5c7fa3a137e5a1f82d1161462499acddca087fc67aa580abce03e7",
+  "source_caveat": "Legacy XLS container warning; read-through extraction independently matched UI and DNS. Provider export filename/internal date October 9 differs from client review October 8; timezone conversion not established.",
+  "record_count": 8,
+  "records": [
+    {"type": "A", "host": "api", "data": "206.189.93.103", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "A", "host": "@", "data": "216.198.79.1", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "CNAME", "host": "www", "data": "096eb3e7207e50de.vercel-dns-017.com.", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "A", "host": "api-stg", "data": "152.42.195.70", "ttl": 1800, "priority": "", "proxied": false},
+    {"type": "CNAME", "host": "stg", "data": "096eb3e7207e50de.vercel-dns-017.com.", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "TXT", "host": "resend._domainkey", "data": "\"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCmT0USzMWN+lMSZibLN1RTocUMl9eeXipvhyezZAvTY6LeeLRcFMV5gEBXAicNTlqMW2Jw8Z6IC8poTsottyl+l09tR5elioEagnGh9e8ouyD+Y9M4k8kLvAzQLAE5FEXNLhIwGieQ1jwHRfKNy/OGUaEVx8FjnDKAhFx9WnC5ZwIDAQAB\"", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "CNAME", "host": "rsend", "data": "rsend-apne1.forge.rmta.net.", "ttl": 600, "priority": "", "proxied": false},
+    {"type": "CNAME", "host": "send", "data": "send.forge.rmta.net.", "ttl": 600, "priority": "", "proxied": false}
+  ],
+  "txt_representation": "data preserves the source's surrounding DNS quotes; compare logical TXT content without those quotes. This is a public DKIM key, not a private signing key.",
+  "dkim_logical_sha256": "3459b7834e4c81fd126ec732d1e394230d5de1ce5288e539b6c1c59a921f06cd",
+  "delegation": {
+    "registrar": "Gabia",
+    "current_parent_and_saved_registrar": ["conrad.ns.cloudflare.com", "rihana.ns.cloudflare.com"],
+    "original_approved_rollback": ["ns.gabia.co.kr", "ns1.gabia.co.kr", "ns.gabia.net"],
+    "observed_parent_ttl_seconds": 86400,
+    "owner_saved_registrar_change": true,
+    "agent_resubmitted_registrar_change": false,
+    "cloudflare_overview_activated_on_review": true,
+    "all_recursive_nameserver_caches_converged": false
+  },
+  "acceptance": {
+    "checked_at_utc": "2026-10-08T18:38:22.340166+00:00",
+    "cloudflare_ui": {"record_count": 8, "original_values_and_ttls_match": true, "all_records_dns_only": true},
+    "prior_direct_authority_checks": {"servers": ["conrad.ns.cloudflare.com", "rihana.ns.cloudflare.com", "ns.gabia.co.kr"], "matched_records": 24, "expected_records": 24},
+    "recursive": [
+      {"resolver": "1.1.1.1", "matched_records": 8, "expected_records": 8, "nameservers": "Gabia cached", "ds": "no DS"},
+      {"resolver": "8.8.8.8", "matched_records": 8, "expected_records": 8, "nameservers": "Cloudflare", "ds": "no DS"},
+      {"resolver": "9.9.9.9", "matched_records": 8, "expected_records": 8, "nameservers": "Cloudflare", "ds": "no DS"}
+    ],
+    "https": [
+      {"url": "https://boardbuddy.kr/", "http_status": 307, "redirect": "https://www.boardbuddy.kr/", "tls_verified": true, "matched": true},
+      {"url": "https://www.boardbuddy.kr/", "http_status": 200, "tls_verified": true, "matched": true},
+      {"url": "https://stg.boardbuddy.kr/", "http_status": 200, "tls_verified": true, "matched": true},
+      {"url": "https://api.boardbuddy.kr/actuator/health", "http_status": 200, "health": "UP", "tls_verified": true, "matched": true},
+      {"url": "https://api-stg.boardbuddy.kr/actuator/health", "http_status": 200, "health": "UP", "tls_verified": true, "matched": true}
+    ],
+    "end_to_end_email_test_performed": false,
+    "dnssec_configuration_changed": false,
+    "rollback_failure_observed": false
+  }
+}

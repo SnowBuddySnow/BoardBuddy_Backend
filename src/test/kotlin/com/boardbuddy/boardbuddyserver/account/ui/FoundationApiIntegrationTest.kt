@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.School
@@ -8,6 +9,8 @@ import com.boardbuddy.boardbuddyserver.account.domain.SchoolAlias
 import com.boardbuddy.boardbuddyserver.account.domain.SchoolEmailDomain
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
@@ -30,6 +33,7 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDay
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.AfterAll
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -47,16 +51,13 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.testcontainers.containers.MySQLContainer
-import org.testcontainers.junit.jupiter.Container
-import org.testcontainers.junit.jupiter.Testcontainers
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@SpringBootTest
+// Retain legacy reservation contract coverage; separate tests exercise the release default OFF.
+@SpringBootTest(properties = ["boardbuddy.features.season-house-reservations-enabled=true"])
 @AutoConfigureMockMvc
-@Testcontainers
 class FoundationApiIntegrationTest {
 
     @Autowired
@@ -100,6 +101,9 @@ class FoundationApiIntegrationTest {
 
     @MockitoBean
     private lateinit var developerAccess: SchoolManagementDeveloperAccess
+
+    @Autowired
+    private lateinit var signupPolicyRepository: SignupPolicyRepository
 
     @Test
     fun configuredWebOriginCanSendCredentialedApiRequests() {
@@ -145,6 +149,7 @@ class FoundationApiIntegrationTest {
 
     @Test
     fun accountRequestLifecyclePersistsThroughControllerServiceAndMySql() {
+        signupPolicyRepository.saveAndFlush(SignupPolicy(regularEnabled = true))
         `when`(oauthProviderClient.fetchUserInfo(SocialLoginProvider.KAKAO, "provider-access-token"))
             .thenReturn(
                 OAuthProviderUserInfo(
@@ -532,15 +537,7 @@ class FoundationApiIntegrationTest {
     }
 
     companion object {
-        @Container
-        val mysql = MySQLContainer("mysql:8.4")
-            .withInitScripts(
-                "db/schema/10_identity.sql",
-                "db/schema/20_organization.sql",
-                "db/schema/30_events.sql",
-                "db/schema/40_reservations.sql",
-                "db/schema/50_notifications.sql"
-            )
+        private val mysql = IntegrationMySql("foundation_api")
 
         @JvmStatic
         @DynamicPropertySource
@@ -548,13 +545,11 @@ class FoundationApiIntegrationTest {
             registry.add("METRICS_SCRAPE_TOKEN") { "integration-test-metrics-token" }
             registry.add("boardbuddy.build.revision") { "integration-test-revision" }
             registry.add("boardbuddy.web.allowed-origins") { "https://stg.boardbuddy.kr" }
-            registry.add("spring.datasource.url") { "${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8" }
-            registry.add("spring.datasource.username", mysql::getUsername)
-            registry.add("spring.datasource.password", mysql::getPassword)
-            registry.add("spring.datasource.driver-class-name", mysql::getDriverClassName)
-            registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
-            registry.add("spring.jpa.database-platform") { "org.hibernate.dialect.MySQLDialect" }
-            registry.add("spring.jpa.properties.hibernate.dialect") { "org.hibernate.dialect.MySQLDialect" }
+            mysql.register(registry)
         }
+
+        @JvmStatic
+        @AfterAll
+        fun stopDatabase() = mysql.close()
     }
 }
