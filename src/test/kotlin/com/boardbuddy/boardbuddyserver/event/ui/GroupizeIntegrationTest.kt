@@ -21,6 +21,13 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -38,6 +45,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.full.memberProperties
 
+@Import(GroupizeIntegrationTest.PreciseClockConfiguration::class)
 @SpringBootTest
 @AutoConfigureMockMvc
 class GroupizeIntegrationTest {
@@ -282,6 +290,13 @@ class GroupizeIntegrationTest {
     }
     private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id)}"
     private data class Fixture(val host: Account, val parent: Event, val users: List<Account>)
+    @TestConfiguration
+    class PreciseClockConfiguration {
+        @Bean @Primary
+        fun preciseClock(): Clock = Clock.fixed(
+            Instant.ofEpochSecond(Instant.now().epochSecond, 123456789), ZoneId.of("Asia/Seoul"))
+    }
+
     companion object {
         private val mysql = IntegrationMySql("groupize")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)

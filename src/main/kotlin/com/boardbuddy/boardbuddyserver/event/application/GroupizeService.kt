@@ -50,8 +50,7 @@ class GroupizeService(
         parent.capacityLimited = maximum != null
         if (maximum != null) parent.capacity = maximum
         parent.groupizeRevision++
-        events.flush()
-        return view(snapshot(parent))
+        return persistedState(parent)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -98,8 +97,7 @@ class GroupizeService(
             }
         }
         parent.groupizeRevision++
-        events.flush()
-        return view(snapshot(parent))
+        return persistedState(parent)
     }
 
     @Transactional(readOnly = true)
@@ -202,8 +200,7 @@ class GroupizeService(
             }
         }
         parent.groupizeRevision++
-        events.flush()
-        return view(snapshot(parent))
+        return persistedState(parent)
     }
 
     @Transactional(readOnly = true)
@@ -292,6 +289,15 @@ class GroupizeService(
                 require(crewCounts.values.none { it > child.crewMemberLimit!! }) { "Subevent crew member limit exceeded" }
             }
         }
+    }
+
+    private fun persistedState(parent: Event): State {
+        val parentId = parent.id!!
+        // MySQL stores timestamps at microsecond precision. Build the next token
+        // from persisted values so a response can be used by the next request.
+        entityManager.flush()
+        entityManager.clear()
+        return view(snapshot(events.findById(parentId).orElseThrow()))
     }
 
     private fun requireCurrent(current: Snapshot, token: String) {
