@@ -1,7 +1,7 @@
 name: boardbuddy
 
 services:
-  boardbuddy-backend:
+  boardbuddy-backend: &backend
     build:
       context: .
       dockerfile: Dockerfile
@@ -10,7 +10,7 @@ services:
     depends_on:
       boardbuddy-mysql:
         condition: service_healthy
-    environment:
+    environment: &backend-environment
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://boardbuddy-mysql:3306/${MYSQL_DATABASE:-boardbuddy}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-boardbuddy}
@@ -52,6 +52,12 @@ services:
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-your-naver-client-secret}
       NAVER_REDIRECT_URI: ${NAVER_REDIRECT_URI:-http://localhost:8080/api/auth/naver/callback}
       JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx768m --enable-native-access=ALL-UNNAMED}
+    stop_grace_period: 45s
+    logging: &bounded-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     deploy:
       resources:
         limits:
@@ -64,21 +70,27 @@ services:
       - "${METRICS_BIND_IP:-127.0.0.1}:${METRICS_PORT:-9091}:8080"
     volumes:
       - backend_logs:/var/log/boardbuddy
-    stop_grace_period: 45s
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 45s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
     restart: unless-stopped
     networks:
       - boardbuddy-network
+
+  # Temporary HTTP bridge. It never owns periodic jobs and is removed after
+  # the canonical backend is ready, keeping backup/operations container names stable.
+  boardbuddy-backend-candidate:
+    <<: *backend
+    container_name: boardbuddy-backend-candidate
+    profiles: [deployment]
+    environment:
+      <<: *backend-environment
+      BOARD_BUDDY_BACKGROUND_JOBS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${CANDIDATE_APP_PORT:-8081}:8080"
 
   boardbuddy-mysql:
     image: mysql:8.4.10
@@ -109,12 +121,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
     restart: unless-stopped
+    logging: *bounded-logging
     networks:
       - boardbuddy-network
 

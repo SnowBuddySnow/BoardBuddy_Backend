@@ -7,6 +7,7 @@ set +x
 : "${APP_REVISION:?Application revision is required}"
 : "${GHCR_ACTOR:?Registry username is required}"
 : "${GHCR_AUTH_TOKEN:?Registry token is required}"
+export BACKEND_DEPLOYMENT_MODE=${BACKEND_DEPLOYMENT_MODE:-single}
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 script_body() {
   printf 'unset TUNNEL_SERVICE_TOKEN_ID TUNNEL_SERVICE_TOKEN_SECRET\n'
@@ -20,7 +21,7 @@ export DEPLOY_SCRIPT_SHA256
 REMOTE_WRAPPER='set -euo pipefail
 set +x
 umask 077
-for NAME in TARGET_IMAGE ENV_NAME APP_REVISION GHCR_ACTOR GHCR_AUTH_TOKEN DEPLOY_SCRIPT_SHA256; do
+for NAME in TARGET_IMAGE ENV_NAME APP_REVISION GHCR_ACTOR GHCR_AUTH_TOKEN BACKEND_DEPLOYMENT_MODE DEPLOY_SCRIPT_SHA256; do
   IFS= read -r ASSIGNMENT
   [[ $ASSIGNMENT == "export ${NAME}="* ]] || exit 1
   eval "$ASSIGNMENT"
@@ -32,7 +33,7 @@ cat > "$SCRIPT"
 bash "$SCRIPT" </dev/null'
 # Pass shell-escaped values over encrypted stdin, not remote command arguments.
 {
-  for NAME in TARGET_IMAGE ENV_NAME APP_REVISION GHCR_ACTOR GHCR_AUTH_TOKEN DEPLOY_SCRIPT_SHA256; do
+  for NAME in TARGET_IMAGE ENV_NAME APP_REVISION GHCR_ACTOR GHCR_AUTH_TOKEN BACKEND_DEPLOYMENT_MODE DEPLOY_SCRIPT_SHA256; do
     printf 'export %s=%q\n' "${NAME}" "${!NAME}"
   done
   script_body

@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The current 1 GiB staging host uses the single-backend rollout by default.
+# Bridging requires explicit selection and passes its own memory preflight.
+case "${BACKEND_DEPLOYMENT_MODE:-single}" in
+  single) ;;
+  bridge)
+    exec bash "${DEPLOY_DIR:-/opt/boardbuddy}/.incoming/.deploy-bundle/ops/deploy/deploy-with-bridge.sh"
+    ;;
+  *) echo 'ERROR: BACKEND_DEPLOYMENT_MODE must be single or bridge.' >&2; exit 1 ;;
+esac
+
 echo "==> Starting deployment of ${TARGET_IMAGE} (${ENV_NAME})..."
 
 DEPLOY_DIR="${DEPLOY_DIR:-/opt/boardbuddy}"

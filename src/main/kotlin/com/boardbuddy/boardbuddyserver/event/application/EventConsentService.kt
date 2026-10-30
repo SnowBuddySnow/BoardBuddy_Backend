@@ -20,7 +20,6 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantCons
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.annotation.Isolation
@@ -360,7 +359,6 @@ class EventConsentService(
         )
     }
 
-    @Scheduled(fixedDelayString = "\${boardbuddy.event-consent.expiration-scan-ms:60000}")
     @Transactional
     fun cancelExpiredConsentApplications() {
         val now = LocalDateTime.now(clock)
