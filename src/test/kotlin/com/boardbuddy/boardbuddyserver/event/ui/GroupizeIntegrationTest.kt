@@ -228,6 +228,49 @@ class GroupizeIntegrationTest {
     }
 
     @Test
+    fun childAdmissionResponsesFollowAssignmentsAndPreserveSelfCancelledRejoining() {
+        val f = fixture(applicants = 1)
+        val user = f.users.single()
+        var state = children(f, 2, 2)
+        val first = state.children[0].id
+        val second = state.children[1].id
+        fun admission(eventId: Long, expected: Boolean, participantStatus: ParticipantStatus? = null) {
+            val result = mvc.perform(get("/api/events/$eventId").header("Authorization", bearer(user)))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data.groupizeAdmissionAllowed").value(expected))
+            if (participantStatus != null) result.andExpect(jsonPath("$.data.currentUserStatus").value(participantStatus.name))
+        }
+
+        mvc.perform(get("/api/events/${f.parent.id}").header("Authorization", bearer(user)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.groupizeAdmissionAllowed").doesNotExist())
+        admission(first, false)
+        admission(second, false)
+        state = service.apply(f.host.id!!, f.parent.id!!, state.revisionToken,
+            listOf(GroupizeService.Placement(user.id!!, first)))
+        admission(first, true, ParticipantStatus.JOINED)
+        admission(second, false)
+
+        service.apply(f.host.id!!, f.parent.id!!, state.revisionToken,
+            listOf(GroupizeService.Placement(user.id!!, second)))
+        admission(first, false, ParticipantStatus.CANCELLED)
+        admission(second, true, ParticipantStatus.JOINED)
+        mvc.perform(post("/api/events/$first/join").header("Authorization", bearer(user)))
+            .andExpect(status().isForbidden)
+
+        mvc.perform(post("/api/events/$second/cancel").header("Authorization", bearer(user)))
+            .andExpect(status().isOk)
+        admission(second, true, ParticipantStatus.CANCELLED)
+        mvc.perform(post("/api/events/$second/join").header("Authorization", bearer(user)))
+            .andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("JOINED"))
+        admission(second, true, ParticipantStatus.JOINED)
+
+        eventService.cancelParticipation(user.id!!, f.parent.id!!)
+        admission(second, false, ParticipantStatus.CANCELLED)
+        mvc.perform(post("/api/events/$second/join").header("Authorization", bearer(user)))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test
     fun removedAssignmentsCannotBeUsedToRejoinAChildAndPaidChildrenRequireReconciliation() {
         val f = fixture(applicants = 1)
         var state = children(f, 2, 2)

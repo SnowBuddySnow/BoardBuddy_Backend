@@ -62,7 +62,8 @@ class EventsController(
                 event,
                 eventService.getJoinedCount(event.id!!),
                 event.organizerGroup.name,
-                eventService.getCurrentUserStatus(event.id!!, accountId)
+                eventService.getCurrentUserStatus(event.id!!, accountId),
+                groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
             )
         }
         return ResponseEntity.ok(ApiResponse.success(200, "Parties retrieved successfully", response))
@@ -78,7 +79,8 @@ class EventsController(
             event,
             eventService.getJoinedCount(event.id!!),
             event.organizerGroup.name,
-            eventService.getCurrentUserStatus(event.id!!, accountId)
+            eventService.getCurrentUserStatus(event.id!!, accountId),
+            groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
         return ResponseEntity.ok(ApiResponse.success(200, "Event retrieved successfully", response))
     }
@@ -198,7 +200,8 @@ class EventsController(
                 event,
                 eventService.getJoinedCount(event.id!!),
                 event.organizerGroup.name,
-                eventService.getCurrentUserStatus(event.id!!, accountId)
+                eventService.getCurrentUserStatus(event.id!!, accountId),
+                groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
             )
         }
         return ResponseEntity.ok(ApiResponse.success(200, "Dashboard parties retrieved successfully", response))
@@ -214,7 +217,8 @@ class EventsController(
             event,
             eventService.getJoinedCount(event.id!!),
             event.organizerGroup.name,
-            eventService.getCurrentUserStatus(event.id!!, accountId)
+            eventService.getCurrentUserStatus(event.id!!, accountId),
+            groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(201, "Event created successfully", response))
@@ -230,7 +234,8 @@ class EventsController(
             event,
             eventService.getJoinedCount(event.id!!),
             event.organizerGroup.name,
-            eventService.getCurrentUserStatus(event.id!!, accountId)
+            eventService.getCurrentUserStatus(event.id!!, accountId),
+            groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
         return ResponseEntity.ok(ApiResponse.success(200, "Dashboard event retrieved successfully", response))
     }
@@ -336,7 +341,8 @@ class EventsController(
             event,
             eventService.getJoinedCount(event.id!!),
             event.organizerGroup.name,
-            eventService.getCurrentUserStatus(event.id!!, accountId)
+            eventService.getCurrentUserStatus(event.id!!, accountId),
+            groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
         return ResponseEntity.ok(ApiResponse.success(200, "Event updated successfully", response))
     }
@@ -694,14 +700,16 @@ class EventsController(
         val capacityLimited: Boolean = true,
         val groupizeEnabled: Boolean = false,
         val parentEventId: Long? = null,
-        val parentEventTitle: String? = null
+        val parentEventTitle: String? = null,
+        val groupizeAdmissionAllowed: Boolean? = null
     ) {
         companion object {
             fun from(
                 event: Event,
                 joinedCount: Long,
                 organizerGroupName: String,
-                currentUserStatus: ParticipantStatus?
+                currentUserStatus: ParticipantStatus?,
+                groupizeAdmissionAllowed: Boolean?
             ): EventResponse {
                 return EventResponse(
                     id = event.id!!,
@@ -734,7 +742,8 @@ class EventsController(
                     capacityLimited = event.capacityLimited,
                     groupizeEnabled = event.groupizeEnabled,
                     parentEventId = event.parentEvent?.id,
-                    parentEventTitle = event.parentEvent?.title
+                    parentEventTitle = event.parentEvent?.title,
+                    groupizeAdmissionAllowed = groupizeAdmissionAllowed
                 )
             }
         }

@@ -45,6 +45,12 @@ and its drafts while retaining historical evidence. A stale application cancella
 also cancels/removes active child participation. Historical child rows cannot be used to rejoin
 after the corresponding assignment has been removed.
 
+Ordinary event list/detail and dashboard responses include `groupizeAdmissionAllowed`: null for a
+root event, otherwise true only when the caller still has that child assignment and an eligible
+PENDING/JOINED parent application. Clients use this flag for inactive child participation rather
+than treating a historical CANCELLED row as permission to rejoin. Self-cancelling a still-assigned
+child preserves eligibility to rejoin; normal schedule, capacity, consent and admission rules apply.
+
 When a parent participant has already paid an identical fee/currency, a child PAID state explicitly
 references that parent participation through `payment_credit_participant_id`; it does not create a
 new charge. Different child fees require reconciliation before assignment. An independently paid

@@ -115,7 +115,7 @@ class EventService(
     }
 
     fun canJoinEvent(user: Account, event: Event): Boolean {
-        if (!hasGroupizeAdmission(user, event)) return false
+        if (!hasGroupizeAdmission(user.id!!, event)) return false
         if (!LocalDateTime.now(clock).isBefore(event.startsAt)) return false
         if (event.status != EventStatus.OPEN) {
             return false
@@ -188,7 +188,7 @@ class EventService(
         if (!canViewEvent(user, event)) {
             throw ResourceNotFoundException("Event not found")
         }
-        if (!hasGroupizeAdmission(user, event)) {
+        if (!hasGroupizeAdmission(user.id!!, event)) {
             throw ForbiddenException("Join the parent event and wait for a subevent assignment")
         }
 
@@ -529,7 +529,7 @@ class EventService(
         val participant = participantRepository.findByEventIdAndAccountIdForUpdate(eventId, targetUserId)
             .orElseThrow { ResourceNotFoundException("Participant not found") }
 
-        if (newStatus == ParticipantStatus.JOINED && !hasGroupizeAdmission(participant.account, event)) {
+        if (newStatus == ParticipantStatus.JOINED && !hasGroupizeAdmission(participant.account.id!!, event)) {
             throw ForbiddenException("A current parent application and subevent assignment are required")
         }
 
@@ -651,6 +651,13 @@ class EventService(
             .orElse(null)
     }
 
+    /** Assignment eligibility only; ordinary event admission checks still apply. Null for root events. */
+    @Transactional(readOnly = true)
+    fun getGroupizeAdmissionAllowed(event: Event, accountId: Long): Boolean? {
+        if (event.parentEvent == null) return null
+        return hasGroupizeAdmission(accountId, event)
+    }
+
     // --- Private Lookup Helpers ---
 
     private fun getAccount(accountId: Long): Account {
@@ -687,10 +694,10 @@ class EventService(
         return eventRepository.findByIdForUpdate(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
     }
 
-    private fun hasGroupizeAdmission(user: Account, event: Event): Boolean {
+    private fun hasGroupizeAdmission(accountId: Long, event: Event): Boolean {
         val parent = event.parentEvent ?: return true
-        return participantRepository.hasGroupizeAssignment(event.id!!, user.id!!) &&
-            participantRepository.existsByEventIdAndAccountIdAndStatusIn(parent.id!!, user.id!!,
+        return participantRepository.hasGroupizeAssignment(event.id!!, accountId) &&
+            participantRepository.existsByEventIdAndAccountIdAndStatusIn(parent.id!!, accountId,
                 listOf(ParticipantStatus.JOINED, ParticipantStatus.PENDING))
     }
 
