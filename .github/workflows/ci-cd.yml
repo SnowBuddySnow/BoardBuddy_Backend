@@ -154,6 +154,8 @@ jobs:
         run: |
           install -d .deploy-bundle/src/main/resources/db/schema
           install -d .deploy-bundle/ops/backup
+          install -d .deploy-bundle/ops/monitoring
+          install -d .deploy-bundle/ops/monitoring/agent
           cp docker-compose.yml atlas.hcl .deploy-bundle/
           cp ops/validate-school-email-env.sh .deploy-bundle/ops/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
@@ -164,9 +166,24 @@ jobs:
             ops/backup/install-r2-backup.sh \
             ops/backup/r2-backup.env.example \
             .deploy-bundle/ops/backup/
+          cp \
+            ops/monitoring/boardbuddy-container-metrics.service \
+            ops/monitoring/boardbuddy-container-metrics.timer \
+            ops/monitoring/collect-container-metrics.sh \
+            ops/monitoring/install-node-exporter.sh \
+            ops/monitoring/node-exporter.service \
+            .deploy-bundle/ops/monitoring/
+          cp \
+            ops/monitoring/agent/agent.env.example \
+            ops/monitoring/agent/compose.yml \
+            ops/monitoring/agent/config.alloy \
+            ops/monitoring/agent/install-agent.sh \
+            .deploy-bundle/ops/monitoring/agent/
           cp -L "$(command -v atlas)" .deploy-bundle/atlas
           chmod 0755 .deploy-bundle/atlas
           chmod 0755 .deploy-bundle/ops/backup/*.sh
+          chmod 0755 .deploy-bundle/ops/monitoring/*.sh
+          chmod 0755 .deploy-bundle/ops/monitoring/agent/*.sh
 
       - name: Install Verified Cloudflare Client
         if: env.SSH_TRANSPORT == 'cloudflare'

@@ -1,0 +1,58 @@
+name: Validate monitoring configuration
+on:
+  pull_request:
+    paths: ['ops/monitoring/**', '.github/workflows/monitoring.yml']
+  push:
+    branches: [develop, main]
+    paths: ['ops/monitoring/**', '.github/workflows/monitoring.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate shell scripts
+        run: |
+          find ops/monitoring -type f -name '*.sh' -exec bash -n {} +
+          ops/monitoring/test/container-metrics-test.sh
+      - run: docker compose -f ops/monitoring/compose.yml config --quiet
+      - name: Validate application-host log agent
+        env:
+          OBSERVABILITY_ENVIRONMENT: staging
+          LOKI_PUSH_URL: http://127.0.0.1:3100/loki/api/v1/push
+        run: |
+          docker volume create boardbuddy_backend_logs
+          docker compose -f ops/monitoring/agent/compose.yml config --quiet
+          docker run --rm -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
+            grafana/alloy:v1.18.0 fmt --test /etc/alloy/config.alloy
+          docker run --rm \
+            -e OBSERVABILITY_ENVIRONMENT -e LOKI_PUSH_URL \
+            -e LOKI_INGEST_USERNAME=boardbuddy-agent \
+            -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
+            -v "$PWD/ops/monitoring/test/secrets:/run/secrets:ro" \
+            grafana/alloy:v1.18.0 validate /etc/alloy/config.alloy
+      - name: Validate Loki and ingestion proxy configuration
+        run: |
+          docker run --rm -v "$PWD/ops/monitoring/loki.yml:/etc/loki/loki.yml:ro" \
+            grafana/loki:3.7.0 -config.file=/etc/loki/loki.yml -verify-config
+          docker run --rm --entrypoint caddy \
+            -e LOKI_INGEST_USERNAME=boardbuddy-agent \
+            -e LOKI_PASSWORD_HASH='$2a$14$e/0FTOuNxv/KOFHCuQ.kR.JldefvWjuCtGx62MbEU8/F2takH/dAW' \
+            -v "$PWD/ops/monitoring/loki-ingest.Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10.2-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate Prometheus configuration and rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/ops/monitoring:/etc/prometheus:ro" \
+            -v "$PWD/ops/monitoring/test/secrets:/run/secrets:ro" \
+            prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+      - name: Validate Grafana dashboard JSON
+        run: jq empty ops/monitoring/grafana/dashboards/*.json
+      - name: Test alert behavior
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/ops/monitoring:/etc/prometheus:ro" -w /etc/prometheus \
+            prom/prometheus:v3.5.0 test rules rules.test.yml
+      - name: Smoke test central stack
+        run: ops/monitoring/test/stack-smoke-test.sh

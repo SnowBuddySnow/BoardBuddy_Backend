@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.infrastructure
 
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.common.config.WebCorsProperties
+import com.boardbuddy.boardbuddyserver.common.config.PrometheusScrapeAuthenticationFilter
 import com.boardbuddy.boardbuddyserver.common.config.FeatureAvailabilityProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
@@ -22,6 +23,7 @@ import tools.jackson.databind.ObjectMapper
 @EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class, FeatureAvailabilityProperties::class)
 class FoundationSecurityConfig(
     private val jwtAuthenticationFilter: FoundationJwtAuthenticationFilter,
+    private val prometheusScrapeAuthenticationFilter: PrometheusScrapeAuthenticationFilter,
     private val objectMapper: ObjectMapper,
     private val webCorsProperties: WebCorsProperties,
     private val features: FeatureAvailabilityProperties
@@ -49,6 +51,8 @@ class FoundationSecurityConfig(
                     ).denyAll()
                 }
                 auth
+                    .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
+                    .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
                     .requestMatchers(HttpMethod.GET, "/api/signup-policy").permitAll()
                     .requestMatchers(
                         "/api/auth/**",
@@ -73,6 +77,7 @@ class FoundationSecurityConfig(
                 }
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
+            .addFilterBefore(prometheusScrapeAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
 
         return http.build()
     }

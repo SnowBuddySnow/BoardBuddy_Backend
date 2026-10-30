@@ -1,0 +1,33 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="boardbuddy-node",instance="prod:9100",host="boardbuddy-prod",backup_expected="true",environment="production"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: BoardBuddyBackupMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              job: boardbuddy-node
+              instance: prod:9100
+              host: boardbuddy-prod
+              backup_expected: 'true'
+              environment: production
+              severity: critical
+            exp_annotations:
+              summary: Expected backup metrics are missing on boardbuddy-prod
+  - interval: 1m
+    input_series:
+      - series: 'up{job="boardbuddy-node",instance="prod:9100",host="boardbuddy-prod",backup_expected="true",environment="production"}'
+        values: '1+0x20'
+      - series: 'boardbuddy_backup_last_success_timestamp_seconds{job="boardbuddy-node",instance="prod:9100",host="boardbuddy-prod",environment="production"}'
+        values: '1+60x20'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: BoardBuddyBackupMetricsMissing
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: BoardBuddyBackupStale
+        exp_alerts: []

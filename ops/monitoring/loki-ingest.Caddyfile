@@ -1,0 +1,11 @@
+:3100 {
+	@push path /loki/api/v1/push
+	handle @push {
+		basic_auth {
+			{env.LOKI_INGEST_USERNAME} {env.LOKI_PASSWORD_HASH}
+		}
+		reverse_proxy loki:3100
+	}
+
+	respond 404
+}

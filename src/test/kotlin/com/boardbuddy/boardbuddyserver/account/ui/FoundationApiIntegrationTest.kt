@@ -126,6 +126,18 @@ class FoundationApiIntegrationTest {
     }
 
     @Test
+    fun prometheusMetricsRequireTheDedicatedScrapeToken() {
+        mockMvc.perform(get("/actuator/prometheus"))
+            .andExpect(status().isUnauthorized)
+
+        mockMvc.perform(
+            get("/actuator/prometheus")
+                .header("Authorization", "Bearer integration-test-metrics-token")
+        )
+            .andExpect(status().isOk)
+    }
+
+    @Test
     fun unknownWebOriginIsRejected() {
         mockMvc.perform(
             options("/api/auth/refresh")
@@ -530,6 +542,7 @@ class FoundationApiIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
+            registry.add("METRICS_SCRAPE_TOKEN") { "integration-test-metrics-token" }
             registry.add("boardbuddy.build.revision") { "integration-test-revision" }
             registry.add("boardbuddy.web.allowed-origins") { "https://stg.boardbuddy.kr" }
             mysql.register(registry)
