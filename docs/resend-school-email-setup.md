@@ -132,5 +132,8 @@ uniqueness must also be considered for campuses that share one email domain.
   October 2 list is historical and must not be replayed as the current catalog.
 - Staging mail settings were prepared with owner-only permissions and an independent pepper.
   KAIST's `kaist.ac.kr` domain was previewed and imported while preserving its existing metadata.
+- The normal staging deployment passed. The application sent a real verification email, the
+  recipient confirmed inbox receipt and completed its activation link, and the server reported
+  `VERIFIED`. The disposable signup-audit account was then deleted through its cleanup API.
 - Before production activation, complete the staging inbox/code/link checks and release these
   exact-domain and bounded-SMTP changes through `develop`, then promote verified staging to `main`.

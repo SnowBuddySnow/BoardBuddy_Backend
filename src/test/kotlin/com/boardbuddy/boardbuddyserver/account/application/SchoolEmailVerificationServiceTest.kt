@@ -108,6 +108,54 @@ class SchoolEmailVerificationServiceTest {
         assertThat(result.status).isEqualTo(UniversityVerificationStatus.VERIFIED)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["GENERAL", "REGULAR"])
+    fun nonStudentProfilesCannotRequestOrReadVerificationEvenWithAdminAccess(type: String) {
+        val account = student("student@university.ac.kr")
+        account.userType = AccountType.valueOf(type)
+        account.isPlatformAdmin = true
+
+        assertThatThrownBy { service.start(account.id!!) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Only student accounts")
+        assertThatThrownBy { service.status(account.id!!) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Only student accounts")
+        assertThat(sender.email).isNull()
+        assertThat(challenges.count()).isZero
+    }
+
+    @Test
+    fun aProfileChangedToGeneralCannotUseAnEarlierStudentProof() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val token = sender.link!!.substringAfter("token=")
+        account.userType = AccountType.REGULAR
+
+        assertThatThrownBy { service.activate(token) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("changed")
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("changed")
+        assertThat(account.userType).isEqualTo(AccountType.REGULAR)
+        assertThat(challenges.findById(started.challengeId).orElseThrow().verifiedAt).isNull()
+    }
+
+    @Test
+    fun consumingLinkAlsoInvalidatesItsCodeAndRejectsLinkReplay() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val token = sender.link!!.substringAfter("token=")
+        service.activate(token)
+
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { service.activate(token) }
+            .isInstanceOf(IllegalStateException::class.java)
+        assertThat(account.userType).isEqualTo(AccountType.KUSBF)
+    }
+
     @Test
     fun rejectsAnEmailOutsideTheSelectedSchoolsConfiguredDomain() {
         val account = student("student@another.ac.kr")

@@ -19,6 +19,12 @@ separately; registering a university's root domain must not also admit guest, al
 staff subdomains. Email verification proves control of a permitted mailbox, not current enrollment
 or a campus when multiple campuses share the same domain.
 
+School email verification is available only to student (`KUSBF`) profiles. Developer/admin access
+does not bypass this requirement or change a general profile into a student. A public activation
+link updates the student account that requested the proof, regardless of another account signed
+in to the browser. Completion screens must describe that email confirmation rather than a profile
+type change or proof of current enrollment.
+
 School metadata is operator-managed through a disabled-by-default import endpoint. Enable it only
 for an explicit developer account:
 
