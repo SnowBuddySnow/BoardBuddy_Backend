@@ -24,6 +24,12 @@ and respects child capacities, current crew eligibility, allowed crews, and per-
 Insufficient capacity produces an error instead of dropping applicants silently. A manual plan
 can leave applicants unassigned. At most one assignment is stored per parent/account.
 
+Randomization uses capacitated matching, so earlier unlocked choices can move when another
+applicant has fewer eligible children. Locked placements and existing external participants reserve
+their slots. Crew quotas apply within each child; an existing external slot is not counted twice.
+The allocator grows the least-loaded reachable groups to balance allocations and retains seeded
+reproducibility. It does not place members into children that have removed them.
+
 ## Inheritance and ordinary event behavior
 
 Children are real `events` rows. They snapshot description, activity/planning mode, application and
@@ -55,6 +61,13 @@ When a parent participant has already paid an identical fee/currency, a child PA
 references that parent participation through `payment_credit_participant_id`; it does not create a
 new charge. Different child fees require reconciliation before assignment. An independently paid
 child participation cannot be reassigned or removed through Groupize until its payment is reconciled.
+
+Correcting a source parent's payment status atomically updates every child still funded by that
+credit. Marking the parent UNPAID or clearing its status makes those paid-event children UNPAID;
+marking it PAID again restores their credit. Explicitly changing a child's payment status detaches
+its credit and records an independent correction; memo-only edits retain the source. Independent
+child payments are not overwritten by later parent corrections. These mutations use the same
+parent-first lock as allocation, and payment changes invalidate outstanding allocation previews.
 
 ## Concurrency and schema
 
