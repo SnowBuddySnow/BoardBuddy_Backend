@@ -45,6 +45,10 @@ interface EventParticipantRepository : JpaRepository<EventParticipant, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select participant from EventParticipant participant where participant.event.id in :eventIds order by participant.id")
     fun findForGroupizeUpdate(@Param("eventIds") eventIds: Collection<Long>): List<EventParticipant>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select participant from EventParticipant participant where participant.paymentCreditParticipant.id = :sourceId order by participant.event.id, participant.id")
+    fun findByPaymentCreditSourceForUpdate(@Param("sourceId") sourceId: Long): List<EventParticipant>
     fun existsByEventIdAndAccountIdAndStatus(eventId: Long, accountId: Long, status: ParticipantStatus): Boolean
     fun existsByEventIdAndAccountIdAndStatusIn(
         eventId: Long,
