@@ -14,6 +14,11 @@ The canonical school record intentionally stays small:
 Aliases are unique within a school, but may be shared by different schools. Email domains are
 globally unique because a domain must resolve to only one school.
 
+Verification matches the full email domain exactly. Register legitimate student subdomains
+separately; registering a university's root domain must not also admit guest, alumni, or retired
+staff subdomains. Email verification proves control of a permitted mailbox, not current enrollment
+or a campus when multiple campuses share the same domain.
+
 School metadata is operator-managed through a disabled-by-default import endpoint. Enable it only
 for an explicit developer account:
 

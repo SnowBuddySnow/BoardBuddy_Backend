@@ -20,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -114,6 +116,31 @@ class SchoolEmailVerificationServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("does not match")
         assertThat(challenges.count()).isZero
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["guest.university.ac.kr", "alumni.university.ac.kr", "ret.university.ac.kr"])
+    fun rejectsSubdomainsThatHaveNotBeenExplicitlyRegistered(domain: String) {
+        val account = student("student@$domain")
+
+        assertThatThrownBy { service.start(account.id!!) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("does not match")
+
+        assertThat(challenges.count()).isZero
+        assertThat(sender.email).isNull()
+    }
+
+    @Test
+    fun explicitlyRegisteredStudentSubdomainCanReceiveVerificationMail() {
+        val account = student("student@mail.university.ac.kr")
+        val school = profiles.findById(account.id!!).orElseThrow().school!!
+        domains.saveAndFlush(SchoolEmailDomain(school = school, domain = "mail.university.ac.kr"))
+
+        service.start(account.id!!)
+
+        assertThat(sender.email).isEqualTo("student@mail.university.ac.kr")
+        assertThat(challenges.count()).isEqualTo(1)
     }
 
     @Test
