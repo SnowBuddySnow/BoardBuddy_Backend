@@ -14,6 +14,17 @@ The canonical school record intentionally stays small:
 Aliases are unique within a school, but may be shared by different schools. Email domains are
 globally unique because a domain must resolve to only one school.
 
+Verification matches the full email domain exactly. Register legitimate student subdomains
+separately; registering a university's root domain must not also admit guest, alumni, or retired
+staff subdomains. Email verification proves control of a permitted mailbox, not current enrollment
+or a campus when multiple campuses share the same domain.
+
+School email verification is available only to student (`KUSBF`) profiles. Developer/admin access
+does not bypass this requirement or change a general profile into a student. A public activation
+link updates the student account that requested the proof, regardless of another account signed
+in to the browser. Completion screens must describe that email confirmation rather than a profile
+type change or proof of current enrollment.
+
 School metadata is operator-managed through a disabled-by-default import endpoint. Enable it only
 for an explicit developer account:
 
@@ -97,6 +108,10 @@ Verification endpoints:
 Code and link proofs expire together, are single use, and are bound to the account, selected school,
 and normalized profile email. Only hashes are stored. Changing any part of the claim makes an old
 proof unusable.
+
+The public activation POST authenticates only its link proof. It ignores a browser's unrelated
+Authorization header, including an expired or malformed JWT, so opening an email does not require
+recovering a previous login session. Requesting mail and confirming a code remain authenticated.
 
 ## Email delivery configuration
 

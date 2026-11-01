@@ -20,6 +20,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -106,6 +108,54 @@ class SchoolEmailVerificationServiceTest {
         assertThat(result.status).isEqualTo(UniversityVerificationStatus.VERIFIED)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["GENERAL", "REGULAR"])
+    fun nonStudentProfilesCannotRequestOrReadVerificationEvenWithAdminAccess(type: String) {
+        val account = student("student@university.ac.kr")
+        account.userType = AccountType.valueOf(type)
+        account.isPlatformAdmin = true
+
+        assertThatThrownBy { service.start(account.id!!) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Only student accounts")
+        assertThatThrownBy { service.status(account.id!!) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("Only student accounts")
+        assertThat(sender.email).isNull()
+        assertThat(challenges.count()).isZero
+    }
+
+    @Test
+    fun aProfileChangedToGeneralCannotUseAnEarlierStudentProof() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val token = sender.link!!.substringAfter("token=")
+        account.userType = AccountType.REGULAR
+
+        assertThatThrownBy { service.activate(token) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("changed")
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("changed")
+        assertThat(account.userType).isEqualTo(AccountType.REGULAR)
+        assertThat(challenges.findById(started.challengeId).orElseThrow().verifiedAt).isNull()
+    }
+
+    @Test
+    fun consumingLinkAlsoInvalidatesItsCodeAndRejectsLinkReplay() {
+        val account = student("student@university.ac.kr")
+        val started = service.start(account.id!!)
+        val token = sender.link!!.substringAfter("token=")
+        service.activate(token)
+
+        assertThatThrownBy { service.confirmCode(account.id!!, started.challengeId, sender.code) }
+            .isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { service.activate(token) }
+            .isInstanceOf(IllegalStateException::class.java)
+        assertThat(account.userType).isEqualTo(AccountType.KUSBF)
+    }
+
     @Test
     fun rejectsAnEmailOutsideTheSelectedSchoolsConfiguredDomain() {
         val account = student("student@another.ac.kr")
@@ -114,6 +164,31 @@ class SchoolEmailVerificationServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("does not match")
         assertThat(challenges.count()).isZero
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["guest.university.ac.kr", "alumni.university.ac.kr", "ret.university.ac.kr"])
+    fun rejectsSubdomainsThatHaveNotBeenExplicitlyRegistered(domain: String) {
+        val account = student("student@$domain")
+
+        assertThatThrownBy { service.start(account.id!!) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("does not match")
+
+        assertThat(challenges.count()).isZero
+        assertThat(sender.email).isNull()
+    }
+
+    @Test
+    fun explicitlyRegisteredStudentSubdomainCanReceiveVerificationMail() {
+        val account = student("student@mail.university.ac.kr")
+        val school = profiles.findById(account.id!!).orElseThrow().school!!
+        domains.saveAndFlush(SchoolEmailDomain(school = school, domain = "mail.university.ac.kr"))
+
+        service.start(account.id!!)
+
+        assertThat(sender.email).isEqualTo("student@mail.university.ac.kr")
+        assertThat(challenges.count()).isEqualTo(1)
     }
 
     @Test

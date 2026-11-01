@@ -52,6 +52,10 @@ ops/validate-school-email-env.sh /opt/boardbuddy/.env
 The normal deployment runs this check before database backup or schema reconciliation. When SMTP
 is disabled, the check remains a no-op so existing environments continue to deploy normally.
 
+The application requires STARTTLS when `SMTP_STARTTLS=true`, verifies the SMTP server identity,
+and bounds connect/read/write waits to 5/10/10 seconds. These limits also apply to mail health
+checks so a stalled mail server does not hold a request indefinitely.
+
 Use STARTTLS port `2587` for the current production host: authentication from that host passed on
 this port, while `587` timed out. Both are supported by
 [Resend's SMTP documentation](https://resend.com/docs/send-with-smtp).
@@ -75,6 +79,11 @@ Verification is offered only for schools that have at least one enabled `school_
 record. Use the school-management import described in `docs/school-verification-design.md`; preview
 with `dryRun=true`, apply the reviewed payload, and disable imports again afterward.
 
+Read the current catalog before importing an update and retain its school code, aliases, active
+flag, and external identifiers. The import replaces helper rows; a domain-only payload can erase
+existing catalog metadata. Domains match exactly, so any legitimate student subdomain needs its
+own explicit entry. Do not assign a shared campus domain to one campus arbitrarily.
+
 ## 4. Staging smoke test
 
 1. Configure and deploy staging first with a verified sender domain or subdomain.
@@ -86,6 +95,16 @@ with `dryRun=true`, apply the reviewed payload, and disable imports again afterw
 
 After the staging test passes, apply the production variables and deploy the backend before the
 enabled web build.
+
+Use a separate verification pepper for staging. Save the existing environment file with mode
+0600 before merging the mail-only pending settings, preserve the staging frontend URL, and
+apply through the normal serialized deployment so backup, Atlas convergence, rollback, and public
+health/revision checks still run. Validate both code and link paths using disposable signup-audit
+accounts and a recipient who has agreed to receive the test messages. Delete the audit accounts
+after their challenges are consumed.
+
+SMTP activation does not re-enable mandatory crew school verification. Keep
+`CREW_SCHOOL_VERIFICATION_ENFORCED=false` until a separate reactivation is approved.
 
 ## Rollout checkpoint (2026-10-02)
 
@@ -103,3 +122,18 @@ enabled web build.
 
 Do not treat an SMTP authentication pass as a delivered-email or application-flow test. Domain
 uniqueness must also be considered for campuses that share one email domain.
+
+## Rollout audit (2026-10-31)
+
+- Production and staging both passed a fresh STARTTLS/authentication probe against
+  `smtp.resend.com:2587` without sending email.
+- Production delivery is still disabled; its pending Resend settings remain separate from live
+  configuration. The production catalog now contains several enabled school domains, so the
+  October 2 list is historical and must not be replayed as the current catalog.
+- Staging mail settings were prepared with owner-only permissions and an independent pepper.
+  KAIST's `kaist.ac.kr` domain was previewed and imported while preserving its existing metadata.
+- The normal staging deployment passed. The application sent a real verification email, the
+  recipient confirmed inbox receipt and completed its activation link, and the server reported
+  `VERIFIED`. The disposable signup-audit account was then deleted through its cleanup API.
+- Before production activation, complete the staging inbox/code/link checks and release these
+  exact-domain and bounded-SMTP changes through `develop`, then promote verified staging to `main`.
