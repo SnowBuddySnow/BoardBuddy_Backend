@@ -109,6 +109,10 @@ Code and link proofs expire together, are single use, and are bound to the accou
 and normalized profile email. Only hashes are stored. Changing any part of the claim makes an old
 proof unusable.
 
+The public activation POST authenticates only its link proof. It ignores a browser's unrelated
+Authorization header, including an expired or malformed JWT, so opening an email does not require
+recovering a previous login session. Requesting mail and confirming a code remain authenticated.
+
 ## Email delivery configuration
 
 Set these values before enabling delivery:
