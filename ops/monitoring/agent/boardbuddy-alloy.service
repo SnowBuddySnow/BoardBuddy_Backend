@@ -1,0 +1,35 @@
+[Unit]
+Description=BoardBuddy Alloy telemetry agent
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=boardbuddy-alloy
+Group=boardbuddy-alloy
+SupplementaryGroups=adm systemd-journal
+EnvironmentFile=/etc/boardbuddy/monitoring-agent/agent.env
+ExecStart=/opt/boardbuddy-monitoring-agent/bin/alloy run --disable-reporting --server.http.listen-addr=127.0.0.1:12345 --storage.path=/var/lib/boardbuddy-alloy /etc/boardbuddy/monitoring-agent/config.alloy
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=30s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+CapabilityBoundingSet=
+LockPersonality=true
+MemoryHigh=160M
+MemoryMax=256M
+CPUQuota=20%
+StateDirectory=boardbuddy-alloy
+StateDirectoryMode=0750
+ReadOnlyPaths=/var/lib/docker/volumes/boardbuddy_backend_logs/_data /var/log/caddy
+
+[Install]
+WantedBy=multi-user.target

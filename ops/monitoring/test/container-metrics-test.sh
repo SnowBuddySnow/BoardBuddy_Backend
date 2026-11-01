@@ -29,4 +29,5 @@ grep -Fx 'boardbuddy_container_running{container="boardbuddy-backend"} 1' "${MET
 grep -Fx 'boardbuddy_container_healthy{container="boardbuddy-backend"} 1' "${METRICS_FILE}"
 grep -Fx 'boardbuddy_container_restart_count{container="boardbuddy-backend"} 2' "${METRICS_FILE}"
 grep -Fx 'boardbuddy_container_present{container="boardbuddy-mysql"} 0' "${METRICS_FILE}"
+grep -E '^boardbuddy_container_metrics_last_run_timestamp_seconds [0-9]{10}$' "${METRICS_FILE}"
 test -z "$(find "${TEST_DIR}/metrics" -name '*.tmp.*' -print -quit)"

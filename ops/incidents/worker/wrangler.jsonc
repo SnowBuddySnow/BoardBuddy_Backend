@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "boardbuddy-incident-ingress",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-30",
+  "workers_dev": true,
+  "observability": { "enabled": true, "head_sampling_rate": 0.1, "logs": { "enabled": true, "invocation_logs": true } },
+  "durable_objects": {
+    "bindings": [{ "name": "INCIDENTS", "class_name": "IncidentState" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["IncidentState"] }],
+  "vars": {
+    "PIPELINE_ENABLED": "false",
+    "GITHUB_OWNER": "SnowBuddySnow",
+    "GITHUB_REPOSITORY": "BoardBuddy_Backend",
+    "GITHUB_WORKFLOW": "incident-investigation.yml",
+    "GITHUB_REF_STAGING": "develop",
+    "GITHUB_REF_PRODUCTION": "main",
+    "GITHUB_API_VERSION": "2026-03-10",
+    "ALLOW_STAGING_SIMULATION": "false"
+  }
+}

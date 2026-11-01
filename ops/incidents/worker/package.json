@@ -1,0 +1,12 @@
+{
+  "name": "boardbuddy-incident-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26.0.0" },
+  "scripts": {
+    "check": "node --check src/index.ts && node --check src/state.ts && node --check src/security.ts && node --check src/payload.ts",
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build.mjs"
+  }
+}
