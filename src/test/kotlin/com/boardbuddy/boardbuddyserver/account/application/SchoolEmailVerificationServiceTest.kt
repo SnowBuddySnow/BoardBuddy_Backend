@@ -15,6 +15,12 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainR
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationSender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
+import com.boardbuddy.boardbuddyserver.crew.application.CrewService
+import com.boardbuddy.boardbuddyserver.crew.domain.*
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
+import java.time.Clock
 import jakarta.annotation.Resource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -38,7 +44,7 @@ import org.springframework.context.annotation.Import
         "boardbuddy.auth.school-email-verification.frontend-base-url=https://boardbuddy.example"
     ]
 )
-@Import(SchoolEmailVerificationService::class, SchoolEmailVerificationServiceTest.Config::class)
+@Import(CrewService::class, SchoolEmailVerificationService::class, SchoolEmailVerificationServiceTest.Config::class)
 class SchoolEmailVerificationServiceTest {
 
     @Resource lateinit var service: SchoolEmailVerificationService
@@ -49,6 +55,9 @@ class SchoolEmailVerificationServiceTest {
     @Resource lateinit var domains: SchoolEmailDomainRepository
     @Resource lateinit var challenges: SchoolEmailVerificationChallengeRepository
     @Resource lateinit var properties: FoundationAuthProperties
+    @Resource lateinit var crews: CoreCrewRepository
+    @Resource lateinit var memberships: CrewMembershipRepository
+    @Resource lateinit var applications: MembershipApplicationRepository
 
     @BeforeEach
     fun resetLimits() {
@@ -60,6 +69,58 @@ class SchoolEmailVerificationServiceTest {
         sender.link = null
         sender.failDelivery = false
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun verificationImmediatelyApprovesPendingCrewApplication(usingLink: Boolean) {
+        val account = student("student@university.ac.kr")
+        val crew = autoApprovalCrew(account)
+        val pending = applications.saveAndFlush(MembershipApplication(
+            account = account, crew = crew, status = MembershipApplicationStatus.PENDING))
+        val started = service.start(account.id!!)
+
+        if (usingLink) service.activate(sender.link!!.substringAfter("token="))
+        else service.confirmCode(account.id!!, started.challengeId, sender.code)
+
+        val membership = memberships.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).orElseThrow()
+        assertThat(membership.crew.id).isEqualTo(crew.id)
+        assertThat(membership.role).isEqualTo(CrewRole.CREW_MEMBER)
+        assertThat(membership.managerAccess).isFalse()
+        assertThat(pending.status).isEqualTo(MembershipApplicationStatus.APPROVED)
+        assertThat(pending.processedByMembership).isNull()
+        assertThat(pending.processedAt).isNotNull()
+    }
+
+    @Test
+    fun disablingOptionBeforeVerificationKeepsApplicationPending() {
+        val account = student("student@university.ac.kr")
+        val crew = autoApprovalCrew(account)
+        val pending = applications.saveAndFlush(MembershipApplication(
+            account = account, crew = crew, status = MembershipApplicationStatus.PENDING))
+        val started = service.start(account.id!!)
+        crew.verifiedSchoolAutoJoinEnabled = false
+        crews.saveAndFlush(crew)
+
+        service.confirmCode(account.id!!, started.challengeId, sender.code)
+
+        assertThat(account.universityVerificationStatus).isEqualTo(UniversityVerificationStatus.VERIFIED)
+        assertThat(pending.status).isEqualTo(MembershipApplicationStatus.PENDING)
+        assertThat(memberships.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)).isEmpty()
+    }
+
+    @Test
+    fun verificationWithoutApplicationDoesNotCreateCrewMembership() {
+        val account = student("student@university.ac.kr")
+        autoApprovalCrew(account)
+        val started = service.start(account.id!!)
+        service.confirmCode(account.id!!, started.challengeId, sender.code)
+        assertThat(memberships.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)).isEmpty()
+    }
+
+    private fun autoApprovalCrew(account: Account): CoreCrew = crews.saveAndFlush(CoreCrew(
+        name = "Auto approval crew", affiliatedSchool = profiles.findByAccount(account).orElseThrow().school,
+        status = CrewStatus.ACTIVE, verifiedSchoolAutoJoinEnabled = true, dailyCapacity = 1,
+        capacityLimited = false, reservationPeriodLimitDays = 0, crewPin = "0123", crewPinHash = "unused"))
 
     @Test
     fun optionalStartIsSkippedWhenEmailDeliveryIsNotConfigured() {
@@ -290,6 +351,9 @@ class SchoolEmailVerificationServiceTest {
     @TestConfiguration
     @EnableConfigurationProperties(FoundationAuthProperties::class)
     class Config {
+        @Bean
+        fun clock(): Clock = Clock.systemUTC()
+
         @Bean
         fun schoolEmailVerificationSender(): CapturingSender {
             return CapturingSender()

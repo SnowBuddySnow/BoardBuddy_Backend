@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerified
 import com.boardbuddy.boardbuddyserver.account.domain.*
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -198,6 +199,61 @@ class CrewAutoJoinServiceTest {
         assertThat(pending.status).isEqualTo(MembershipApplicationStatus.APPROVED)
         assertThat(pending.processedByMembership).isSameAs(manager)
         verify(memberships).save(any())
+    }
+
+    @ParameterizedTest
+    @EnumSource(MembershipApplicationStatus::class, names = ["REJECTED", "CANCELED", "APPROVED"])
+    fun verificationDoesNotReviveProcessedApplications(status: MembershipApplicationStatus) {
+        whenever(accounts.findForCrewJoin(1)).thenReturn(Optional.of(account))
+        val application = MembershipApplication(id = 2, account = account, crew = crew, status = status)
+        whenever(applications.findAllByAccountOrderByCreatedAtDesc(account)).thenReturn(listOf(application))
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        verify(memberships, never()).save(any())
+        assertThat(application.status).isEqualTo(status)
+    }
+
+    @Test
+    fun verificationDoesNotJoinAnotherCrewWhenAlreadyAMember() {
+        whenever(accounts.findForCrewJoin(1)).thenReturn(Optional.of(account))
+        whenever(memberships.findForCrewJoin(account, CrewMembershipStatus.ACTIVE)).thenReturn(Optional.of(member()))
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        verifyNoInteractions(applications, profiles)
+        verify(memberships, never()).save(any())
+    }
+
+    @Test
+    fun verificationSkipsOtherSchoolsAndInactiveCrews() {
+        whenever(accounts.findForCrewJoin(1)).thenReturn(Optional.of(account))
+        prepareSchool(School(id = 12, name = "Other school"))
+        val application = MembershipApplication(id = 2, account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
+        whenever(applications.findAllByAccountOrderByCreatedAtDesc(account)).thenReturn(listOf(application))
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        crew.status = CrewStatus.INACTIVE
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        crew.status = CrewStatus.ACTIVE
+        crew.approvalStatus = CrewApprovalStatus.REJECTED
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        verify(memberships, never()).save(any())
+        assertThat(application.status).isEqualTo(MembershipApplicationStatus.PENDING)
+    }
+
+    @Test
+    fun verificationApprovesOnlyTheEarliestEligibleCrew() {
+        whenever(accounts.findForCrewJoin(1)).thenReturn(Optional.of(account))
+        prepareSchool(school)
+        val secondCrew = CoreCrew(id = 12, name = "Second crew", affiliatedSchool = school,
+            status = CrewStatus.ACTIVE, verifiedSchoolAutoJoinEnabled = true, dailyCapacity = 1,
+            capacityLimited = false, reservationPeriodLimitDays = 0, crewPin = "0123", crewPinHash = PIN_HASH)
+        val first = MembershipApplication(id = 2, account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
+        val second = MembershipApplication(id = 3, account = account, crew = secondCrew, status = MembershipApplicationStatus.PENDING)
+        whenever(applications.findAllByAccountOrderByCreatedAtDesc(account)).thenReturn(listOf(second, first))
+        service.approveAfterSchoolVerification(SchoolEmailVerified(1))
+        argumentCaptor<CrewMembership>().apply {
+            verify(memberships).save(capture())
+            assertThat(firstValue.crew).isSameAs(crew)
+        }
+        assertThat(first.status).isEqualTo(MembershipApplicationStatus.APPROVED)
+        assertThat(second.status).isEqualTo(MembershipApplicationStatus.PENDING)
     }
 
     private fun prepareLookup() {
