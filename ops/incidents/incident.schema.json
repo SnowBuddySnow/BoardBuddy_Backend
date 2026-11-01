@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "incident_id", "environment", "alertname", "severity", "host", "service", "fingerprint", "starts_at", "received_at", "simulated"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "incident_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "environment": { "enum": ["staging", "production"] },
+    "alertname": { "type": "string", "maxLength": 100 },
+    "severity": { "enum": ["warning", "critical"] },
+    "host": { "enum": ["boardbuddy-stg", "boardbuddy-prod"] },
+    "service": { "enum": ["boardbuddy-backend", "database", "host", "alloy", "synthetic", "backup"] },
+    "fingerprint": { "type": "string", "pattern": "^[a-fA-F0-9]{16,64}$" },
+    "starts_at": { "type": "string", "format": "date-time" },
+    "received_at": { "type": "string", "format": "date-time" },
+    "simulated": { "type": "boolean" }
+  }
+}

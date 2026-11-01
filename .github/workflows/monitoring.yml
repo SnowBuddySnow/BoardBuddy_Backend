@@ -1,58 +1,113 @@
-name: Validate monitoring configuration
+name: Validate serverless monitoring
+
 on:
   pull_request:
-    paths: ['ops/monitoring/**', '.github/workflows/monitoring.yml']
+    paths:
+      - 'infra/observability/**'
+      - 'ops/monitoring/**'
+      - 'ops/incidents/**'
+      - '.github/codex/**'
+      - '.github/workflows/monitoring.yml'
+      - '.github/workflows/incident-investigation.yml'
   push:
     branches: [develop, main]
-    paths: ['ops/monitoring/**', '.github/workflows/monitoring.yml']
+    paths:
+      - 'infra/observability/**'
+      - 'ops/monitoring/**'
+      - 'ops/incidents/**'
+      - '.github/codex/**'
+      - '.github/workflows/monitoring.yml'
+      - '.github/workflows/incident-investigation.yml'
+
 permissions:
   contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - name: Validate shell scripts
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ops/incidents/worker/package-lock.json
+
+      - name: Test and build the Worker
+        working-directory: ops/incidents/worker
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+          node -e "import('./build/src/index.js').then(m => { if (typeof m.default.fetch !== 'function') process.exit(1); })"
+
+      - name: Test sanitized evidence and issue helpers
+        run: |
+          python3 -m py_compile ops/incidents/*.py ops/incidents/test/*.py
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/incidents/test -p 'test_*.py' -v
+
+      - name: Validate host scripts and metrics output
         run: |
           find ops/monitoring -type f -name '*.sh' -exec bash -n {} +
           ops/monitoring/test/container-metrics-test.sh
-      - run: docker compose -f ops/monitoring/compose.yml config --quiet
-      - name: Validate application-host log agent
+
+      - name: Validate Grafana Alloy configuration
         env:
           OBSERVABILITY_ENVIRONMENT: staging
-          LOKI_PUSH_URL: http://127.0.0.1:3100/loki/api/v1/push
+          OBSERVABILITY_HOST: boardbuddy-stg
+          GRAFANA_METRICS_WRITE_URL: https://metrics.example.net/api/prom/push
+          GRAFANA_METRICS_USER: test-metrics-instance
+          GRAFANA_LOKI_WRITE_URL: https://logs.example.net/loki/api/v1/push
+          GRAFANA_LOGS_USER: test-logs-instance
         run: |
-          docker volume create boardbuddy_backend_logs
-          docker compose -f ops/monitoring/agent/compose.yml config --quiet
-          docker run --rm -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
-            grafana/alloy:v1.18.0 fmt --test /etc/alloy/config.alloy
+          install -d -m 0700 "$RUNNER_TEMP/monitoring-secrets"
+          for name in grafana-metrics-write-token grafana-logs-write-token backend-metrics-scrape-token; do
+            install -m 0600 /dev/null "$RUNNER_TEMP/monitoring-secrets/$name"
+            printf 'validation-only-token' > "$RUNNER_TEMP/monitoring-secrets/$name"
+          done
           docker run --rm \
-            -e OBSERVABILITY_ENVIRONMENT -e LOKI_PUSH_URL \
-            -e LOKI_INGEST_USERNAME=boardbuddy-agent \
+            -e OBSERVABILITY_ENVIRONMENT -e OBSERVABILITY_HOST \
+            -e GRAFANA_METRICS_WRITE_URL -e GRAFANA_METRICS_USER \
+            -e GRAFANA_LOKI_WRITE_URL -e GRAFANA_LOGS_USER \
             -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
-            -v "$PWD/ops/monitoring/test/secrets:/run/secrets:ro" \
-            grafana/alloy:v1.18.0 validate /etc/alloy/config.alloy
-      - name: Validate Loki and ingestion proxy configuration
+            -v "$RUNNER_TEMP/monitoring-secrets:/etc/boardbuddy/monitoring-agent/secrets:ro" \
+            grafana/alloy:v1.21.2 fmt --test /etc/alloy/config.alloy
+          docker run --rm \
+            -e OBSERVABILITY_ENVIRONMENT -e OBSERVABILITY_HOST \
+            -e GRAFANA_METRICS_WRITE_URL -e GRAFANA_METRICS_USER \
+            -e GRAFANA_LOKI_WRITE_URL -e GRAFANA_LOGS_USER \
+            -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
+            -v "$RUNNER_TEMP/monitoring-secrets:/etc/boardbuddy/monitoring-agent/secrets:ro" \
+            grafana/alloy:v1.21.2 validate /etc/alloy/config.alloy
+
+      - name: Validate JSON configuration and schemas
         run: |
-          docker run --rm -v "$PWD/ops/monitoring/loki.yml:/etc/loki/loki.yml:ro" \
-            grafana/loki:3.7.0 -config.file=/etc/loki/loki.yml -verify-config
-          docker run --rm --entrypoint caddy \
-            -e LOKI_INGEST_USERNAME=boardbuddy-agent \
-            -e LOKI_PASSWORD_HASH='$2a$14$e/0FTOuNxv/KOFHCuQ.kR.JldefvWjuCtGx62MbEU8/F2takH/dAW' \
-            -v "$PWD/ops/monitoring/loki-ingest.Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.10.2-alpine validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - name: Validate Prometheus configuration and rules
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for path in [
+              Path('ops/incidents/worker/config.json'),
+              Path('ops/incidents/queries.json'),
+              Path('ops/incidents/incident.schema.json'),
+              Path('ops/incidents/report.schema.json'),
+              Path('.github/codex/incident-report.schema.json'),
+              Path('ops/monitoring/grafana/dashboards/boardbuddy-overview.json'),
+          ]:
+              json.loads(path.read_text(encoding='utf-8'))
+          PY
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.0'
+          terraform_wrapper: false
+
+      - name: Validate Terraform configuration
         run: |
-          docker run --rm --entrypoint promtool \
-            -v "$PWD/ops/monitoring:/etc/prometheus:ro" \
-            -v "$PWD/ops/monitoring/test/secrets:/run/secrets:ro" \
-            prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
-      - name: Validate Grafana dashboard JSON
-        run: jq empty ops/monitoring/grafana/dashboards/*.json
-      - name: Test alert behavior
-        run: |
-          docker run --rm --entrypoint promtool \
-            -v "$PWD/ops/monitoring:/etc/prometheus:ro" -w /etc/prometheus \
-            prom/prometheus:v3.5.0 test rules rules.test.yml
-      - name: Smoke test central stack
-        run: ops/monitoring/test/stack-smoke-test.sh
+          terraform fmt -check -recursive infra/observability
+          terraform -chdir=infra/observability init -backend=false -input=false
+          terraform -chdir=infra/observability validate

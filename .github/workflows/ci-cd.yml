@@ -5,10 +5,17 @@ on:
     branches: [ develop, main ]
     paths-ignore:
       - 'infra/digitalocean/**'
+      - 'infra/observability/**'
+      - 'ops/monitoring/**'
+      - 'ops/incidents/**'
+      - '.github/codex/**'
       - '.github/workflows/terraform.yml'
       - '.github/workflows/terraform-plan.yml'
       - '.github/workflows/ci-cd.yml'
       - '.github/workflows/ssh-connectivity.yml'
+      - '.github/workflows/monitoring.yml'
+      - '.github/workflows/incident-validation.yml'
+      - '.github/workflows/incident-investigation.yml'
       - 'ops/deploy/**'
       - '.gitignore'
       - 'README.md'
@@ -183,9 +190,9 @@ jobs:
             .deploy-bundle/ops/monitoring/
           cp \
             ops/monitoring/agent/agent.env.example \
-            ops/monitoring/agent/compose.yml \
             ops/monitoring/agent/config.alloy \
             ops/monitoring/agent/install-agent.sh \
+            ops/monitoring/agent/boardbuddy-alloy.service \
             .deploy-bundle/ops/monitoring/agent/
           cp -L "$(command -v atlas)" .deploy-bundle/atlas
           chmod 0755 .deploy-bundle/atlas

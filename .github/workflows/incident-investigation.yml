@@ -1,0 +1,220 @@
+name: BoardBuddy incident investigation
+
+on:
+  workflow_dispatch:
+    inputs:
+      schema_version:
+        description: Incident schema version
+        type: choice
+        options: ["1"]
+        required: true
+      incident_id:
+        description: SHA-256 incident identifier issued by the Worker
+        type: string
+        required: true
+      environment:
+        description: Fixed incident environment
+        type: choice
+        options: [staging, production]
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: boardbuddy-incident-${{ inputs.incident_id }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Validate, claim and collect evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    outputs:
+      claimed: ${{ steps.claim.outputs.claimed }}
+      incident_b64: ${{ steps.claim.outputs.incident_b64 }}
+      evidence_b64: ${{ steps.evidence.outputs.evidence_b64 }}
+      source_ref: ${{ steps.source.outputs.ref }}
+      incident_id: ${{ inputs.incident_id }}
+    env:
+      CLAIM_INCIDENT_ID: ${{ inputs.incident_id }}
+      CLAIM_ENVIRONMENT: ${{ inputs.environment }}
+    steps:
+      - name: Validate dispatch and choose trusted branch
+        id: source
+        env:
+          EVENT_FILE: ${{ github.event_path }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          with open(os.environ["EVENT_FILE"], encoding="utf-8") as f:
+              event = json.load(f)
+          data = event.get("inputs", {})
+          incident = os.environ["CLAIM_INCIDENT_ID"]
+          environment = os.environ["CLAIM_ENVIRONMENT"]
+          if data.get("schema_version") != "1" or data.get("incident_id") != incident:
+              raise SystemExit("invalid dispatch schema")
+          if not re.fullmatch(r"[a-f0-9]{64}", incident):
+              raise SystemExit("invalid incident identifier")
+          if environment not in {"staging", "production"}:
+              raise SystemExit("invalid incident environment")
+          ref = "main" if environment == "production" else "develop"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"ref={ref}\n")
+          PY
+
+      - name: Check out the approved source ref
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          fetch-depth: 20
+          persist-credentials: false
+
+      - name: Authenticate an exactly-once incident claim
+        id: claim
+        env:
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          INCIDENT_WORKER_URL: ${{ vars.INCIDENT_WORKER_URL }}
+          WORKFLOW_CLAIM_TOKEN: ${{ secrets.WORKFLOW_CLAIM_TOKEN }}
+        run: python3 ops/incidents/claim.py
+
+      - name: Collect bounded sanitized evidence
+        id: evidence
+        if: steps.claim.outputs.claimed == 'true'
+        env:
+          INCIDENT_METADATA_B64: ${{ steps.claim.outputs.incident_b64 }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ steps.source.outputs.ref }}
+          GRAFANA_PROMETHEUS_URL: ${{ vars.GRAFANA_PROMETHEUS_URL }}
+          GRAFANA_METRICS_USER: ${{ vars.GRAFANA_METRICS_USER }}
+          GRAFANA_METRICS_READ_TOKEN: ${{ secrets.GRAFANA_METRICS_READ_TOKEN }}
+          GRAFANA_LOKI_URL: ${{ vars.GRAFANA_LOKI_URL }}
+          GRAFANA_LOGS_USER: ${{ vars.GRAFANA_LOGS_USER }}
+          GRAFANA_LOGS_READ_TOKEN: ${{ secrets.GRAFANA_LOGS_READ_TOKEN }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: |
+          python3 ops/incidents/collect.py
+          python3 - <<'PY'
+          import base64, json, os
+          path = os.path.join(os.environ["RUNNER_TEMP"], "incident-evidence.json")
+          with open(path, encoding="utf-8") as f:
+              data = f.read()
+          encoded = base64.b64encode(data.encode()).decode()
+          if len(encoded) > 90000:
+              raise SystemExit("sanitized evidence output is over the job-output limit")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"evidence_b64={encoded}\n")
+          PY
+
+  investigate:
+    name: Diagnosis only
+    needs: collect
+    if: needs.collect.outputs.claimed == 'true' && vars.INCIDENT_AI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      final_message: ${{ steps.codex.outputs.final-message }}
+    env:
+      SOURCE_REF: ${{ needs.collect.outputs.source_ref }}
+      INCIDENT_EVIDENCE_B64: ${{ needs.collect.outputs.evidence_b64 }}
+    steps:
+      - name: Check out approved investigation instructions
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.collect.outputs.source_ref }}
+          fetch-depth: 20
+          persist-credentials: false
+
+      - name: Prepare the sanitized evidence file
+        run: |
+          python3 - <<'PY'
+          import base64, json, os
+          data = base64.b64decode(os.environ["INCIDENT_EVIDENCE_B64"], validate=True)
+          if len(data) > 65536:
+              raise SystemExit("evidence is over the approved size limit")
+          json.loads(data)
+          os.makedirs("incident-input", mode=0o700, exist_ok=True)
+          with open("incident-input/evidence.json", "wb") as f:
+              f.write(data)
+          os.chmod("incident-input", 0o700)
+          os.chmod("incident-input/evidence.json", 0o600)
+          PY
+
+      - name: Check explicit model configuration
+        env:
+          CODEX_MODEL: ${{ vars.INCIDENT_CODEX_MODEL }}
+          CODEX_CLI_VERSION: ${{ vars.INCIDENT_CODEX_CLI_VERSION }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          test -n "$CODEX_MODEL" || { echo "INCIDENT_CODEX_MODEL is required"; exit 1; }
+          test -n "$CODEX_CLI_VERSION" || { echo "INCIDENT_CODEX_CLI_VERSION is required"; exit 1; }
+          test -n "$OPENAI_API_KEY" || { echo "OPENAI_API_KEY is required"; exit 1; }
+
+      - name: Run read-only Codex diagnosis
+        id: codex
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          model: ${{ vars.INCIDENT_CODEX_MODEL }}
+          codex-version: ${{ vars.INCIDENT_CODEX_CLI_VERSION }}
+          prompt-file: .github/codex/prompts/incident-investigation.md
+          sandbox: read-only
+          safety-strategy: drop-sudo
+          output-file: ${{ runner.temp }}/incident-report.json
+          output-schema-file: .github/codex/incident-report.schema.json
+          codex-args: '["--ephemeral"]'
+
+  publish:
+    name: Redact and record the investigation
+    needs: [collect, investigate]
+    if: always() && needs.collect.outputs.claimed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    env:
+      INCIDENT_METADATA_B64: ${{ needs.collect.outputs.incident_b64 }}
+      CODEX_REPORT: ${{ needs.investigate.outputs.final_message }}
+      INVESTIGATION_RESULT: ${{ needs.investigate.result }}
+      AI_ENABLED: ${{ vars.INCIDENT_AI_ENABLED }}
+      INCIDENT_ID: ${{ needs.collect.outputs.incident_id }}
+    steps:
+      - name: Check out the sanitizer
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.collect.outputs.source_ref }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate, redact and upsert the incident report
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          INCIDENT_WORKER_URL: ${{ vars.INCIDENT_WORKER_URL }}
+          WORKFLOW_CLAIM_TOKEN: ${{ secrets.WORKFLOW_CLAIM_TOKEN }}
+          INCIDENT_OPERATOR: ${{ vars.INCIDENT_OPERATOR }}
+        run: python3 ops/incidents/publish.py
+
+      - name: Record the completion state
+        if: always()
+        env:
+          INCIDENT_WORKER_URL: ${{ vars.INCIDENT_WORKER_URL }}
+          WORKFLOW_CLAIM_TOKEN: ${{ secrets.WORKFLOW_CLAIM_TOKEN }}
+          INCIDENT_ID: ${{ needs.collect.outputs.incident_id }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          INVESTIGATION_RESULT: ${{ needs.investigate.result }}
+        run: python3 ops/incidents/complete.py

@@ -1,1 +1,0 @@
-[{"targets":["10.104.0.2:9100"],"labels":{"environment":"staging","host":"boardbuddy-stg","backup_expected":"false"}}]

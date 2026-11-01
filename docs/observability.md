@@ -1,189 +1,334 @@
-# Observability rollout — issue 2
+# Serverless infrastructure monitoring
 
-Status: configuration in development. Node exporter 1.11.1 and the container
-metrics timer were installed on both application hosts on 2026-09-13 and verified
-loopback-only; the central stack and application integrations are not deployed.
+## Design and current state
 
-Hosting decision: use a separate, self-hosted micro monitoring server (reconfirmed
-2026-09-14). This avoids resizing the mostly idle staging application host and
-keeps production visibility independent from staging deployments and failures.
+BoardBuddy's existing DigitalOcean production and staging hosts send bounded,
+low-cardinality metrics and filtered logs to Grafana Cloud. Grafana Cloud owns
+storage, dashboards, public HTTP checks, and alert evaluation. A Cloudflare Worker
+authenticates and budgets incident dispatches; a Durable Object stores dedupe and
+workflow-claim state. GitHub Actions gathers fixed, sanitized evidence and can
+optionally ask Codex for a read-only diagnosis before publishing one updatable
+GitHub issue per incident.
 
-The existing DigitalOcean private VPC is the service network. Staging is
-`10.104.0.2` and production is `10.104.0.3`; neither host currently has Tailscale.
+```mermaid
+flowchart LR
+  subgraph DO[Existing DigitalOcean hosts]
+    N[Node exporter and textfile metrics]
+    B[Spring Actuator metrics]
+    L[Backend log volume and selected journal units]
+    A[Alloy agent]
+    N --> A
+    B --> A
+    L --> A
+  end
+  A -->|remote write and filtered logs| G[Grafana Cloud]
+  G -->|HMAC signed alert| W[Cloudflare Worker]
+  W -->|dedupe, cooldown, budgets| D[Durable Object]
+  D -->|fixed workflow dispatch| H[GitHub Actions]
+  H -->|bounded evidence| C[Optional read-only Codex]
+  H -->|redacted, deduplicated report| I[GitHub incident issue]
+```
 
-## Topology
+The repository contains the agent, Worker, Terraform, workflows, and tests.
+The initial cloud resources have been provisioned; the rollout status below
+records what is running. Keep incident dispatch disabled until staging
+verification and the configuration steps below are complete. Atlas remains the
+sole MySQL schema owner; this work adds no database objects and does not change
+deployment or backup ordering.
 
-Run Prometheus, Loki, Grafana, GlitchTip, and the monitoring host's node exporter
-in the isolated `boardbuddy-monitoring` Compose project. Keep ports 3000, 8000,
-and 9090 on loopback. Bind the log-ingest proxy's port 3100 only to the monitoring
-server's private VPC address and permit it only from the two application hosts
-(`10.104.0.2` and `10.104.0.3`). Loki itself is not published: the
-proxy accepts only `/loki/api/v1/push`, requires Basic authentication, and
-returns 404 for query and administration paths.
+## Rollout status — November 1, 2026
 
-A practical low-volume starting size is 1 vCPU, 2 GB RAM, 25 GB disk, and 2 GB
-swap. The Compose limits are tuned for this budget, but 2 GB is intentionally
-tight: record real usage after rollout and resize to 4 GB if sustained available
-memory falls below 15% or swap churn appears. Prometheus is bounded to 15 days or
-1 GB; Loki retains production logs for 7 days and staging logs for 3 days; and
-GlitchTip retains events/files for 14 days. Disk-pressure alerts remain necessary
-because Loki's filesystem store cannot enforce a disk-size quota.
+- Eight Terraform resources exist in the existing Cloudflare account and the
+  new Grafana Cloud Free stack at
+  [happydandelion1555.grafana.net](https://happydandelion1555.grafana.net).
+  Both public health checks pass from the Seoul probe. The dashboard is
+  accessible and all 36 configured alert rules evaluate without query errors.
+- The Worker at
+  [boardbuddy-incident-ingress.jaybin7.workers.dev](https://boardbuddy-incident-ingress.jaybin7.workers.dev/_health)
+  responds to health checks. Grafana HMAC signing and the Worker webhook and
+  workflow-claim secrets are configured outside Terraform. Live verification
+  rejects unsigned and expired requests; a fresh signed staging event returns
+  `accepted: 0, status: disabled` without creating an investigation.
+- Incident dispatch and staging simulation remain disabled. No GitHub dispatch
+  token or OpenAI key has been installed, and no hosted investigation has run.
+  Six GitHub repository variables and the workflow-claim and two read-only
+  Grafana evidence secrets are configured; `INCIDENT_AI_ENABLED=false`.
+  Feature code is promoted through develop for staging validation. Default-branch
+  workflow availability is still required before hosted simulation, as described below.
+- No host Alloy agent has been installed. Staging preflight found about 136 MiB
+  available RAM, below the installer's 256 MiB minimum, no `acl` package, and no
+  `METRICS_SCRAPE_TOKEN` in the existing application environment. Its container
+  collector also predates the freshness timestamp metric. Node exporter and
+  the collector timer are active, and port 9091 is correctly bound to loopback.
+  Resolve memory capacity, configure the scrape token through the normal backend
+  deployment, install ACL support, and update the collector before retrying
+  staging installation. Do not lower the memory gate or restart the application
+  outside the normal deployment procedure. Production host installation follows
+  successful staging verification.
+- Setup API credentials expire November 30, 2026 where the service offered an
+  expiration control. Renew the telemetry credentials before expiry; the
+  Synthetic Monitoring API token has a separate revoke lifecycle. Credential
+  values are kept out of Git and must be retained in protected operator storage.
+  A final Terraform refresh after external secret configuration reports no
+  changes; its saved plan contains none of the webhook, claim, or telemetry
+  credential values.
 
-## Host and backup metrics
+## Data collected
 
-Run node_exporter as an unprivileged native Linux service on both application hosts.
-The committed unit defaults to loopback. To allow the separate Prometheus host,
-set `NODE_EXPORTER_LISTEN` to each application's private VPC address and port 9100
-in `/etc/boardbuddy/node-exporter.env`. Permit it only from the monitoring server's
-private address. Never use 0.0.0.0 or open public port 9100. The monitoring host
-uses the read-only containerized node exporter and publishes no exporter port.
+- Alloy scrapes loopback node_exporter, the existing container-state textfile
+  collector, the protected Spring Actuator Prometheus endpoint, and its own
+  health metrics once per minute. Only named metric families and bounded labels are retained. Route-template, JVM
+  pool, and GC dimension labels are preserved so distinct series cannot collide.
+- Alloy tails the stable `boardbuddy_backend_logs` Docker volume and reads only
+  the Caddy, container-metrics, and R2-backup systemd units. It keeps warning and
+  error lines, drops lines over 768 bytes, and applies credential, email, phone,
+  identity-field, and IP redaction before forwarding. This is a safeguard, not a
+  substitute for keeping secrets and personal information out of application
+  logs.
+- Grafana's public HTTPS checks call the existing staging and production
+  `/actuator/health` URLs every five minutes from one selected public probe.
+- Incident evidence uses code-owned PromQL and Loki selectors, a 30-minute
+  window, response and output byte limits, allowlisted labels, and sanitized log
+  lines. It also includes a small number of recent GitHub deployment statuses
+  and local commits. Alert text and annotations are never passed to Codex.
 
-`ops/monitoring/install-node-exporter.sh` installs node_exporter 1.11.1 for
-Linux amd64 or arm64, verifies the release archive against its committed SHA-256,
-creates its unprivileged account and textfile directory, and enables the hardened
-service. Review the version and checksums against the upstream release before an
-upgrade; do not change one without the other.
+The backend endpoint is authenticated by `METRICS_SCRAPE_TOKEN` and published on
+loopback port 9091 by Compose. The scrape token is not an application JWT. Alloy
+does not mount the Docker socket, open a listening network port, or discover
+arbitrary containers. Its service is memory- and CPU-limited.
 
-The same installer enables a root oneshot timer that reads only the two expected
-container names through the local Docker socket and atomically publishes their
-present/running/healthy/restart values to node_exporter's textfile collector. No
-Docker API or socket is exposed to the network or mounted into the long-running
-Alloy agent.
+## Cost and safety limits
 
-Enable
-`BACKUP_METRICS_FILE=/var/lib/node_exporter/textfile_collector/boardbuddy_backup.prom`
-in the existing root-only backup environment file. Run a supervised backup and
-confirm node_exporter returns the three boardbuddy_backup metrics. Do not seed
-fake success metrics. Staging backups are optional until their schedule is enabled;
-set `backup_expected=true` in its target file when they are expected.
+The configuration is designed for Grafana Cloud Free and Cloudflare Workers Free
+at the expected low event volume. Grafana currently lists 10,000 Prometheus
+active series, 50 GB of logs, 100,000 Synthetic Monitoring executions, and
+14-day retention in its [Free offering](https://grafana.com/pricing/). Two one-probe checks at five-minute
+intervals use about 17,280 executions in a 30-day month when each run rounds up
+to one minute; telemetry, series, and the account's existing usage still count
+toward the account allowance. Check the account's usage before enabling it.
 
-The monitoring Compose project provides a bounded Prometheus store, exposed only
-on loopback. Replace the target addresses with private addresses reachable from
-that container. Staging and production targets are `10.104.0.2` and `10.104.0.3`.
-Verify both from the Prometheus container before acceptance. Use an SSH tunnel
-for the local Grafana UI.
+Cloudflare Workers Free currently includes 100,000 requests per day and 10 ms CPU
+per invocation. SQLite Durable Objects include 5 million row reads and 100,000
+row writes per day, plus 5 GB total stored data. The Worker accepts at most ten
+alerts in a 64 KiB signed request and bounds active investigations and retries.
+Durable Object storage-operation counts and all other Workers in the account
+share platform allowances; see [Cloudflare's current limits](https://developers.cloudflare.com/workers/platform/pricing/)
+and check account usage after rollout.
 
-Host-down, low-memory, disk-pressure, failed/stale backup, missing expected backup
-metrics, backend health/error/latency, public health, TLS expiry, and central
-component availability have separate alerts. Missing metrics detection is
-essential: threshold comparisons alone cannot alert on a series that never existed.
-Alerts currently appear in Prometheus only; notification delivery requires
-Alertmanager routing and a selected destination.
+Cloudflare currently includes up to 200,000 Worker log events per day on Free
+with three-day retention. Its published December 1, 2026 pricing change moves
+Workers Logs to the account Observability allowance. This Worker samples request
+logs at 10%, disables Logpush, and emits structured custom logs only for incident
+dispatch outcomes; review usage before that change at [Workers Logs pricing](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
 
-## Monitoring server installation
+Worker limits are deliberately lower than platform limits: 2 normal investigations
+per environment per day, 4 total per day and 30 per month; per-environment and
+per-alert cooldowns; and separate staging simulation limits of 1 per day and 4
+per month. The AI workflow is disabled by default. Enabling it requires an
+OpenAI API key and can incur API charges; select a model and set an operator-owned
+spending limit before setting `INCIDENT_AI_ENABLED=true`. No paid service is
+created by Terraform, and this repository does not contain credentials. The
+Worker caps qualified normal incidents at 30 per month, but this code does not
+enforce a fixed-dollar OpenAI API cap. Including the separate four-per-month
+simulation budget, enabling AI can produce up to 34 model calls per month. Keep AI
+disabled until billing alerts or an account spending limit are configured.
 
-Copy `monitoring.env.example` to the documented root-owned configuration location,
-create the required secret files, and run `install-monitoring.sh`. Add
-`--with-glitchtip` after its two additional secret files are present. The installer
-rejects a shared staging/production scrape token, installs reviewed runtime files
-under `/opt/boardbuddy-monitoring`, validates Compose, and starts the selected stack.
+The Worker accepts only known alert names and fixed environment/host labels. It
+never accepts a command, URL, query, branch, or arbitrary workflow input from an
+alert. GitHub Actions has read-only repository access for evidence collection;
+the separate report job has issue-write access. Codex has read-only sandbox
+access, no deployment credentials, and no shell or cloud credentials. The only
+GitHub write performed by the workflow is creating or updating its deduplicated
+incident issue; a signed callback records completion in the Durable Object. Set
+`INCIDENT_OPERATOR` to a GitHub login to assign the issue and use GitHub's issue
+notification. Each job has a 2–5 minute timeout and dispatch attempts are capped;
+the monthly incident cap bounds the number of runs. GitHub Actions included
+minutes depend on the repository's account plan, so check [Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
+and set an account spending budget. No Slack or Teams channel is configured in
+this repository.
 
-Grafana is provisioned on loopback port 3000 with sign-up and anonymous access
-disabled. Put its random administrator password in
-`/etc/boardbuddy/monitoring/secrets/grafana-admin-password`; set
-`GRAFANA_ROOT_URL` only after choosing its HTTPS domain. The initial dashboard
-shows host/backend availability, backup freshness, memory, disk, HTTP rate and
-p95 latency. Reach the loopback UI through an SSH tunnel until HTTPS is ready.
+## One-time setup
 
-The central stack probes both public API health URLs from outside the application
-hosts. It alerts independently on an unhealthy edge/API route and on TLS
-certificates with fewer than 14 days remaining. Comparing these probes with the
-private backend scrape distinguishes Caddy/DNS/TLS failures from an application
-process failure.
+1. Create or select the Grafana Cloud stack and its existing Prometheus and Loki
+   data sources. Record the Grafana base URL, Prometheus data source UID, metrics
+   and logs instance IDs, remote-write endpoints, and read/write access tokens.
+   Create a Synthetic Monitoring access token and select one enabled public
+   probe ID. Terraform needs `GRAFANA_URL`, `GRAFANA_AUTH`,
+   `GRAFANA_SM_ACCESS_TOKEN`, and the region-specific `GRAFANA_SM_URL`.
+2. Create a Cloudflare API token restricted to Workers Scripts read/write and
+   record the account ID and `workers.dev` subdomain. Create an R2 access key
+   scoped to the existing `boardbuddy-terraform-state` bucket and provide it to
+   Terraform with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. The backend
+   example uses that existing state bucket and the
+   `boardbuddy/observability/terraform.tfstate` key.
+3. Build and validate the Worker, then initialize Terraform from this directory:
 
-Install Caddy on the monitoring host as the only public listener on ports 80 and
-443. Add an HTTPS virtual host such as `errors.boardbuddy.kr` that proxies to
-`127.0.0.1:8000`; do not publish GlitchTip's container port publicly. Keep Grafana
-loopback-only initially.
+   ```sh
+   cd ops/incidents/worker
+   npm ci
+   npm run check
+   npm test
+   npm run build
+   cd ../../../infra/observability
+   terraform init -backend-config=backend.hcl
+   terraform plan -var-file=terraform.tfvars
+   ```
 
-GlitchTip 6.2.6 and PostgreSQL 17.6 are behind the explicit `glitchtip` Compose
-profile. The low-volume setup uses PostgreSQL for task queue, cache, and sessions,
-keeps user/organization creation closed, retains events for 14 days, and exposes
-the UI only on loopback port 8000. Create root-owned `glitchtip-secret-key` and
-`glitchtip-postgres-password` files in the secrets directory; the database password
-must be random and alphanumeric because it is placed in the constructed database
-URL. Start it with `install-monitoring.sh --with-glitchtip`. Create the initial
-administrator interactively, configure HTTPS and SMTP, then create four projects:
-backend-staging, backend-production, web-staging, and web-production. Back up the
-GlitchTip PostgreSQL volume before relying on it for incident history.
+   Start with `worker_pipeline_enabled=false`,
+   `allow_staging_simulation=false`, and `backup_metrics_enabled=false`. Copy
+   `backend.hcl.example` and `terraform.tfvars.example` to local files ignored by
+   Git and replace every placeholder. Use the locked provider versions in
+   `versions.tf`. Review the plan before applying. The Worker resource has
+   `prevent_destroy`; its HMAC, claim, and GitHub tokens are intentionally set
+   outside Terraform so they do not enter state.
+4. Create three random secrets of at least 32 characters and set them as Cloudflare
+   Worker secrets: `GRAFANA_WEBHOOK_SECRET`, `WORKFLOW_CLAIM_TOKEN`, and
+   `GITHUB_DISPATCH_TOKEN`. Add them under Workers & Pages →
+   `boardbuddy-incident-ingress` → Settings → Variables and Secrets, or use
+   `wrangler secret put <NAME>` without placing values in shell history. Keep
+   their values in an approved secret manager.
+   Configure the Grafana contact point's webhook URL from Terraform at
+   `<incident_worker_url>/v1/grafana`; enable HMAC-SHA256 with the first secret,
+   signature header `X-Grafana-Alerting-Signature`, and timestamp header
+   `X-Grafana-Alerting-Timestamp`. The contact-point webhook block is ignored by
+   Terraform after creation so the UI-managed HMAC secret is not removed or saved
+   in Terraform state.
+5. Add GitHub repository variables:
 
-## Protected application metrics
+   | Variable | Value |
+   | --- | --- |
+   | `INCIDENT_WORKER_URL` | Terraform's Worker URL |
+   | `GRAFANA_PROMETHEUS_URL` | Existing Prometheus query API base URL |
+   | `GRAFANA_METRICS_USER` | Prometheus instance ID |
+   | `GRAFANA_LOKI_URL` | Existing Loki query API base URL |
+   | `GRAFANA_LOGS_USER` | Loki instance ID |
+   | `INCIDENT_AI_ENABLED` | `false` |
+   | `INCIDENT_OPERATOR` | Optional GitHub login to assign incident issues to |
 
-Each backend publishes `/actuator/prometheus`. The endpoint requires a dedicated
-bearer token; ordinary account JWTs do not grant access. Configure a different
-random token in each application host's `/opt/boardbuddy/.env` as
-`METRICS_SCRAPE_TOKEN`, and write the corresponding values to the central
-server's root-owned `staging-metrics-token` and `production-metrics-token` files.
-Set `METRICS_BIND_IP` to the application host's private VPC address and permit
-port 9091 only from the monitoring server's private address. The normal API port
-binds to loopback for Caddy.
+   Add secrets `WORKFLOW_CLAIM_TOKEN`, `GRAFANA_METRICS_READ_TOKEN`, and
+   `GRAFANA_LOGS_READ_TOKEN`. The claim token must match the Worker secret. Set
+   `INCIDENT_OPERATOR` to a GitHub login if GitHub issue assignment should notify
+   the operator. Leave `OPENAI_API_KEY` unset while AI is disabled. If AI is later
+   approved, also set `INCIDENT_CODEX_MODEL` and `INCIDENT_CODEX_CLI_VERSION`,
+   add `OPENAI_API_KEY`, then explicitly change `INCIDENT_AI_ENABLED` to `true`.
+   The GitHub dispatch token should be a fine-grained token limited to this
+   repository's Actions workflow dispatch permission.
+   Merge the feature workflow into `develop` through the normal feature PR. The
+   production run ref is `main`; it becomes available after the normal staged
+   `develop`-to-`main` promotion includes the workflow. This repository's default
+   branch is `main`, and GitHub requires a `workflow_dispatch` workflow to exist
+   on that branch before dispatching it, including dispatches targeting
+   `develop`. Verify staging telemetry and local simulation before the normal
+   promotion; run the hosted incident simulation after the workflow is present
+   on `main`. Do not bypass the release workflow with a feature PR to `main`.
+   See [GitHub's dispatch requirements](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+6. Apply the initial Terraform plan and verify dashboards, alert rules, the
+   synthetic checks, and the Worker `/_health` endpoint. On each host, set the
+   per-environment `METRICS_SCRAPE_TOKEN` in `/opt/boardbuddy/.env`; put the same
+   token in `/etc/boardbuddy/monitoring-agent/secrets/backend-metrics-scrape-token`.
+   Create `/etc/boardbuddy/monitoring-agent/secrets/grafana-metrics-write-token`
+   and `grafana-logs-write-token` for Grafana's separate write tokens. Populate
+   the non-secret `/etc/boardbuddy/monitoring-agent/agent.env` from
+   `agent.env.example`. Install the agent on staging after node_exporter, the
+   metrics timer, the first backend deployment, and its stable log volume are
+   present. The installer validates the local backend scrape and Alloy config
+   before enabling its systemd service. Install Debian's `acl` package if
+   `setfacl` is unavailable. Repeat for production after staging checks pass.
+7. Verify metrics, logs, dashboards, synthetic checks, alert firing, and alert
+   recovery in staging. Before the hosted simulation, confirm the workflow is
+   present on the default branch, its `develop` copy is available, and all
+   Worker/GitHub secrets and variables above are configured. Explicitly set
+   `worker_pipeline_enabled=true` only when ready to accept incident dispatches
+   for both environments. Keep `INCIDENT_AI_ENABLED=false` for the first test.
+   For the end-to-end simulation, temporarily set
+   `allow_staging_simulation=true` (or the equivalent plain-text Worker binding
+   `ALLOW_STAGING_SIMULATION=true` if managing that binding manually), then use
+   `ops/incidents/simulate_staging.py` with
+   `CONFIRM_STAGING_SIMULATION=RUN`. It targets only the Worker URL, staging
+   label, and the dedicated `BoardBuddySimulation` alert; it dispatches the
+   repository workflow and creates or updates an issue. Turn simulation back
+   off after verification. The local Worker test already exercises the complete
+   signed webhook, dispatch, claim, callback, and report path without a cloud
+   request.
+8. Once the production backup timer emits real success metrics, set
+   `backup_metrics_enabled=true` and apply to enable backup alerts. Never seed
+   test success values on production.
 
-## Restricted log collection
+## Future approved remediation
 
-The application writes rolling logs to the stable `boardbuddy_backend_logs`
-Docker volume. Rotation is capped at 200 MB and seven days on each host. The
-Alloy agent mounts that volume and `/var/log/caddy` read-only; it neither mounts
-the Docker socket nor discovers unrelated containers. Before shipping, it replaces
-bearer credentials, common OAuth/password query values, email addresses, and
-Korean mobile numbers. This is defense in depth: application code must still avoid
-logging secrets and identity data.
+Investigation remains diagnosis-only. Future remediation should be a separate
+job keyed only by a finite `action_id` allowlist implemented in reviewed code,
+never a command or script emitted by Codex. Each action should declare its
+preconditions, require GitHub Environment approval, run outside the read-only
+Codex job, and verify the expected post-action health signal before completion
+is reported. Production deployment, SSH, Terraform, and database credentials
+must stay out of the investigation job.
 
-Generate one random ingest password locally. Put the raw value in
-`/etc/boardbuddy/monitoring-agent/secrets/loki-ingest-password` on each application
-host. Put only its Caddy hash in
-`/etc/boardbuddy/monitoring/secrets/loki-ingest-password-hash` on the monitoring server.
-Do not paste either value into an issue or chat:
+## Optional DigitalOcean Insights for staging
+
+DigitalOcean Monitoring is a free, opt-in secondary diagnostic view. It is not
+part of Grafana's alert pipeline, and no production alert depends on it. In the
+DigitalOcean control panel, open the existing STG Droplet and select **Insights**
+to compare its built-in bandwidth and disk I/O graphs with Grafana. If CPU,
+memory, load-average, or disk-usage graphs are missing, follow DigitalOcean's
+current [metrics-agent installation guide](https://docs.digitalocean.com/products/monitoring/how-to/install-metrics-agent/)
+for that existing STG Droplet, then confirm `do-agent` is active and reload
+**Insights**. Review the official installer before running it with `sudo`; this
+is an optional host package change, not a Terraform Droplet change. On Debian or
+Ubuntu, the official installation command is:
 
 ```sh
-openssl rand -base64 36
-docker run --rm -it caddy:2.10.2-alpine caddy hash-password
+curl --fail --location --proto '=https' --tlsv1.2 \
+  --output /tmp/do-agent-install.sh \
+  https://repos.insights.digitalocean.com/install.sh
+less /tmp/do-agent-install.sh
+sudo bash /tmp/do-agent-install.sh
+systemctl is-active do-agent
 ```
 
-Set `MONITORING_BIND_IP` in the central `monitoring.env` to the monitoring
-server's private VPC IPv4 address.
-On each application host, copy `agent.env.example` to
-`/etc/boardbuddy/monitoring-agent/agent.env`, set its environment and private Loki
-push URL, and run `ops/monitoring/agent/install-agent.sh` as root. The backend must
-have been deployed once so the external log volume exists. The agent's position
-database is persistent, so restarts resume instead of resending the whole file.
+The metrics agent sends system metrics outbound to DigitalOcean and does not export them to
+Grafana, so use the two control panels for comparison only. Do not create
+DigitalOcean resource alerts unless a separate secondary notification policy is
+intentionally chosen.
 
-Grafana provisions Loki as a server-side datasource. Query production errors with
-`{service="boardbuddy-backend", environment="production"} |= "ERROR"`; no Loki
-port is needed from an operator laptop.
+## Local validation
 
-## Error reporting and deployment settings
+Run the same validation steps used by `.github/workflows/monitoring.yml`:
 
-The Spring Boot 4 SDK removes request and user objects before sending exceptions,
-discards log-derived duplicate events, does not send request bodies/default PII,
-and keeps tracing disabled. Configure these values separately on each backend:
-
-```dotenv
-OBSERVABILITY_ENVIRONMENT=staging # production on the production host
-METRICS_SCRAPE_TOKEN=<different-random-value-per-environment>
-METRICS_BIND_IP=<this-host-private-vpc-ip>
-GLITCHTIP_DSN=<matching-backend-project-dsn>
+```sh
+cd ops/incidents/worker
+npm ci
+npm run check
+npm test
+npm run build
+cd ../../..
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/incidents/test -p 'test_*.py' -v
+bash -n ops/monitoring/agent/install-agent.sh
+bash -n ops/monitoring/collect-container-metrics.sh
+ops/monitoring/test/container-metrics-test.sh
 ```
 
-In Vercel, scope `VITE_GLITCHTIP_DSN` and
-`VITE_OBSERVABILITY_ENVIRONMENT=staging` to Preview deployments from `develop`.
-Scope the production project's DSN and `production` value to Production deployments
-from `main`. DSNs are ingestion identifiers rather than administrator credentials,
-but they still belong in deployment configuration, not source control.
+CI additionally checks Alloy with the pinned Alloy image and runs Terraform
+format, initialization without a backend, and validation. Atlas remains the
+schema authority; this feature changes no schema files and does not alter the
+existing deployment or backup order.
 
-## Remaining work before closing issue 2
 
-- Provision a 1 vCPU, 2 GB RAM, 25 GB monitoring host in the existing DigitalOcean
-  VPC with 2 GB swap, then provide its SSH user, public IP, and private IP.
-- Bind both node exporters and both backend metrics listeners to their private
-  VPC addresses, allowing ports 9100 and 9091 only from the monitoring host.
-- Select the real alert destination. Add Alertmanager routing only after its
-  receiver type is known; no notification credential belongs in this repository.
-- Create the GlitchTip projects, configure their four DSNs, SMTP, HTTPS, and
-  source-map upload credentials, then verify a controlled staging exception.
-- Deploy the monitoring stack and log agents, test an alert and recovery in
-  staging, and record resource use before production rollout.
+## Merge and activation behavior
 
-Run `docker compose -f ops/monitoring/compose.yml config --quiet` and the monitoring
-validation workflow before deployment. Atlas remains the sole schema owner. This
-stack creates no MySQL schema objects and does not alter backup or application
-deployment ordering.
+Merging these monitoring files into `develop` or `main` runs validation only.
+The backend deployment workflow excludes all monitoring, incident, Terraform,
+and Codex instruction paths. A merge which also changes application files still
+runs the existing staging/production deployment workflow.
+
+Activation is a separate operation: deploy the Terraform resources, configure
+secrets and GitHub variables, install Alloy on the hosts, and explicitly set
+`worker_pipeline_enabled=true`. `INCIDENT_AI_ENABLED=true` separately enables
+Codex diagnosis. The incident workflow accepts only dispatches with an
+existing authenticated Worker incident claim. It can write an incident issue;
+it contains no remediation or deployment job.
+
+Durable Object expiration is implemented in application code because the
+storage API has no native TTL option. Values expire immediately on reads, and
+an hourly alarm sweeps a bounded page of unused expired keys. Cleanup may lag
+logical expiration; budgets and cooldowns are enforced independently of cleanup.

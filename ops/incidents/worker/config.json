@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "hosts": {
+    "staging": "boardbuddy-stg",
+    "production": "boardbuddy-prod"
+  },
+  "budgets": {
+    "per_environment_daily": 2,
+    "global_daily": 4,
+    "global_monthly": 30,
+    "environment_cooldown_seconds": 3600,
+    "alert_cooldown_seconds": 21600,
+    "simulation_daily": 1,
+    "simulation_monthly": 4,
+    "retention_seconds": 2592000
+  },
+  "retry_delays_seconds": [30, 120],
+  "claim_retry_delays_seconds": [120, 300],
+  "alerts": {
+    "BoardBuddyCpuPressure": { "severity": "warning", "service": "host", "investigate": true },
+    "BoardBuddyMemoryPressure": { "severity": "warning", "service": "host", "investigate": true },
+    "BoardBuddyDiskPressure": { "severity": "critical", "service": "host", "investigate": true },
+    "BoardBuddyContainerMissing": { "severity": "critical", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyContainerNotRunning": { "severity": "critical", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyContainerUnhealthy": { "severity": "critical", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyContainerMetricsStale": { "severity": "critical", "service": "host", "investigate": true },
+    "BoardBuddyDatabaseMissing": { "severity": "critical", "service": "database", "investigate": true },
+    "BoardBuddyDatabaseNotRunning": { "severity": "critical", "service": "database", "investigate": true },
+    "BoardBuddyDatabaseUnhealthy": { "severity": "critical", "service": "database", "investigate": true },
+    "BoardBuddyDatabaseRestarted": { "severity": "warning", "service": "database", "investigate": true },
+    "BoardBuddyBackendRestarted": { "severity": "warning", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyBackendUnreachable": { "severity": "critical", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyBackendServerErrors": { "severity": "warning", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyBackendLatency": { "severity": "warning", "service": "boardbuddy-backend", "investigate": true },
+    "BoardBuddyPublicHealthFailed": { "severity": "critical", "service": "synthetic", "investigate": true },
+    "BoardBuddyTelemetryMissing": { "severity": "critical", "service": "alloy", "investigate": true },
+    "BoardBuddyBackupFailed": { "severity": "critical", "service": "backup", "investigate": true },
+    "BoardBuddyBackupStale": { "severity": "critical", "service": "backup", "investigate": true },
+    "BoardBuddyBackupMetricsMissing": { "severity": "critical", "service": "backup", "investigate": true },
+    "BoardBuddyTlsCertificateExpiring": { "severity": "warning", "service": "synthetic", "investigate": false },
+    "BoardBuddySimulation": { "severity": "warning", "service": "synthetic", "investigate": true, "simulation_only": true }
+  }
+}

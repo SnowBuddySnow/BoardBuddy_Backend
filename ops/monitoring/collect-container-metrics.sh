@@ -20,6 +20,8 @@ trap cleanup EXIT
   echo '# TYPE boardbuddy_container_healthy gauge'
   echo '# HELP boardbuddy_container_restart_count Docker restart count for the current container instance.'
   echo '# TYPE boardbuddy_container_restart_count gauge'
+  echo '# HELP boardbuddy_container_metrics_last_run_timestamp_seconds Unix timestamp of the last successful container metrics collection.'
+  echo '# TYPE boardbuddy_container_metrics_last_run_timestamp_seconds gauge'
 
   for container_name in boardbuddy-backend boardbuddy-mysql; do
     if ! values="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.RestartCount}}' "${container_name}" 2>/dev/null)"; then
@@ -40,6 +42,7 @@ trap cleanup EXIT
     printf 'boardbuddy_container_healthy{container="%s"} %d\n' "${container_name}" "${healthy}"
     printf 'boardbuddy_container_restart_count{container="%s"} %d\n' "${container_name}" "${restart_count}"
   done
+  printf 'boardbuddy_container_metrics_last_run_timestamp_seconds %s\n' "$(date -u +%s)"
 } >"${temporary_file}"
 
 chmod 0644 "${temporary_file}"

@@ -1,0 +1,14 @@
+{
+  "staging": {
+    "host": "boardbuddy-stg",
+    "health_url": "https://api-stg.boardbuddy.kr/actuator/health",
+    "prometheus": "up{environment=\"staging\",host=\"boardbuddy-stg\"}",
+    "logs": "{environment=\"staging\", host=\"boardbuddy-stg\", service=~\"boardbuddy-backend|system\"}"
+  },
+  "production": {
+    "host": "boardbuddy-prod",
+    "health_url": "https://api.boardbuddy.kr/actuator/health",
+    "prometheus": "up{environment=\"production\",host=\"boardbuddy-prod\"}",
+    "logs": "{environment=\"production\", host=\"boardbuddy-prod\", service=~\"boardbuddy-backend|system\"}"
+  }
+}

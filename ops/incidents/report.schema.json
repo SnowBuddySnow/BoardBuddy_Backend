@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "incident_id", "environment", "severity", "summary", "likely_cause", "confidence", "evidence_references", "limitations", "suggested_remediation", "execution_performed"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "incident_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "environment": { "enum": ["staging", "production"] },
+    "severity": { "enum": ["warning", "critical"] },
+    "summary": { "type": "string", "maxLength": 1000 },
+    "likely_cause": { "type": "string", "maxLength": 2000 },
+    "confidence": { "enum": ["low", "medium", "high"] },
+    "evidence_references": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 300 } },
+    "limitations": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 500 } },
+    "suggested_remediation": { "type": "string", "maxLength": 2000 },
+    "execution_performed": { "const": false }
+  }
+}
