@@ -237,7 +237,7 @@ class SchoolEmailVerificationService(
             throw IllegalArgumentException("A valid school email address is required")
         }
         val allowed = domains.map { it.domain.lowercase(Locale.ROOT) }
-            .any { value -> domain == value || domain.endsWith(".$value") }
+            .any { value -> domain == value }
         if (!allowed) {
             throw IllegalArgumentException("Email address does not match the selected school's domain")
         }

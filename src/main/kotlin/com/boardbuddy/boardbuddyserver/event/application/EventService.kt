@@ -571,7 +571,7 @@ class EventService(
         return participantRepository.save(participant)
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun updateParticipantManagementDetails(
         accountId: Long,
         eventId: Long,
@@ -580,16 +580,24 @@ class EventService(
         managerMemo: String?
     ): EventParticipant {
         val user = getAccount(accountId)
-        val event = eventRepository.findById(eventId)
-            .orElseThrow { ResourceNotFoundException("Event not found") }
+        val event = lockForMutation(eventId)
 
         if (!canEditEvent(user, event)) {
             throw ForbiddenException("You do not have permission to manage participants")
         }
 
-        val participant = participantRepository.findByEventIdAndAccountId(eventId, targetUserId)
+        val participant = participantRepository.findByEventIdAndAccountIdForUpdate(eventId, targetUserId)
             .orElseThrow { ResourceNotFoundException("Participant not found") }
+        val paymentChanged = participant.paymentStatus != paymentStatus
+        // An explicit child payment correction becomes independent; memo-only edits retain its credit source.
+        if (paymentChanged) participant.paymentCreditParticipant = null
         participant.updateManagementDetails(paymentStatus, managerMemo)
+        if (paymentChanged) {
+            participantRepository.findByPaymentCreditSourceForUpdate(participant.id!!).forEach { child ->
+                child.paymentStatus = if (!child.event.isPaymentRequired()) null
+                    else if (paymentStatus == PaymentStatus.PAID) PaymentStatus.PAID else PaymentStatus.UNPAID
+            }
+        }
         return participantRepository.save(participant)
     }
 

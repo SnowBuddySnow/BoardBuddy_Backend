@@ -107,21 +107,24 @@ class GroupizeService(
         requireCurrent(current, token)
         var plan = placements
         if (randomize) {
-            plan = placements.filter { it.locked }.toMutableList().also { result ->
-                validate(current, result)
-                val random = Random(seed ?: SecureRandom().nextLong())
-                val remaining = current.pool.filter { eligible(it) && result.none { placement -> placement.userId == it.account.id } }
-                    .shuffled(random).sortedByDescending { applicant ->
-                        current.pool.count { current.crewIds[it.account.id] == current.crewIds[applicant.account.id] }
-                    }
-                for (applicant in remaining) {
-                    val choices = current.children.shuffled(random).sortedBy { child -> result.count { it.childEventId == child.id } }
-                    val target = choices.firstOrNull { child ->
-                        runCatching { validate(current, result + Placement(applicant.account.id!!, child.id!!, false)) }.isSuccess
-                    } ?: throw IllegalArgumentException("Subevents do not have enough capacity within their crew limits")
-                    result.add(Placement(applicant.account.id!!, target.id!!, false))
-                }
-            }
+            val fixed = placements.filter { it.locked }
+            validate(current, fixed)
+            val fixedUsers = fixed.map { it.userId }.toSet()
+            val removed = current.childParticipants.filter { it.status == ParticipantStatus.REMOVED }
+                .groupBy { it.account.id }.mapValues { (_, members) -> members.map { it.event.id }.toSet() }
+            val assigned = current.assignments.groupBy { it.childEvent.id }.mapValues { (_, members) -> members.map { it.account.id }.toSet() }
+            val external = current.childParticipants.filter { it.status in ACTIVE_POOL && it.account.id !in assigned[it.event.id].orEmpty() }
+                .groupBy { it.event.id }.mapValues { (_, members) -> members.map { it.account.id!! }.toSet() }
+            plan = GroupizeAllocator.allocate(
+                current.pool.filter { eligible(it) && it.account.id !in fixedUsers }.map { applicant ->
+                    GroupizeAllocator.Applicant(applicant.account.id!!, current.crewIds[applicant.account.id],
+                        current.children.filter { allocationRestriction(current, applicant.account.id!!, it) == null &&
+                            it.id !in removed[applicant.account.id].orEmpty() }.map { it.id!! })
+                },
+                current.children.map { GroupizeAllocator.Child(it.id!!, if (it.capacityLimited) it.capacity else null,
+                    it.crewMemberLimit, external[it.id].orEmpty()) }, fixed, current.crewIds,
+                Random(seed ?: SecureRandom().nextLong())
+            )
         }
         validate(current, plan)
         return Plan(token, plan, current.pool.filter { eligible(it) && plan.none { placement -> placement.userId == it.account.id } }
@@ -265,15 +268,7 @@ class GroupizeService(
         plan.forEach { placement ->
             require(eligible.containsKey(placement.userId)) { "Applicant is no longer eligible; refresh the pool" }
             val child = children[placement.childEventId] ?: throw IllegalArgumentException("Subevent does not belong to this parent")
-            require(!child.kusbfAssociated || placement.userId in current.affiliatedAccounts) {
-                "Subevent requires membership in an active school-affiliated crew"
-            }
-            require(child.visibilityType != VisibilityType.CREW_LIMITED ||
-                current.crewIds[placement.userId] in current.allowedCrewIds[child.id].orEmpty()) {
-                "Applicant does not belong to an allowed subevent crew"
-            }
-            require(child.status != EventStatus.CANCELLED) { "Cancelled subevents cannot receive applicants" }
-            require(child.organizerGroup.id == current.parent.organizerGroup.id) { "Subevent organizer does not match its parent" }
+            allocationRestriction(current, placement.userId, child)?.let { throw IllegalArgumentException(it) }
         }
         children.values.forEach { child ->
             val allocated = plan.filter { it.childEventId == child.id }
@@ -289,6 +284,15 @@ class GroupizeService(
                 require(crewCounts.values.none { it > child.crewMemberLimit!! }) { "Subevent crew member limit exceeded" }
             }
         }
+    }
+
+    private fun allocationRestriction(current: Snapshot, userId: Long, child: Event): String? = when {
+        child.kusbfAssociated && userId !in current.affiliatedAccounts -> "Subevent requires membership in an active school-affiliated crew"
+        child.visibilityType == VisibilityType.CREW_LIMITED && current.crewIds[userId] !in current.allowedCrewIds[child.id].orEmpty() ->
+            "Applicant does not belong to an allowed subevent crew"
+        child.status == EventStatus.CANCELLED -> "Cancelled subevents cannot receive applicants"
+        child.organizerGroup.id != current.parent.organizerGroup.id -> "Subevent organizer does not match its parent"
+        else -> null
     }
 
     private fun persistedState(parent: Event): State {
