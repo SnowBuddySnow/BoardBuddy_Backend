@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The current 1 GiB staging host uses the single-backend rollout by default.
+# Bridging requires explicit selection and passes its own memory preflight.
+case "${BACKEND_DEPLOYMENT_MODE:-single}" in
+  single) ;;
+  bridge)
+    exec bash "${DEPLOY_DIR:-/opt/boardbuddy}/.incoming/.deploy-bundle/ops/deploy/deploy-with-bridge.sh"
+    ;;
+  *) echo 'ERROR: BACKEND_DEPLOYMENT_MODE must be single or bridge.' >&2; exit 1 ;;
+esac
+
 echo "==> Starting deployment of ${TARGET_IMAGE} (${ENV_NAME})..."
 
 DEPLOY_DIR="${DEPLOY_DIR:-/opt/boardbuddy}"
@@ -161,6 +171,9 @@ if ! docker compose config --images | grep --fixed-strings --line-regexp "${TARG
   docker compose config --images
   exit 1
 fi
+
+# Reject enabled-but-incomplete mail settings before touching the database.
+bash "${INCOMING_DIR}/ops/validate-school-email-env.sh" "${DEPLOY_DIR}/.env"
 
 # 3. Start MySQL on the stable volume, back it up, and let Atlas OSS
 # reconcile the actual schema with this commit's desired state.

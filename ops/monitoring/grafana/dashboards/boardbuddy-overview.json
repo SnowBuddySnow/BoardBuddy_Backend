@@ -1,0 +1,77 @@
+{
+  "uid": "boardbuddy-overview",
+  "title": "BoardBuddy infrastructure",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": { "from": "now-24h", "to": "now" },
+  "refresh": "1m",
+  "panels": [
+    {
+      "type": "stat", "title": "Host exporters up", "id": 1,
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "targets": [{ "expr": "sum(up{job=\"boardbuddy-node\"})", "refId": "A" }]
+    },
+    {
+      "type": "stat", "title": "Backend scrapes up", "id": 2,
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "targets": [{ "expr": "sum(up{job=\"boardbuddy-backend\"})", "refId": "A" }]
+    },
+    {
+      "type": "stat", "title": "Production R2 backup age", "id": 3,
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{ "expr": "time() - boardbuddy_backup_last_success_timestamp_seconds{environment=\"production\"}", "refId": "A" }]
+    },
+    {
+      "type": "stat", "title": "Firing BoardBuddy alerts", "id": 4,
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "targets": [{ "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Available memory", "id": 5,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "expr": "node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes", "legendFormat": "{{environment}} / {{host}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Root filesystem available", "id": 6,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "expr": "node_filesystem_avail_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay\"}", "legendFormat": "{{environment}} / {{host}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Backend request rate", "id": 7,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] },
+      "targets": [{ "expr": "sum by (environment, status) (rate(http_server_requests_seconds_count[5m]))", "legendFormat": "{{environment}} {{status}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Backend p95 latency", "id": 8,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le, environment) (rate(http_server_requests_seconds_bucket[5m])))", "legendFormat": "{{environment}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Container health", "id": 9,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "fieldConfig": { "defaults": { "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [{ "expr": "boardbuddy_container_healthy", "legendFormat": "{{environment}} / {{container}}", "refId": "A" }]
+    },
+    {
+      "type": "timeseries", "title": "Container restarts", "id": 10,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "datasource": { "type": "prometheus", "uid": "__PROMETHEUS_UID__" },
+      "targets": [{ "expr": "boardbuddy_container_restart_count", "legendFormat": "{{environment}} / {{container}}", "refId": "A" }]
+    }
+  ]
+}

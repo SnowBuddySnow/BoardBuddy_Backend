@@ -63,6 +63,10 @@ class EventParticipant(
     @Column(name = "cancellation_reason", length = 50)
     var cancellationReason: String? = null,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payment_credit_participant_id")
+    var paymentCreditParticipant: EventParticipant? = null,
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     var createdAt: LocalDateTime? = null,

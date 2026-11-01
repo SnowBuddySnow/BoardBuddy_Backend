@@ -22,7 +22,8 @@ WORKDIR /app
 
 COPY --from=build /workspace/build/libs/*.jar /app/app.jar
 
-RUN chown -R boardbuddy:boardbuddy /app
+RUN mkdir -p /var/log/boardbuddy \
+    && chown -R boardbuddy:boardbuddy /app /var/log/boardbuddy
 
 USER boardbuddy
 

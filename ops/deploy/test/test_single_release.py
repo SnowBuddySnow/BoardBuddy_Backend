@@ -11,7 +11,7 @@ FAKE = Path(__file__).with_name('fake-single-host.py')
 
 
 class SingleBackendReleaseTest(unittest.TestCase):
-    def deploy(self, scenario='success'):
+    def deploy(self, scenario='success', mode='single'):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -20,6 +20,8 @@ class SingleBackendReleaseTest(unittest.TestCase):
         (incoming / 'src/main/resources/db/schema').mkdir(parents=True)
         for source in (REPO / 'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source, incoming / 'src/main/resources/db/schema')
+        (incoming / 'ops').mkdir(exist_ok=True)
+        shutil.copy(REPO / 'ops/validate-school-email-env.sh', incoming / 'ops')
         shutil.copy(REPO / 'docker-compose.yml', incoming / 'docker-compose.yml')
         shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
         shutil.copy(FAKE, incoming / 'atlas')
@@ -37,7 +39,7 @@ class SingleBackendReleaseTest(unittest.TestCase):
             target = commands / name
             shutil.copy(FAKE, target)
             target.chmod(0o755)
-        env = os.environ | {'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'DEPLOY_DIR': str(host),
+        env = os.environ | {'BACKEND_DEPLOYMENT_MODE': mode, 'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'DEPLOY_DIR': str(host),
                             'RELEASE_TEST_STATE': str(state_path), 'APP_REVISION': new, 'TARGET_IMAGE': 'backend:new',
                             'ENV_NAME': 'stg', 'GHCR_ACTOR': 'test', 'GHCR_AUTH_TOKEN': 'private-test-registry',
                             'HEALTH_ATTEMPTS': '2', 'HEALTH_SLEEP_SECONDS': '0', 'HEALTH_TIMEOUT_SECONDS': '10'}
@@ -45,6 +47,12 @@ class SingleBackendReleaseTest(unittest.TestCase):
                                 capture_output=True, text=True, timeout=30)
         self.assertNotIn('private-test-', result.stdout + result.stderr)
         return result, json.loads(state_path.read_text()), host, original_env
+
+    def test_unknown_rollout_mode_refuses_before_database_or_container_changes(self):
+        result, state, _, _ = self.deploy(mode='invalid')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('must be single or bridge', result.stderr)
+        self.assertEqual(state['events'], [])
 
     def test_backup_and_schema_converge_before_replacing_backend(self):
         result, state, host, _ = self.deploy()

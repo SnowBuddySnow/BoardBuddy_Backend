@@ -120,6 +120,19 @@ class Event(
     @JoinColumn(name = "organizer_group_id", nullable = false)
     var organizerGroup: EventOrganizerGroup,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "parent_event_id")
+    var parentEvent: Event? = null,
+
+    @Column(name = "capacity_limited", nullable = false)
+    var capacityLimited: Boolean = true,
+
+    @Column(name = "groupize_enabled", nullable = false)
+    var groupizeEnabled: Boolean = false,
+
+    @Column(name = "groupize_revision", nullable = false)
+    var groupizeRevision: Long = 0,
+
     @Version
     @Column(nullable = false)
     var version: Long? = null,

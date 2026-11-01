@@ -55,7 +55,11 @@ class SchoolEmailVerificationService(
         ) {
             return Optional.empty()
         }
-        return Optional.of(start(claim, domains))
+        return try {
+            Optional.of(start(claim, domains))
+        } catch (_: SchoolEmailVerificationUnavailableException) {
+            Optional.empty()
+        }
     }
 
     @Transactional
@@ -135,7 +139,11 @@ class SchoolEmailVerificationService(
             schoolName = claim.school.name,
             maskedEmail = maskEmail(claim.email),
             challengeId = if (currentChallenge) latest?.id else null,
-            expiresAt = if (currentChallenge) latest?.expiresAt else null
+            expiresAt = if (currentChallenge) latest?.expiresAt else null,
+            retryAfterSeconds = if (currentChallenge && latest?.createdAt != null) {
+                maxOf(0, (java.time.Duration.between(LocalDateTime.now(), latest.createdAt!!
+                    .plusSeconds(authProperties.schoolEmailVerification.minRequestIntervalSeconds.toLong())).toMillis() + 999) / 1000)
+            } else 0
         )
     }
 
@@ -160,10 +168,9 @@ class SchoolEmailVerificationService(
             tokenHash = hash("link:$token"),
             expiresAt = expiresAt
         )
-        challengeRepository.save(challenge)
-
         val activationLink = activationLink(token)
         sender.send(email, claim.school.name, code, activationLink, ttl)
+        challengeRepository.save(challenge)
         claim.account.markUniversityVerificationPending()
         return ChallengeStarted(
             challengeId = challengeId,
@@ -230,7 +237,7 @@ class SchoolEmailVerificationService(
             throw IllegalArgumentException("A valid school email address is required")
         }
         val allowed = domains.map { it.domain.lowercase(Locale.ROOT) }
-            .any { value -> domain == value || domain.endsWith(".$value") }
+            .any { value -> domain == value }
         if (!allowed) {
             throw IllegalArgumentException("Email address does not match the selected school's domain")
         }
@@ -332,6 +339,7 @@ class SchoolEmailVerificationService(
         val schoolName: String,
         val maskedEmail: String,
         val challengeId: String?,
-        val expiresAt: LocalDateTime?
+        val expiresAt: LocalDateTime?,
+        val retryAfterSeconds: Long = 0
     )
 }

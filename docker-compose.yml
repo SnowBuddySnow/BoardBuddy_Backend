@@ -1,7 +1,7 @@
 name: boardbuddy
 
 services:
-  boardbuddy-backend:
+  boardbuddy-backend: &backend
     build:
       context: .
       dockerfile: Dockerfile
@@ -10,13 +10,17 @@ services:
     depends_on:
       boardbuddy-mysql:
         condition: service_healthy
-    environment:
+    environment: &backend-environment
       SPRING_PROFILES_ACTIVE: prod
       SPRING_DATASOURCE_URL: jdbc:mysql://boardbuddy-mysql:3306/${MYSQL_DATABASE:-boardbuddy}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-boardbuddy}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-boardbuddy}
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       APP_REVISION: ${APP_REVISION:-local}
+      OBSERVABILITY_ENVIRONMENT: ${OBSERVABILITY_ENVIRONMENT:-local}
+      METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-}
+      GLITCHTIP_DSN: ${GLITCHTIP_DSN:-}
+      LOGGING_FILE_NAME: /var/log/boardbuddy/application.log
       SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS: ${SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS:-}
       SCHOOL_IMPORT_ENABLED: ${SCHOOL_IMPORT_ENABLED:-false}
       JWT_SECRET: ${JWT_SECRET:-change-this-secret-before-production-minimum-32-chars}
@@ -48,6 +52,12 @@ services:
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-your-naver-client-secret}
       NAVER_REDIRECT_URI: ${NAVER_REDIRECT_URI:-http://localhost:8080/api/auth/naver/callback}
       JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx768m --enable-native-access=ALL-UNNAMED}
+    stop_grace_period: 45s
+    logging: &bounded-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     deploy:
       resources:
         limits:
@@ -55,22 +65,32 @@ services:
         reservations:
           memory: 512M
     ports:
-      - "${APP_PORT:-8080}:8080"
-    stop_grace_period: 45s
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      # Authenticated metrics are bound to loopback unless a private VPC IP is set.
+      - "${METRICS_BIND_IP:-127.0.0.1}:${METRICS_PORT:-9091}:8080"
+    volumes:
+      - backend_logs:/var/log/boardbuddy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 30s
       timeout: 5s
       retries: 5
       start_period: 45s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
     restart: unless-stopped
     networks:
       - boardbuddy-network
+
+  # Temporary HTTP bridge. It never owns periodic jobs and is removed after
+  # the canonical backend is ready, keeping backup/operations container names stable.
+  boardbuddy-backend-candidate:
+    <<: *backend
+    container_name: boardbuddy-backend-candidate
+    profiles: [deployment]
+    environment:
+      <<: *backend-environment
+      BOARD_BUDDY_BACKGROUND_JOBS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${CANDIDATE_APP_PORT:-8081}:8080"
 
   boardbuddy-mysql:
     image: mysql:8.4.10
@@ -101,12 +121,8 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
     restart: unless-stopped
+    logging: *bounded-logging
     networks:
       - boardbuddy-network
 
@@ -116,6 +132,8 @@ volumes:
     # directory is renamed. Both staging's legacy data and a fresh production
     # install use this host-local, stable volume name.
     name: ${MYSQL_DATA_VOLUME:-boardbuddy_backend_db_data}
+  backend_logs:
+    name: ${BACKEND_LOG_VOLUME:-boardbuddy_backend_logs}
 
 networks:
   boardbuddy-network:

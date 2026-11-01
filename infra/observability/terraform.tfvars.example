@@ -1,0 +1,10 @@
+grafana_url                      = "https://replace-with-stack.grafana.net"
+prometheus_datasource_uid        = "replace-with-existing-prometheus-datasource-uid"
+cloudflare_account_id            = "replace-with-cloudflare-account-id"
+cloudflare_workers_dev_subdomain = "replace-with-workers-dev-subdomain"
+synthetic_probe_ids              = [123]
+
+# Keep the Worker inert until one-time secret and repository setup is complete.
+worker_pipeline_enabled  = false
+allow_staging_simulation = false
+backup_metrics_enabled   = false

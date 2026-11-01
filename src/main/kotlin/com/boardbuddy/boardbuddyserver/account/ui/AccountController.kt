@@ -389,7 +389,8 @@ class AccountController(
         val schoolName: String,
         val maskedEmail: String,
         val challengeId: String?,
-        val expiresAt: LocalDateTime?
+        val expiresAt: LocalDateTime?,
+        val retryAfterSeconds: Long = 0
     ) {
         companion object {
             fun from(status: SchoolEmailVerificationService.VerificationStatus): SchoolEmailVerificationStatusResponse {
@@ -400,7 +401,8 @@ class AccountController(
                     status.schoolName,
                     status.maskedEmail,
                     status.challengeId,
-                    status.expiresAt
+                    status.expiresAt,
+                    status.retryAfterSeconds
                 )
             }
         }

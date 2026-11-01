@@ -94,5 +94,13 @@ terraform.tfvars
 backend.hcl
 !backend.hcl.example
 
+### Monitoring build output ###
+ops/incidents/worker/build/
+node_modules/
+
 ## 테스트 데이터 ##
 data.sql
+
+# Python bytecode
+__pycache__/
+*.py[cod]

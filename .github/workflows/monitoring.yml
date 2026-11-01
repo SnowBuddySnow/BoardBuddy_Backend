@@ -1,0 +1,113 @@
+name: Validate serverless monitoring
+
+on:
+  pull_request:
+    paths:
+      - 'infra/observability/**'
+      - 'ops/monitoring/**'
+      - 'ops/incidents/**'
+      - '.github/codex/**'
+      - '.github/workflows/monitoring.yml'
+      - '.github/workflows/incident-investigation.yml'
+  push:
+    branches: [develop, main]
+    paths:
+      - 'infra/observability/**'
+      - 'ops/monitoring/**'
+      - 'ops/incidents/**'
+      - '.github/codex/**'
+      - '.github/workflows/monitoring.yml'
+      - '.github/workflows/incident-investigation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ops/incidents/worker/package-lock.json
+
+      - name: Test and build the Worker
+        working-directory: ops/incidents/worker
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+          node -e "import('./build/src/index.js').then(m => { if (typeof m.default.fetch !== 'function') process.exit(1); })"
+
+      - name: Test sanitized evidence and issue helpers
+        run: |
+          python3 -m py_compile ops/incidents/*.py ops/incidents/test/*.py
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/incidents/test -p 'test_*.py' -v
+
+      - name: Validate host scripts and metrics output
+        run: |
+          find ops/monitoring -type f -name '*.sh' -exec bash -n {} +
+          ops/monitoring/test/container-metrics-test.sh
+
+      - name: Validate Grafana Alloy configuration
+        env:
+          OBSERVABILITY_ENVIRONMENT: staging
+          OBSERVABILITY_HOST: boardbuddy-stg
+          GRAFANA_METRICS_WRITE_URL: https://metrics.example.net/api/prom/push
+          GRAFANA_METRICS_USER: test-metrics-instance
+          GRAFANA_LOKI_WRITE_URL: https://logs.example.net/loki/api/v1/push
+          GRAFANA_LOGS_USER: test-logs-instance
+        run: |
+          install -d -m 0700 "$RUNNER_TEMP/monitoring-secrets"
+          for name in grafana-metrics-write-token grafana-logs-write-token backend-metrics-scrape-token; do
+            install -m 0600 /dev/null "$RUNNER_TEMP/monitoring-secrets/$name"
+            printf 'validation-only-token' > "$RUNNER_TEMP/monitoring-secrets/$name"
+          done
+          docker run --rm \
+            -e OBSERVABILITY_ENVIRONMENT -e OBSERVABILITY_HOST \
+            -e GRAFANA_METRICS_WRITE_URL -e GRAFANA_METRICS_USER \
+            -e GRAFANA_LOKI_WRITE_URL -e GRAFANA_LOGS_USER \
+            -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
+            -v "$RUNNER_TEMP/monitoring-secrets:/etc/boardbuddy/monitoring-agent/secrets:ro" \
+            grafana/alloy:v1.21.2 fmt --test /etc/alloy/config.alloy
+          docker run --rm \
+            -e OBSERVABILITY_ENVIRONMENT -e OBSERVABILITY_HOST \
+            -e GRAFANA_METRICS_WRITE_URL -e GRAFANA_METRICS_USER \
+            -e GRAFANA_LOKI_WRITE_URL -e GRAFANA_LOGS_USER \
+            -v "$PWD/ops/monitoring/agent/config.alloy:/etc/alloy/config.alloy:ro" \
+            -v "$RUNNER_TEMP/monitoring-secrets:/etc/boardbuddy/monitoring-agent/secrets:ro" \
+            grafana/alloy:v1.21.2 validate /etc/alloy/config.alloy
+
+      - name: Validate JSON configuration and schemas
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          for path in [
+              Path('ops/incidents/worker/config.json'),
+              Path('ops/incidents/queries.json'),
+              Path('ops/incidents/incident.schema.json'),
+              Path('ops/incidents/report.schema.json'),
+              Path('.github/codex/incident-report.schema.json'),
+              Path('ops/monitoring/grafana/dashboards/boardbuddy-overview.json'),
+          ]:
+              json.loads(path.read_text(encoding='utf-8'))
+          PY
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.0'
+          terraform_wrapper: false
+
+      - name: Validate Terraform configuration
+        run: |
+          terraform fmt -check -recursive infra/observability
+          terraform -chdir=infra/observability init -backend=false -input=false
+          terraform -chdir=infra/observability validate
