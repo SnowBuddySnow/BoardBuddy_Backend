@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.event.application.EventConsentService
@@ -48,8 +49,14 @@ import java.time.LocalDateTime
 class EventsController(
     private val eventService: EventService,
     private val eventConsentService: EventConsentService,
-    private val eventPaymentService: EventPaymentService
+    private val eventPaymentService: EventPaymentService,
+    private val accountProfileRepository: AccountProfileRepository
 ) {
+
+    private fun participantResponse(participant: EventParticipant): ParticipantResponse {
+        val name = accountProfileRepository.findById(participant.account.id!!).orElse(null)?.displayName
+        return ParticipantResponse.from(participant, name)
+    }
 
     // --- User-facing APIs ---
 
@@ -92,7 +99,7 @@ class EventsController(
     ): ResponseEntity<ApiResponse<ParticipantResponse>> {
         val participant = eventService.joinEvent(accountId, eventId)
         return ResponseEntity.status(HttpStatus.CREATED)
-            .body(ApiResponse.success(201, "Joined event successfully", ParticipantResponse.from(participant)))
+            .body(ApiResponse.success(201, "Joined event successfully", participantResponse(participant)))
     }
 
     @PostMapping("/api/events/{eventId}/cancel")
@@ -101,7 +108,7 @@ class EventsController(
         @PathVariable eventId: Long
     ): ResponseEntity<ApiResponse<ParticipantResponse>> {
         val participant = eventService.cancelParticipation(accountId, eventId)
-        return ResponseEntity.ok(ApiResponse.success(200, "Participation cancelled successfully", ParticipantResponse.from(participant)))
+        return ResponseEntity.ok(ApiResponse.success(200, "Participation cancelled successfully", participantResponse(participant)))
     }
 
     @GetMapping("/api/events/{eventId}/consents")
@@ -361,7 +368,11 @@ class EventsController(
         @CurrentAccount accountId: Long,
         @PathVariable eventId: Long
     ): ResponseEntity<ApiResponse<List<ParticipantResponse>>> {
-        val response = eventService.listParticipants(accountId, eventId).map { ParticipantResponse.from(it) }
+        val participants = eventService.listParticipants(accountId, eventId)
+        val names = if (participants.isEmpty()) emptyMap() else accountProfileRepository
+            .findByAccountIdIn(participants.map { it.account.id!! }.distinct())
+            .associate { it.accountId!! to it.displayName }
+        val response = participants.map { ParticipantResponse.from(it, names[it.account.id]) }
         return ResponseEntity.ok(ApiResponse.success(200, "Participants retrieved successfully", response))
     }
 
@@ -426,7 +437,7 @@ class EventsController(
         @Valid @RequestBody request: UpdateParticipantStatusRequest
     ): ResponseEntity<ApiResponse<ParticipantResponse>> {
         val participant = eventService.updateParticipantStatus(accountId, eventId, userId, request.status)
-        return ResponseEntity.ok(ApiResponse.success(200, "Participant status updated successfully", ParticipantResponse.from(participant)))
+        return ResponseEntity.ok(ApiResponse.success(200, "Participant status updated successfully", participantResponse(participant)))
     }
 
     @PatchMapping("/api/dashboard/events/{eventId}/participants/{userId}/management")
@@ -439,7 +450,7 @@ class EventsController(
         val participant = eventService.updateParticipantManagementDetails(
             accountId, eventId, userId, request.paymentStatus, request.managerMemo
         )
-        return ResponseEntity.ok(ApiResponse.success(200, "Participant management details updated successfully", ParticipantResponse.from(participant)))
+        return ResponseEntity.ok(ApiResponse.success(200, "Participant management details updated successfully", participantResponse(participant)))
     }
 
     @PatchMapping("/api/dashboard/events/{eventId}/chat-access")
@@ -754,6 +765,7 @@ class EventsController(
         val participantCode: String?,
         val eventId: Long,
         val userId: Long,
+        val userName: String?,
         val status: ParticipantStatus,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
@@ -764,12 +776,13 @@ class EventsController(
         val cancellationReason: String?
     ) {
         companion object {
-            fun from(participant: EventParticipant): ParticipantResponse {
+            fun from(participant: EventParticipant, userName: String?): ParticipantResponse {
                 return ParticipantResponse(
                     id = participant.id!!,
                     participantCode = participant.publicCode,
                     eventId = participant.event.id!!,
                     userId = participant.account.id!!,
+                    userName = userName,
                     status = participant.status,
                     paymentStatus = participant.paymentStatus,
                     managerMemo = participant.managerMemo,

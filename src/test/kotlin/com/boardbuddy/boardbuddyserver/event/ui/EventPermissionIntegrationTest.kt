@@ -28,6 +28,8 @@ import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
+import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository
@@ -593,6 +595,43 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
+    fun participantNamesIncludeCancelledHistoryAndRemainRestrictedToManagers() {
+        val school = saveSchool()
+        val joined = saveProfiledAccount(school)
+        val cancelled = saveProfiledAccount(school)
+        val unprofiled = saveAccount()
+        val manager = saveAccount()
+        val group = saveOrganizerGroup()
+        addGroupMembership(group, manager, EventOrganizerGroupRole.EVENT_GROUP_OWNER)
+        val event = saveEvent(manager, group, VisibilityType.PUBLIC, JoinPolicy.INSTANT, EventStatus.OPEN)
+        transactionTemplate.executeWithoutResult {
+            listOf(joined to ParticipantStatus.JOINED, cancelled to ParticipantStatus.CANCELLED,
+                unprofiled to ParticipantStatus.PENDING).forEach { (account, participantStatus) ->
+                participantRepository.saveAndFlush(EventParticipant(
+                    event = event, account = account, status = participantStatus, joinedAt = nowKst()
+                ))
+            }
+        }
+        val result = mockMvc.perform(get("/api/dashboard/events/{eventId}/participants", event.id)
+            .header("Authorization", bearer(manager)))
+            .andExpect(status().isOk).andReturn()
+        val participants = objectMapper.readTree(result.response.contentAsString)["data"]
+            .associateBy { it["userId"].asLong() }
+        assertThat(participants).hasSize(3)
+        for (account in listOf(joined, cancelled)) {
+            assertThat(participants[account.id]!!["userName"].asText()).isEqualTo(
+                accountProfileRepository.findById(account.id!!).orElseThrow().displayName
+            )
+        }
+        assertThat(participants[cancelled.id]!!["status"].asText()).isEqualTo("CANCELLED")
+        assertThat(participants[unprofiled.id]!!["userName"].isNull).isTrue()
+        mockMvc.perform(get("/api/dashboard/events/{eventId}/participants", event.id)
+            .header("Authorization", bearer(joined))).andExpect(status().isForbidden)
+        mockMvc.perform(get("/api/dashboard/events/{eventId}/participants", event.id))
+            .andExpect(status().isUnauthorized)
+    }
+
+    @Test
     fun managerCanSetAndClearParticipantPaymentStatusAndMemo() {
         val school = saveSchool()
         val member = saveProfiledAccount(school)
@@ -625,6 +664,7 @@ class EventPermissionIntegrationTest {
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
             .andExpect(jsonPath("$.data.managerMemo").value("입금자명 확인 완료"))
+            .andExpect(jsonPath("$.data.userName").value(accountProfileRepository.findById(member.id!!).orElseThrow().displayName))
 
         mockMvc.perform(
             patch("/api/dashboard/events/{eventId}/participants/{userId}/management", event.id, member.id)
@@ -634,6 +674,7 @@ class EventPermissionIntegrationTest {
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.paymentStatus").doesNotExist())
             .andExpect(jsonPath("$.data.managerMemo").doesNotExist())
+            .andExpect(jsonPath("$.data.userName").value(accountProfileRepository.findById(member.id!!).orElseThrow().displayName))
     }
 
     @Test
