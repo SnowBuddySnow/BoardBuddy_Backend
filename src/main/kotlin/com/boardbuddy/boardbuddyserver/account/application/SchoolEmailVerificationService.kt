@@ -14,6 +14,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailDomainR
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationSender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.net.IDN
@@ -36,7 +37,8 @@ class SchoolEmailVerificationService(
     private val emailDomainRepository: SchoolEmailDomainRepository,
     private val challengeRepository: SchoolEmailVerificationChallengeRepository,
     private val sender: SchoolEmailVerificationSender,
-    private val authProperties: FoundationAuthProperties
+    private val authProperties: FoundationAuthProperties,
+    private val events: ApplicationEventPublisher
 ) {
 
     private val secureRandom = SecureRandom()
@@ -182,9 +184,12 @@ class SchoolEmailVerificationService(
     }
 
     private fun complete(challenge: SchoolEmailVerificationChallenge): VerificationResult {
-        val currentProfile = profileRepository.findByAccount(challenge.account)
+        // Serialize verification admission with PIN joins and manual approvals.
+        val account = accountRepository.findForCrewJoin(challenge.account.id!!)
+            .orElseThrow { IllegalStateException("Account not found") }
+        val currentProfile = profileRepository.findByAccount(account)
             .orElseThrow { IllegalStateException("Account profile not found") }
-        if (challenge.account.userType != AccountType.KUSBF ||
+        if (account.userType != AccountType.KUSBF ||
             currentProfile.school == null ||
             currentProfile.school!!.id != challenge.school.id ||
             currentProfile.email == null ||
@@ -194,7 +199,8 @@ class SchoolEmailVerificationService(
         }
         val now = LocalDateTime.now()
         challenge.markVerified(now)
-        challenge.account.markUniversityVerified()
+        account.markUniversityVerified()
+        events.publishEvent(SchoolEmailVerified(account.id!!))
         return VerificationResult(
             accountId = challenge.account.id,
             schoolName = challenge.school.name,

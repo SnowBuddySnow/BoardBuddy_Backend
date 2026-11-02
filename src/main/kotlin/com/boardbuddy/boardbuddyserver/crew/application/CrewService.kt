@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerified
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
@@ -24,6 +25,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -184,6 +186,33 @@ class CrewService(
             )
         )
         return JoinResult(crewId, JoinStatus.PENDING)
+    }
+
+    /** Only applications already submitted with a valid PIN are eligible. */
+    @EventListener
+    @Transactional
+    fun approveAfterSchoolVerification(event: SchoolEmailVerified) {
+        val account = accountRepository.findForCrewJoin(event.accountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+        if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) return
+        val pending = applicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
+            .filter { it.status == MembershipApplicationStatus.PENDING }
+        // Preserve the one-active-crew rule; honor the earliest eligible application.
+        val target = pending.asReversed().firstOrNull {
+            it.crew.isActive() && it.crew.approvalStatus == CrewApprovalStatus.APPROVED &&
+                canAutomaticallyJoin(account, it.crew)
+        } ?: return
+        val now = LocalDateTime.now(clock)
+        membershipRepository.save(
+            CrewMembership(
+                account = account,
+                crew = target.crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = now
+            )
+        )
+        pending.filter { it.crew.id == target.crew.id }.forEach { it.approveAutomatically(now) }
     }
 
     @Transactional

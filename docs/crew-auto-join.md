@@ -30,7 +30,13 @@ their actual manager. Automatic admission grants only CREW_MEMBER with manager a
 Admission and manual approval lock the applicant account before creating membership, and check
 active membership with a locking read. This serializes simultaneous join attempts across crews and
 prevents a stale membership read from admitting the account twice. No policy change bulk-admits
-existing applicants; automatic admission is evaluated when the applicant submits the correct PIN.
+existing applicants. Automatic admission is evaluated when the applicant submits the correct PIN,
+and synchronously when school email verification succeeds (code or activation link). The latter
+only approves an existing pending application for an active, approved crew with the option still
+on and a matching school. A fresh PIN submission is unnecessary. Cancelled/rejected applications
+are excluded, and accounts already in a crew are skipped. If multiple crews qualify, the earliest
+pending application wins; other crews remain pending. Verification and admission share one
+transaction and the account lock used by PIN joins/manual approvals.
 
 The schema change is an additive default-off column in Atlas's desired organization schema.
 Release it through the existing backup, dry-run, apply, convergence, and Hibernate-validation flow.
