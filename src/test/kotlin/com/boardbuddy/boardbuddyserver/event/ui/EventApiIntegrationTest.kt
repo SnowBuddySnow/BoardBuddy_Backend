@@ -37,6 +37,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.http.MediaType
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
@@ -118,6 +119,7 @@ class EventApiIntegrationTest {
     @Autowired lateinit var jwt: FoundationJwtService
     @Autowired lateinit var transactions: TransactionTemplate
     @Autowired lateinit var clock: ScenarioClock
+    @Autowired lateinit var jdbc: JdbcTemplate
 
     private lateinit var owner: Account
     private lateinit var member: Account
@@ -224,6 +226,33 @@ class EventApiIntegrationTest {
     ).andExpect(status().`is`(expected)).andReturn()
 
     private fun participant(id: Long, who: Account = member) = participants.findByEventIdAndAccountId(id, who.id!!).orElseThrow()
+
+    @Test
+    fun `Korean schedule written by the API keeps identical DATETIME fields in MySQL`() {
+        val id = createEvent()
+        val stored = jdbc.queryForObject(
+            "SELECT DATE_FORMAT(starts_at, '%Y-%m-%dT%H:%i:%s') FROM events WHERE id = ?",
+            String::class.java, id
+        )
+        assertThat(LocalDateTime.parse(stored)).isEqualTo(now().plusDays(1))
+    }
+
+    @Test
+    fun `existing Korean midnight schedule is returned without a JVM timezone shift`() {
+        val id = createEvent()
+        jdbc.update("UPDATE events SET application_starts_at = ?, starts_at = ?, ends_at = ? WHERE id = ?",
+            "2026-11-05 00:00:00", "2026-11-06 00:00:00", "2026-11-06 02:00:00", id)
+        for (path in listOf("/api/events/$id", "/api/dashboard/events/$id")) {
+            val event = data(mvc.perform(get(path).header("Authorization", bearer(owner)))
+                .andExpect(status().isOk).andReturn())
+            assertThat(LocalDateTime.parse(event.path("applicationStartsAt").asText()))
+                .isEqualTo(LocalDateTime.of(2026, 11, 5, 0, 0))
+            assertThat(LocalDateTime.parse(event.path("startsAt").asText()))
+                .isEqualTo(LocalDateTime.of(2026, 11, 6, 0, 0))
+            assertThat(LocalDateTime.parse(event.path("endsAt").asText()))
+                .isEqualTo(LocalDateTime.of(2026, 11, 6, 2, 0))
+        }
+    }
 
     @Test
     fun newAdmissionsCloseExactlyAtStartButExistingApplicationRetriesAreStable() {
