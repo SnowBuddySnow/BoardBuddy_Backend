@@ -18,6 +18,9 @@ spring:
         dialect: org.hibernate.dialect.MySQLDialect
         format_sql: false
         use_sql_comments: false
+        # DATETIME stores Korean wall-clock fields, not an instant. Avoid legacy
+        # java.sql.Timestamp conversion between the JDBC Seoul zone and JVM zone.
+        type.java_time_use_direct_jdbc: true
   mail:
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:587}
