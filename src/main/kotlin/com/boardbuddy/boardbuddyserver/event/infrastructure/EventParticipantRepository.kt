@@ -37,7 +37,18 @@ interface EventParticipantRepository : JpaRepository<EventParticipant, Long> {
 
     fun findByEventId(eventId: Long): List<EventParticipant>
     fun countByEventIdAndStatusIn(eventId: Long, statuses: Collection<ParticipantStatus>): Long
-    fun findByEventParentEventIdAndAccountId(parentEventId: Long, accountId: Long): List<EventParticipant>
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        select participant
+        from EventParticipant participant
+        where participant.event.parentEvent.id = :parentEventId
+          and participant.account.id = :accountId
+        order by participant.id
+    """)
+    fun findSubeventParticipationsForUpdate(
+        @Param("parentEventId") parentEventId: Long,
+        @Param("accountId") accountId: Long
+    ): List<EventParticipant>
 
     @Query("select (count(assignment) > 0) from EventGroupAssignment assignment where assignment.childEvent.id = :eventId and assignment.account.id = :accountId")
     fun hasGroupizeAssignment(@Param("eventId") eventId: Long, @Param("accountId") accountId: Long): Boolean
