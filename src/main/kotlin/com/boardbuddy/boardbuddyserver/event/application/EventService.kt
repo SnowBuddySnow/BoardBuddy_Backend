@@ -308,13 +308,7 @@ class EventService(
         }
 
         if (event.groupizeEnabled) {
-            participantRepository.findByEventParentEventIdAndAccountId(eventId, accountId).forEach { child ->
-                if (child.status in GroupizeService.ACTIVE_POOL) {
-                    child.cancel()
-                    child.cancellationReason = "PARENT_APPLICATION_CANCELLED"
-                    consentService.discardDrafts(child.id)
-                }
-            }
+            cancelSubeventParticipations(eventId, accountId, ParticipantStatus.CANCELLED)
         }
         participant.cancel()
         consentService.discardDrafts(participant.id)
@@ -540,9 +534,19 @@ class EventService(
             throw IllegalStateException("Participant must complete required event consents before joining")
         }
 
+        if (event.groupizeEnabled && event.capacityLimited &&
+            newStatus in GroupizeService.ACTIVE_POOL && participant.status !in GroupizeService.ACTIVE_POOL
+        ) {
+            val activeCount = participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
+            if (activeCount >= event.capacity) {
+                throw IllegalStateException("Event capacity exceeded")
+            }
+        }
+
         if (newStatus == ParticipantStatus.JOINED && participant.status != ParticipantStatus.JOINED) {
-            val occupiedCount = participantRepository.countCapacityOccupyingByEventId(eventId)
-            if (event.capacityLimited && occupiedCount >= event.capacity) {
+            if (!event.groupizeEnabled && event.capacityLimited &&
+                participantRepository.countCapacityOccupyingByEventId(eventId) >= event.capacity
+            ) {
                 throw IllegalStateException("Event capacity exceeded")
             }
             validateCrewCapacity(participant.account, event)
@@ -550,14 +554,7 @@ class EventService(
 
         participant.status = newStatus
         if (event.groupizeEnabled && newStatus in listOf(ParticipantStatus.CANCELLED, ParticipantStatus.REMOVED)) {
-            participantRepository.findByEventParentEventIdAndAccountId(eventId, targetUserId).forEach { child ->
-                if (child.status in GroupizeService.ACTIVE_POOL) {
-                    child.cancel()
-                    child.status = newStatus
-                    child.cancellationReason = "PARENT_APPLICATION_CANCELLED"
-                    consentService.discardDrafts(child.id)
-                }
-            }
+            cancelSubeventParticipations(eventId, targetUserId, newStatus)
         }
         if (newStatus == ParticipantStatus.JOINED) {
             participant.initializePaymentStatus(event.isPaymentRequired())
@@ -700,6 +697,18 @@ class EventService(
             eventRepository.findByIdForUpdate(it).orElseThrow { ResourceNotFoundException("Parent event not found") }
         }
         return eventRepository.findByIdForUpdate(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
+    }
+
+    private fun cancelSubeventParticipations(eventId: Long, accountId: Long, status: ParticipantStatus) {
+        // Consent completion locks the participant independently of the event lock.
+        participantRepository.findSubeventParticipationsForUpdate(eventId, accountId).forEach { child ->
+            if (child.status in GroupizeService.ACTIVE_POOL) {
+                child.cancel()
+                child.status = status
+                child.cancellationReason = "PARENT_APPLICATION_CANCELLED"
+                consentService.discardDrafts(child.id)
+            }
+        }
     }
 
     private fun hasGroupizeAdmission(accountId: Long, event: Event): Boolean {
