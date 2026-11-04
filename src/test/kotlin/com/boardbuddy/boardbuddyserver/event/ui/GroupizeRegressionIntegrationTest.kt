@@ -11,6 +11,7 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import com.boardbuddy.boardbuddyserver.event.application.GroupizeConflictException
 import com.boardbuddy.boardbuddyserver.event.application.EventConsentService
@@ -26,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
@@ -52,6 +54,7 @@ class GroupizeRegressionIntegrationTest {
     @Autowired lateinit var assignments: EventGroupAssignmentRepository
     @Autowired lateinit var documents: EventConsentItemRepository
     @Autowired lateinit var evidence: EventParticipantConsentRepository
+    @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var tx: TransactionTemplate
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var jwt: FoundationJwtService
@@ -245,6 +248,87 @@ class GroupizeRegressionIntegrationTest {
         assertThat(plan.placements.single().childEventId).isEqualTo(f.children[1])
         service.apply(f.host.id!!, f.parent.id!!, plan.revisionToken, plan.placements)
         assertThat(participants.findByEventId(f.children[0]).single().status).isEqualTo(ParticipantStatus.REMOVED)
+    }
+
+    @Test
+    fun parentCancellationPreservesConcurrentChildConsent() = assertParentActionPreservesChildConsent(manager = false)
+
+    @Test
+    fun parentRemovalPreservesConcurrentChildConsent() = assertParentActionPreservesChildConsent(manager = true)
+
+    private fun assertParentActionPreservesChildConsent(manager: Boolean) {
+        val f = fixture(consent = true)
+        val childId = f.children.first()
+        val userId = f.user.id!!
+        val parentId = f.parent.id!!
+        service.apply(f.host.id!!, parentId, f.token, listOf(GroupizeService.Placement(userId, childId)))
+        val childParticipantId = participants.findByEventId(childId).single().id!!
+        val answerCommands = responses(childId)
+        Executors.newSingleThreadExecutor().use { executor ->
+            lateinit var parentAction: Future<*>
+            val completedAt = tx.execute {
+                // Hold the same row lock that a consent submission holds while it writes its evidence.
+                jdbc.queryForObject("SELECT id FROM event_participants WHERE id = ? FOR UPDATE",
+                    Long::class.java, childParticipantId)
+                parentAction = executor.submit {
+                    if (manager) {
+                        eventService.updateParticipantStatus(f.host.id!!, parentId, userId, ParticipantStatus.REMOVED)
+                    } else {
+                        eventService.cancelParticipation(userId, parentId)
+                    }
+                }
+                awaitParentActionAtChildRow(parentAction)
+                consentService.submitResponses(userId, childId, answerCommands, null, "test")
+                    .participant.consentCompletedAt
+            }
+            assertThat(completedAt).isNotNull()
+            parentAction.get(15, TimeUnit.SECONDS)
+        }
+        val child = participants.findByEventId(childId).single()
+        assertThat(child.status).isEqualTo(if (manager) ParticipantStatus.REMOVED else ParticipantStatus.CANCELLED)
+        assertThat(child.consentCompletedAt).isNotNull()
+        assertThat(evidence.findByParticipantIdOrderByConsentItemDisplayOrderAsc(childParticipantId)).hasSize(1)
+    }
+
+    private fun awaitParentActionAtChildRow(parentAction: Future<*>) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8)
+        while (System.nanoTime() < deadline && !parentAction.isDone) {
+            // MySQL exposes statements from other connections of the same test user.
+            val statements = jdbc.query("SHOW FULL PROCESSLIST") { row, _ -> row.getString("Info") }
+            if (statements.filterNotNull().any { statement ->
+                    val sql = statement.lowercase()
+                    sql.startsWith("update event_participants ") ||
+                        (sql.contains("event_participants") && sql.contains("parent_event_id") && sql.contains("for update"))
+                }) {
+                return
+            }
+            Thread.sleep(10)
+        }
+        error("Parent action did not reach the locked child row")
+    }
+
+    @Test
+    fun restoringRemovedApplicantCannotOverfillGroupizePool() {
+        val f = fixture()
+        val parentId = f.parent.id!!
+        val hostId = f.host.id!!
+        val removedId = f.user.id!!
+        eventService.updateParticipantStatus(hostId, parentId, removedId, ParticipantStatus.REMOVED)
+        tx.executeWithoutResult { events.findById(parentId).orElseThrow().joinPolicy = JoinPolicy.APPROVAL_REQUIRED }
+        service.configure(hostId, parentId, 1)
+        val other = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        assertThat(eventService.joinEvent(other.id!!, parentId).status).isEqualTo(ParticipantStatus.PENDING)
+
+        mvc.perform(patch("/api/dashboard/events/{id}/participants/{userId}", parentId, removedId)
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(hostId)}")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"PENDING\"}"))
+            .andExpect(status().isBadRequest)
+
+        assertThat(participants.findByEventIdAndAccountId(parentId, removedId).orElseThrow().status)
+            .isEqualTo(ParticipantStatus.REMOVED)
+        assertThat(eventService.updateParticipantStatus(hostId, parentId, other.id!!, ParticipantStatus.JOINED).status)
+            .isEqualTo(ParticipantStatus.JOINED)
+        assertThat(participants.countByEventIdAndStatusIn(parentId, GroupizeService.ACTIVE_POOL)).isEqualTo(1)
     }
 
     private fun responses(eventId: Long) = documents.findByEventIdOrderByDisplayOrderAscIdAsc(eventId).map {
