@@ -32,6 +32,8 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 import org.springframework.dao.DataIntegrityViolationException
+import java.time.Clock
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
 import java.time.LocalDateTime
 import java.util.Optional
 
@@ -43,6 +45,8 @@ class UserAdminStudentProfileTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
+    @Mock lateinit var applicationRepository: MembershipApplicationRepository
+    @Mock lateinit var clock: Clock
     @InjectMocks lateinit var service: UserAdminService
 
     @ParameterizedTest

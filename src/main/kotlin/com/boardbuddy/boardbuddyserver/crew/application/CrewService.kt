@@ -217,8 +217,9 @@ class CrewService(
 
     @Transactional
     fun withdrawApplication(accountId: Long, applicationId: Long) {
-        val account = requireAccount(accountId)
-        val application = applicationRepository.findByIdAndAccount(applicationId, account)
+        val account = accountRepository.findForCrewJoin(accountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+        val application = applicationRepository.findForProcessing(applicationId, account)
             .orElseThrow { ResourceNotFoundException("Crew application not found") }
         application.cancel(LocalDateTime.now(clock))
     }
@@ -243,7 +244,12 @@ class CrewService(
         val processor = membershipRepository
             .findByAccountAndCrewAndStatus(processorAccount, crew, CrewMembershipStatus.ACTIVE)
             .orElseThrow { ForbiddenException("Crew manager membership required") }
-        val application = applicationRepository.findById(applicationId)
+        // Match every join/override/cancel path: lock the applicant before reading application state.
+        val applicantId = applicationRepository.findApplicantId(applicationId, crewId)
+            ?: throw ResourceNotFoundException("Crew application not found")
+        val applicant = accountRepository.findForCrewJoin(applicantId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+        val application = applicationRepository.findForProcessing(applicationId, applicant)
             .filter { it.crew.id == crewId }
             .orElseThrow { ResourceNotFoundException("Crew application not found") }
         val now = LocalDateTime.now(clock)
@@ -251,8 +257,6 @@ class CrewService(
             throw IllegalStateException("Only pending applications can be processed")
         }
         if (approve) {
-            accountRepository.findForCrewJoin(application.account.id!!)
-                .orElseThrow { ResourceNotFoundException("Account not found") }
             requireSchoolVerificationIfConfigured(application.account, crew)
             if (membershipRepository.findForCrewJoin(
                     application.account,

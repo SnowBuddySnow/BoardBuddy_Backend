@@ -65,6 +65,10 @@ class MembershipApplication(
         this.processedAt = processedAt
     }
 
+    fun approveByDeveloper(processedAt: LocalDateTime) {
+        resolve(MembershipApplicationStatus.APPROVED, null, processedAt)
+    }
+
     fun reject(processor: CrewMembership, processedAt: LocalDateTime) {
         resolve(MembershipApplicationStatus.REJECTED, processor, processedAt)
     }
@@ -79,7 +83,7 @@ class MembershipApplication(
 
     private fun resolve(
         resolution: MembershipApplicationStatus,
-        processor: CrewMembership,
+        processor: CrewMembership?,
         processedAt: LocalDateTime
     ) {
         if (this.status != MembershipApplicationStatus.PENDING) {
