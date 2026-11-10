@@ -97,7 +97,8 @@ class CrewSchoolVerificationPolicyTest {
             status = MembershipApplicationStatus.PENDING
         )
         prepareManagerLookup(manager, crew, managerMembership)
-        `when`(applicationRepository.findById(application.id!!)).thenReturn(Optional.of(application))
+        `when`(applicationRepository.findApplicantId(application.id!!, crew.id!!)).thenReturn(applicant.id!!)
+        `when`(applicationRepository.findForProcessing(application.id!!, applicant)).thenReturn(Optional.of(application))
         `when`(accountRepository.findForCrewJoin(applicant.id!!)).thenReturn(Optional.of(applicant))
         prepareClock()
 

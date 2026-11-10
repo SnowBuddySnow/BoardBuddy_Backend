@@ -48,6 +48,16 @@ class UserAdminController(private val userAdminService: UserAdminService) {
         return ResponseEntity.ok(ApiResponse.success(200, "Student profile updated", user))
     }
 
+    @PatchMapping("/{targetAccountId}/crew-applications/{applicationId}/approve")
+    fun approveCrewApplication(
+        @CurrentAccount accountId: Long,
+        @PathVariable targetAccountId: Long,
+        @PathVariable applicationId: Long
+    ): ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> {
+        val user = userAdminService.approveCrewApplication(accountId, targetAccountId, applicationId)
+        return ResponseEntity.ok(ApiResponse.success(200, "Crew application approved by developer", user))
+    }
+
     @PatchMapping("/{targetAccountId}/platform-admin")
     fun updatePlatformAdmin(
         @CurrentAccount accountId: Long,

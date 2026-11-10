@@ -191,7 +191,8 @@ class CrewAutoJoinServiceTest {
         crew.schoolVerificationRequired = true
         val applicant = Account(id = 2)
         val pending = MembershipApplication(id = 3, account = applicant, crew = crew, status = MembershipApplicationStatus.PENDING)
-        whenever(applications.findById(3)).thenReturn(Optional.of(pending))
+        whenever(applications.findApplicantId(3, 11)).thenReturn(2)
+        whenever(applications.findForProcessing(3, applicant)).thenReturn(Optional.of(pending))
         whenever(accounts.findForCrewJoin(2)).thenReturn(Optional.of(applicant))
 
         service.processApplication(1, 11, 3, true)

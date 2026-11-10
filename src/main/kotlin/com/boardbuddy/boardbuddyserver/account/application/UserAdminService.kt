@@ -15,12 +15,18 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication
+import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.dao.DataIntegrityViolationException
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.LocalDateTime
 import java.util.LinkedHashMap
 import java.util.Objects
@@ -33,7 +39,9 @@ class UserAdminService(
     private val membershipRepository: CrewMembershipRepository,
     private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val developerAccess: SchoolManagementDeveloperAccess,
-    private val schoolRepository: SchoolRepository
+    private val schoolRepository: SchoolRepository,
+    private val applicationRepository: MembershipApplicationRepository,
+    private val clock: Clock
 ) {
 
     @Transactional(readOnly = true)
@@ -57,13 +65,17 @@ class UserAdminService(
             .associateBy { it.accountId!! }
         val memberships = membershipsByAccount(accounts)
         val eventManagerCrews = eventManagerCrewsByAccount(accounts)
+        val applications = if (accounts.isEmpty()) emptyMap() else
+            applicationRepository.findAllByAccountIdInOrderByCreatedAtDescIdDesc(accounts.mapNotNull { it.id })
+                .groupBy { it.account.id!! }
 
         return accounts.map { account ->
             UserAdminSummary.from(
                 account,
                 profiles[account.id!!],
                 memberships.getOrDefault(account.id!!, listOf()),
-                eventManagerCrews.getOrDefault(account.id!!, setOf())
+                eventManagerCrews.getOrDefault(account.id!!, setOf()),
+                applications.getOrDefault(account.id!!, emptyList())
             )
         }
     }
@@ -207,6 +219,43 @@ class UserAdminService(
         return summary(target)
     }
 
+    /** Explicit developer override of crew-manager and school-verification approval only. */
+    @Transactional
+    fun approveCrewApplication(
+        developerAccountId: Long,
+        targetAccountId: Long,
+        applicationId: Long
+    ): UserAdminSummary {
+        requireDeveloper(developerAccountId)
+        // Use the same account lock as all other crew-join paths to preserve one active crew.
+        val target = accountRepository.findForCrewJoin(targetAccountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
+        check(target.isActive()) { "활성 계정의 가입 신청만 승인할 수 있습니다." }
+        val application = applicationRepository.findForProcessing(applicationId, target)
+            .orElseThrow { ResourceNotFoundException("Crew application not found") }
+        check(application.status == MembershipApplicationStatus.PENDING) { "승인 대기 중인 신청만 승인할 수 있습니다." }
+        check(application.crew.isActive() && application.crew.approvalStatus == CrewApprovalStatus.APPROVED) {
+            "운영 중인 승인된 크루에만 가입할 수 있습니다."
+        }
+        check(membershipRepository.findForCrewJoin(target, CrewMembershipStatus.ACTIVE).isEmpty) {
+            "이미 가입된 크루가 있는 회원입니다."
+        }
+        val now = LocalDateTime.now(clock)
+        membershipRepository.save(
+            CrewMembership(
+                account = target,
+                crew = application.crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = now
+            )
+        )
+        application.approveByDeveloper(now)
+        logger.info("Developer crew approval: developerAccountId={}, targetAccountId={}, applicationId={}, crewId={}",
+            developerAccountId, targetAccountId, applicationId, application.crew.id)
+        return summary(target)
+    }
+
     private fun requireDeveloper(accountId: Long) {
         if (!developerAccess.isDeveloper(accountId)) {
             throw ForbiddenException("Developer access is required")
@@ -233,7 +282,8 @@ class UserAdminService(
         val eventManagerCrewIds = eventManagerAssignmentRepository.findByAccountId(account.id!!)
             .mapNotNull { it.crew.id }
             .toSet()
-        return UserAdminSummary.from(account, profile, memberships, eventManagerCrewIds)
+        val applications = applicationRepository.findAllByAccountIdInOrderByCreatedAtDescIdDesc(listOf(account.id!!))
+        return UserAdminSummary.from(account, profile, memberships, eventManagerCrewIds, applications)
     }
 
     private fun activeMembership(accountId: Long, crewId: Long): CrewMembership {
@@ -279,14 +329,16 @@ class UserAdminService(
         val universityVerificationStatus: UniversityVerificationStatus,
         val isPlatformAdmin: Boolean,
         val createdAt: LocalDateTime?,
-        val crewMemberships: List<CrewMembershipSummary>
+        val crewMemberships: List<CrewMembershipSummary>,
+        val crewApplications: List<CrewApplicationSummary>
     ) {
         companion object {
             fun from(
                 account: Account,
                 profile: AccountProfile?,
                 memberships: List<CrewMembership>,
-                eventManagerCrewIds: Set<Long>
+                eventManagerCrewIds: Set<Long>,
+                applications: List<MembershipApplication>
             ): UserAdminSummary {
                 return UserAdminSummary(
                     account.id,
@@ -302,9 +354,34 @@ class UserAdminService(
                             membership,
                             eventManagerCrewIds.contains(membership.crew.id)
                         )
-                    }
+                    },
+                    applications.map { CrewApplicationSummary.from(it) }
                 )
             }
+        }
+    }
+
+    data class CrewApplicationSummary(
+        val applicationId: Long?,
+        val crewId: Long?,
+        val crewCode: String,
+        val crewName: String,
+        val status: MembershipApplicationStatus,
+        val createdAt: LocalDateTime?,
+        val processedAt: LocalDateTime?,
+        val crewJoinable: Boolean
+    ) {
+        companion object {
+            fun from(application: MembershipApplication) = CrewApplicationSummary(
+                application.id,
+                application.crew.id,
+                application.crew.publicCode ?: "",
+                application.crew.name,
+                application.status,
+                application.createdAt,
+                application.processedAt,
+                application.crew.isActive() && application.crew.approvalStatus == CrewApprovalStatus.APPROVED
+            )
         }
     }
 
@@ -331,6 +408,7 @@ class UserAdminService(
     }
 
     companion object {
+        private val logger = LoggerFactory.getLogger(UserAdminService::class.java)
         private const val DEFAULT_LIMIT = 25
         private const val MAX_LIMIT = 50
     }
