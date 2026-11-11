@@ -94,6 +94,22 @@ class FoundationApiIntegrationTest {
     private lateinit var jwtService: FoundationJwtService
 
     @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    private lateinit var requestMappings: org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+
+    @Test
+    fun checkedInHttpContractMatchesActualSpringMappings() {
+        val actual = requestMappings.handlerMethods.keys.flatMap { info ->
+            (info.pathPatternsCondition?.patternValues ?: emptySet()).filter { it.startsWith("/api/") }.flatMap { path ->
+                info.methodsCondition.methods.map { method -> "${method.name} $path" }
+            }
+        }.distinct().sorted()
+        val nodes = objectMapper.readTree(java.nio.file.Files.readString(java.nio.file.Path.of("docs/contracts/http-routes.json"))).path("routes")
+        val snapshot = (0 until nodes.size()).map { nodes[it].asString() }
+        assertThat(actual).containsExactlyElementsOf(snapshot)
+    }
+
+    @Autowired
     private lateinit var verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository
 
     @MockitoBean
