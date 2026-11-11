@@ -1,5 +1,10 @@
 # BoardBuddy Backend Agent Instructions
 
+Start feature/fix branches from an up-to-date `develop`, and target `develop` for their PRs.
+After an authorized merge, follow the staging deployment to completion, verify its revision and
+test the affected journeys before handing the result back. A production promotion to `main` is
+a separate operation and must not be inferred from a staging implementation request.
+
 Before changing database schema or deployment behavior, read
 `docs/architecture-decisions/0001-atlas-without-database-views.md` and acknowledge its constraints
 in your working update.
