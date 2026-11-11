@@ -78,6 +78,13 @@ jobs:
           test -x "$CADDY_BINARY"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
+      - name: Verify Isolated Backup Restore
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/backup/test -p 'test_*.py' -v
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/backup/test/restore-drill-integration.py
+
   deploy:
     name: Build & Deploy
     needs: verify

@@ -82,7 +82,31 @@ The application and schema revisions are recorded separately because a non-trans
 change can converge even if the new application container later rolls back. The manifest contains no
 credentials or row data.
 
-## Restore drill (required before production acceptance)
+## Automated isolated restore drill
+
+`ops/backup/restore-drill.py` validates a local archive's size/checksum and the exact schema digest
+before starting MySQL 8.4.10. It accepts no existing database target, publishes no host ports,
+streams age decryption and gzip decompression into the disposable database, checks base-table
+counts, prohibits views/legacy migration tables, and checks every foreign key for orphaned data.
+It removes only its own labeled container and temporary volume. No plaintext dump is written to disk.
+
+On an isolated operator machine with Docker and age installed, download the archive/manifest
+through the existing controlled recovery process, check out the recorded schema revision, and run:
+
+```sh
+python3 ops/backup/restore-drill.py \
+  --manifest /recovery/backup.sql.gz.age.manifest.json \
+  --archive /recovery/backup.sql.gz.age \
+  --schema-dir /recovery/exact-revision/src/main/resources/db/schema \
+  --identity /offline/age-identity.txt
+```
+
+CI runs `ops/backup/test/restore-drill-integration.py` with newly generated keys and synthetic rows
+against all declared tables. This proves the restore mechanism without cloud credentials or a live
+backup. It does not prove a production recovery point or application health; an operator must still
+record a real recovery drill and run the application against its isolated restored data.
+
+## Real recovery drill (required before production acceptance)
 
 Do not restore directly into a running production database. Use an isolated restore environment.
 
@@ -97,5 +121,5 @@ Do not restore directly into a running production database. Use an isolated rest
    convergence, and backend health against the isolated database.
 7. Record the tested recovery point, duration, operator, and result without recording personal data.
 
-Automating this drill and enforcing the final R2 lifecycle policy remain required before closing
-issue #1.
+The isolated mechanism is automated; exercising a real recovery point and enforcing the final
+R2 lifecycle policy remain required before closing issue #1.
