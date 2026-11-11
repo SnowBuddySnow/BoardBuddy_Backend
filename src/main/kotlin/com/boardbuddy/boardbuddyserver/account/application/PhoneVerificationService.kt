@@ -31,6 +31,7 @@ class PhoneVerificationService(
     private val challengeRepository: PhoneVerificationChallengeRepository,
     private val sender: PhoneVerificationSender,
     private val authProperties: FoundationAuthProperties,
+    private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService
 ) {
 
@@ -124,7 +125,7 @@ class PhoneVerificationService(
             resolved.status,
             resolved.userType,
             jwtService.generateAccessToken(resolved.id),
-            jwtService.generateRefreshToken(resolved.id)
+            refreshTokenService.issue(resolved.id!!)
         )
     }
 

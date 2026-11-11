@@ -27,6 +27,7 @@ import java.util.Optional
 class AccountControllerTest {
 
     @Mock lateinit var accountService: AccountService
+    @Mock lateinit var refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
     @Mock lateinit var jwtService: FoundationJwtService
     @Mock lateinit var phoneVerificationService: PhoneVerificationService
     @Mock lateinit var schoolEmailVerificationService: SchoolEmailVerificationService
@@ -53,7 +54,7 @@ class AccountControllerTest {
         whenever(schoolEmailVerificationService.startIfConfigured(accountId))
             .thenThrow(SchoolEmailVerificationUnavailableException("SMTP unavailable"))
         whenever(jwtService.generateAccessToken(accountId)).thenReturn("access-token")
-        whenever(jwtService.generateRefreshToken(accountId)).thenReturn("refresh-token")
+        whenever(refreshTokenService.issue(accountId)).thenReturn("refresh-token")
 
         val response = controller.completeProfile(
             accountId,
@@ -104,7 +105,7 @@ class AccountControllerTest {
         whenever(schoolEmailVerificationService.startIfConfigured(accountId))
             .thenReturn(Optional.of(challenge))
         whenever(jwtService.generateAccessToken(accountId)).thenReturn("access-token")
-        whenever(jwtService.generateRefreshToken(accountId)).thenReturn("refresh-token")
+        whenever(refreshTokenService.issue(accountId)).thenReturn("refresh-token")
 
         val response = controller.completeProfile(
             accountId,

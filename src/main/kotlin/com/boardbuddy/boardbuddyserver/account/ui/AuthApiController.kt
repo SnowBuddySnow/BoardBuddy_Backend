@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.application.OAuthAccountService
+import com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
@@ -23,7 +24,8 @@ import java.util.Locale
 class AuthApiController(
     private val oauthAccountService: OAuthAccountService,
     private val jwtService: FoundationJwtService,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val refreshTokenService: RefreshTokenService
 ) {
 
     @PostMapping("/social/{provider}")
@@ -49,26 +51,23 @@ class AuthApiController(
     fun refresh(
         @RequestHeader("Authorization") authorization: String
     ): ResponseEntity<ApiResponse<TokenPairResponse>> {
-        val refreshToken = extractBearerToken(authorization)
-        if (!jwtService.isRefreshToken(refreshToken)) {
-            throw IllegalArgumentException("Refresh token is required")
-        }
-        val accountId = jwtService.getAccountId(refreshToken)
-        val account = accountRepository.findById(accountId)
-            .orElseThrow { IllegalArgumentException("Authenticated account not found") }
-        if (account.status == AccountStatus.DELETED || account.status == AccountStatus.SUSPENDED) {
-            throw IllegalArgumentException("Authenticated account not found")
-        }
+        val pair = refreshTokenService.rotate(extractBearerToken(authorization))
         return ResponseEntity.ok(
             ApiResponse.success(
                 200,
                 "Tokens refreshed",
                 TokenPairResponse(
-                    jwtService.generateAccessToken(accountId),
-                    jwtService.generateRefreshToken(accountId)
+                    pair.accessToken,
+                    pair.refreshToken
                 )
             )
         )
+    }
+
+    @PostMapping("/logout")
+    fun logout(@RequestHeader("Authorization") authorization: String): ResponseEntity<Void> {
+        refreshTokenService.revoke(extractBearerToken(authorization))
+        return ResponseEntity.noContent().build()
     }
 
     private fun parseProvider(provider: String): SocialLoginProvider {

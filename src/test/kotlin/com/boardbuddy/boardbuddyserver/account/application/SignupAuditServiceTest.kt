@@ -31,6 +31,7 @@ class SignupAuditServiceTest {
     @Mock lateinit var accountProfileRepository: AccountProfileRepository
     @Mock lateinit var socialIdentityRepository: SocialIdentityRepository
     @Mock lateinit var verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository
+    @Mock lateinit var refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
     @Mock lateinit var jwtService: FoundationJwtService
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
     @InjectMocks lateinit var service: SignupAuditService
@@ -44,7 +45,7 @@ class SignupAuditServiceTest {
         whenever(verifiedPhoneIdentityRepository.findByNormalizedPhoneNumber(any()))
             .thenReturn(Optional.empty())
         whenever(jwtService.generateAccessToken(42L)).thenReturn("audit-access")
-        whenever(jwtService.generateRefreshToken(42L)).thenReturn("audit-refresh")
+        whenever(refreshTokenService.issue(42L)).thenReturn("audit-refresh")
 
         val result = service.create(7L)
 

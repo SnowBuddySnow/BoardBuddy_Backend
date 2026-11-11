@@ -41,7 +41,7 @@ import java.util.EnumMap
     AccountService::class,
     SignupPolicyService::class,
     SchoolManagementDeveloperAccess::class,
-    FoundationJwtService::class,
+    FoundationJwtService::class, RefreshTokenService::class,
     OAuthAccountServiceTest.OAuthAccountServiceTestConfig::class
 )
 class OAuthAccountServiceTest {

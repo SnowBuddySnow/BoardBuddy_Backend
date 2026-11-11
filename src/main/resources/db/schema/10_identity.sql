@@ -25,6 +25,28 @@ CREATE TABLE `accounts` (
   KEY `idx_accounts_user_type` (`user_type`),
   CONSTRAINT `chk_accounts_status` CHECK ((`status` in (_utf8mb4'PENDING_PROFILE',_utf8mb4'ACTIVE',_utf8mb4'SUSPENDED',_utf8mb4'DELETED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Only SHA-256 token hashes are stored. A session row serializes rotation and revocation.
+CREATE TABLE refresh_sessions (
+    id VARCHAR(36) NOT NULL,
+    account_id BIGINT NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    revoked_at DATETIME(6) NULL,
+    PRIMARY KEY (id),
+    KEY idx_refresh_sessions_account (account_id),
+    CONSTRAINT fk_refresh_session_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE refresh_tokens (
+    token_hash VARCHAR(64) NOT NULL,
+    session_id VARCHAR(36) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    consumed_at DATETIME(6) NULL,
+    PRIMARY KEY (token_hash),
+    KEY idx_refresh_tokens_session (session_id),
+    KEY idx_refresh_tokens_expiry (expires_at),
+    CONSTRAINT fk_refresh_token_session FOREIGN KEY (session_id) REFERENCES refresh_sessions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `social_identities` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `account_id` bigint NOT NULL,
