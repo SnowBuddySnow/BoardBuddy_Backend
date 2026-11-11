@@ -181,6 +181,16 @@ class EventServiceTest {
     }
 
     @Test
+    fun incompleteSignupCannotUseItsTemporaryAccessTokenToJoinAnEvent() {
+        account.status = AccountStatus.PENDING_PROFILE
+        org.mockito.Mockito.reset(events)
+        assertThatThrownBy { service.joinEvent(1L, 10L) }
+            .isInstanceOf(ForbiddenException::class.java).hasMessageContaining("Complete your profile")
+        verify(events, never()).findByIdForUpdate(any())
+        verify(participants, never()).save(any<EventParticipant>())
+    }
+
+    @Test
     @DisplayName("EV-R08: removal is not a cancellable/rejoinable invitation")
     fun removedApplicantCannotRejoin() {
         participant(ParticipantStatus.REMOVED)

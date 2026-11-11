@@ -184,6 +184,9 @@ class EventService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
         val user = getAccount(accountId)
+        if (!user.isActive()) {
+            throw ForbiddenException("Complete your profile before joining an event")
+        }
         val event = lockForMutation(eventId)
 
         if (!canViewEvent(user, event)) {

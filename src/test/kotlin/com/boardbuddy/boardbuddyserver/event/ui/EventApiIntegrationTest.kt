@@ -168,6 +168,15 @@ class EventApiIntegrationTest {
     }
 
     @Test
+    fun pendingProfileTokenCannotBypassSignupThroughDirectEventAdmission() {
+        val id = createEvent()
+        val pending = accounts.saveAndFlush(Account(status = AccountStatus.PENDING_PROFILE))
+        mvc.perform(post("/api/events/{id}/join", id).header("Authorization", bearer(pending)))
+            .andExpect(status().isForbidden)
+        assertThat(participants.findByEventIdAndAccountId(id, pending.id!!)).isEmpty
+    }
+
+    @Test
     fun invalidConsentRollsBackNewEventAndItsSettings() {
         val title = "Atomic rollback ${owner.id}"
         mvc.perform(post("/api/dashboard/events/configurations").header("Authorization", bearer(owner))
