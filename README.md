@@ -1,8 +1,12 @@
 # BoardBuddy Backend
 
-Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
+Kotlin/Spring Boot API for accounts, crews, event hosts, participation/consent, Groupize and in-app
+notifications. Season-house reservations are implemented but disabled by the release gate.
 
-## Migration Plan
+Start with [the onboarding guide](docs/onboarding.md) and [the test guide](TEST_GUIDE.md).
+Historical migration/design notes are not runtime contracts.
+
+## Historical Migration Plan (completed foundation)
 
 - Phase 0: repository bootstrap and top-level project files.
 - Phase 1: normalized MySQL schema, Atlas declarative management, and JPA entity foundation for account management and reservations.
@@ -12,7 +16,7 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 
 ## Tech Stack
 
-- Java 25
+- JDK 25 toolchain, Kotlin 2.1 (JVM target 23)
 - Spring Boot 4
 - Spring Data JPA
 - Atlas
