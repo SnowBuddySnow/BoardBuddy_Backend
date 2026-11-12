@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.Date
+import java.util.UUID
 import javax.crypto.SecretKey
 
 @Service
@@ -29,6 +30,7 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
         val expiresAt = now.plusMillis(expirationMillis)
 
         return Jwts.builder()
+            .id(UUID.randomUUID().toString())
             .subject(accountId.toString())
             .claim("type", type)
             .issuedAt(Date.from(now))
@@ -40,6 +42,8 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
     fun getAccountId(token: String): Long {
         return parse(token).subject.toLong()
     }
+
+    fun getExpiration(token: String): Instant = parse(token).expiration.toInstant()
 
     fun isAccessToken(token: String): Boolean {
         return "access" == parse(token).get("type", String::class.java)

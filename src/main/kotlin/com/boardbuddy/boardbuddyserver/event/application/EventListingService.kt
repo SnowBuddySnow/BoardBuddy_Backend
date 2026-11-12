@@ -1,0 +1,46 @@
+package com.boardbuddy.boardbuddyserver.event.application
+
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.event.domain.Event
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
+import org.springframework.data.domain.Pageable
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+
+/** To-one fetches and batch aggregates keep query count independent of page size. */
+@Service
+class EventListingService(
+    private val accounts: AccountRepository,
+    private val events: EventRepository,
+    private val participants: EventParticipantRepository
+) {
+    companion object {
+        val VISIBLE_STATUSES = listOf(ParticipantStatus.JOINED, ParticipantStatus.PENDING,
+            ParticipantStatus.CONSENT_PENDING, ParticipantStatus.CANCELLED)
+    }
+
+    data class Entry(val event: Event, val joinedCount: Long, val currentUserStatus: ParticipantStatus?,
+                     val groupizeAdmissionAllowed: Boolean?)
+    data class Listing(val items: List<Entry>, val hasNext: Boolean)
+
+    @Transactional(readOnly = true)
+    fun list(accountId: Long, dashboard: Boolean, pageable: Pageable): Listing {
+        val account = accounts.findById(accountId).orElseThrow { ResourceNotFoundException("Account not found") }
+        val page = events.findVisible(accountId, account.isPlatformAdmin, dashboard, VISIBLE_STATUSES, pageable)
+        if (page.isEmpty) return Listing(emptyList(), false)
+        val ids = page.content.map { it.id!! }
+        val parentIds = page.content.mapNotNull { it.parentEvent?.id }
+        val counts = participants.occupancyForEvents(ids, GroupizeService.ACTIVE_POOL).associate { it.eventId to it.occupied }
+        val statuses = participants.findByAccountIdAndEventIdIn(accountId, (ids + parentIds).distinct())
+            .associate { it.event.id!! to it.status }
+        val assigned = if (parentIds.isEmpty()) emptySet() else participants.assignedChildIds(accountId, ids).toSet()
+        return Listing(page.content.map { event ->
+            Entry(event, counts[event.id] ?: 0, statuses[event.id], event.parentEvent?.let { parent ->
+                event.id in assigned && statuses[parent.id] in listOf(ParticipantStatus.JOINED, ParticipantStatus.PENDING)
+            })
+        }, page.hasNext())
+    }
+}

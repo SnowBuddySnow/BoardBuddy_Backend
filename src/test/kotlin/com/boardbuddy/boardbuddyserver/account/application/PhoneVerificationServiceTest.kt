@@ -34,7 +34,7 @@ import java.time.LocalDateTime
         "boardbuddy.auth.jwt.secret=phone-verification-test-secret-minimum-32-chars"
     ]
 )
-@Import(PhoneVerificationService::class, FoundationJwtService::class, PhoneVerificationServiceTest.Config::class)
+@Import(PhoneVerificationService::class, FoundationJwtService::class, RefreshTokenService::class, PhoneVerificationServiceTest.Config::class)
 class PhoneVerificationServiceTest {
 
     @Resource lateinit var service: PhoneVerificationService

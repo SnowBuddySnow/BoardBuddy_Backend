@@ -37,6 +37,7 @@ import java.util.Optional
 @RequestMapping("/api/accounts")
 class AccountController(
     private val accountService: AccountService,
+    private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
     private val phoneVerificationService: PhoneVerificationService,
     private val schoolEmailVerificationService: SchoolEmailVerificationService
@@ -78,7 +79,7 @@ class AccountController(
                 AccountProfileResponse.from(
                     profile,
                     jwtService.generateAccessToken(accountId),
-                    jwtService.generateRefreshToken(accountId),
+                    refreshTokenService.issue(accountId),
                     schoolChallenge.orElse(null)
                 )
             )

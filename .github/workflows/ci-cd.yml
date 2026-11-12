@@ -78,6 +78,19 @@ jobs:
           test -x "$CADDY_BINARY"
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
+      - name: Verify Isolated Backup Restore
+        run: |
+          AGE_TOOLS_DIR="${RUNNER_TEMP}/boardbuddy-age"
+          mkdir -p "$AGE_TOOLS_DIR"
+          curl --fail --show-error --location --retry 3 --max-time 90 \
+            https://github.com/FiloSottile/age/releases/download/v1.3.2/age-v1.3.2-linux-amd64.tar.gz \
+            --output "$AGE_TOOLS_DIR/age.tar.gz"
+          echo "cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10  $AGE_TOOLS_DIR/age.tar.gz" | sha256sum --check
+          tar -xzf "$AGE_TOOLS_DIR/age.tar.gz" -C "$AGE_TOOLS_DIR"
+          export PATH="$AGE_TOOLS_DIR/age:$PATH"
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/backup/test -p 'test_*.py' -v
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/backup/test/restore-drill-integration.py
+
   deploy:
     name: Build & Deploy
     needs: verify

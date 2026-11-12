@@ -1,8 +1,12 @@
 # BoardBuddy Backend
 
-Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
+Kotlin/Spring Boot API for accounts, crews, event hosts, participation/consent, Groupize and in-app
+notifications. Season-house reservations are implemented but disabled by the release gate.
 
-## Migration Plan
+Start with [the onboarding guide](docs/onboarding.md) and [the test guide](TEST_GUIDE.md).
+Historical migration/design notes are not runtime contracts.
+
+## Historical Migration Plan (completed foundation)
 
 - Phase 0: repository bootstrap and top-level project files.
 - Phase 1: normalized MySQL schema, Atlas declarative management, and JPA entity foundation for account management and reservations.
@@ -12,7 +16,7 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 
 ## Tech Stack
 
-- Java 25
+- JDK 25 toolchain, Kotlin 2.1 (JVM target 23)
 - Spring Boot 4
 - Spring Data JPA
 - Atlas
@@ -25,24 +29,22 @@ Spring Boot backend migrated from the legacy `BoardBuddy/server` project.
 ./gradlew clean test integrationTest
 ```
 
-Copy `.env.example` to `.env` for Docker Compose based local runs, then replace placeholder OAuth/JWT values:
+For a fresh local container environment, create `.env` only if it does not already exist, configure
+local-only values, and use the development override. This disables external verification providers
+and initializes the desired SQL only when MySQL creates a new local volume:
 
 ```bash
-docker compose config
-docker compose up -d boardbuddy-mysql
+test -e .env || cp .env.example .env
+docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Atlas schema changes are intentionally not applied during application startup. Hibernate validates
 the result and refuses to start when an Atlas apply was missed or incomplete. Reconcile the database
-first, review the proposed SQL, and then start the backend:
-
-```bash
-export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@localhost:3306/boardbuddy'
-atlas schema validate --env local
-atlas schema apply --env local --dry-run
-atlas schema apply --env local
-docker compose up -d --build boardbuddy-backend
-```
+first, review the proposed SQL, and then start the backend. Existing local volumes must use Atlas;
+never delete a shared volume to repair a mismatch. The Compose database is intentionally not
+published on host port 3306, so do not assume `localhost:3306` reaches this container. Configure a
+deliberately reachable local target and follow [the schema workflow](docs/database-schema.md).
 
 ## Database Schema Workflow
 
