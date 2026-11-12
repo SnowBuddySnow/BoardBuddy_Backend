@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+    @ExceptionHandler(com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException::class)
+    fun invitationRateLimit(ex: com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException): ResponseEntity<ApiResponse<Void>> =
+        ResponseEntity.status(429).header("Retry-After", ex.retryAfterSeconds.toString()).body(ApiResponse.error(429, ex.message))
 
     @ExceptionHandler(InvalidRefreshTokenException::class)
     fun invalidRefresh(ex: InvalidRefreshTokenException): ResponseEntity<ApiResponse<Void>> =

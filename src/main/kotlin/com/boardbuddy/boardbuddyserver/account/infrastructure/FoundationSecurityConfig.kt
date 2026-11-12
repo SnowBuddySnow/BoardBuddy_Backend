@@ -54,6 +54,7 @@ class FoundationSecurityConfig(
                     .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
                     .requestMatchers(HttpMethod.GET, "/api/signup-policy").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview").permitAll()
                     .requestMatchers(
                         "/api/auth/**",
                         "/api/accounts/school-email-verifications/activate",

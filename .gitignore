@@ -102,5 +102,6 @@ node_modules/
 data.sql
 
 # Python bytecode
+.kotlin/
 __pycache__/
 *.py[cod]
