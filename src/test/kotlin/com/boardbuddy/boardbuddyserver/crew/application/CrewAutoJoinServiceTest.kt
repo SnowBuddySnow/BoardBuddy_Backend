@@ -44,7 +44,7 @@ class CrewAutoJoinServiceTest {
 
     @BeforeEach
     fun setup() {
-        service = CrewService(accounts, profiles, crews, memberships, applications, bookings, clock)
+        service = CrewService(accounts, profiles, crews, memberships, applications, bookings, clock, org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher::class.java))
         account = Account(id = 1, status = AccountStatus.ACTIVE, userType = AccountType.KUSBF,
             universityVerificationStatus = UniversityVerificationStatus.VERIFIED)
         crew = CoreCrew(id = 11, name = "Crew", affiliatedSchool = school, status = CrewStatus.ACTIVE,
@@ -189,7 +189,7 @@ class CrewAutoJoinServiceTest {
         val manager = member(CrewRole.CREW_MANAGER)
         prepareManager(CrewRole.CREW_MANAGER, manager)
         crew.schoolVerificationRequired = true
-        val applicant = Account(id = 2)
+        val applicant = Account(id = 2, status = AccountStatus.ACTIVE)
         val pending = MembershipApplication(id = 3, account = applicant, crew = crew, status = MembershipApplicationStatus.PENDING)
         whenever(applications.findApplicantId(3, 11)).thenReturn(2)
         whenever(applications.findForProcessing(3, applicant)).thenReturn(Optional.of(pending))

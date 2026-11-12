@@ -6,8 +6,16 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
+import jakarta.persistence.LockModeType
+import java.util.Optional
 
 interface CoreCrewRepository : JpaRepository<CoreCrew, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select crew from CoreCrew crew where crew.id = :id")
+    fun findForInvitation(@Param("id") id: Long): Optional<CoreCrew>
     fun existsByAffiliatedSchoolAndNameIgnoreCase(affiliatedSchool: School?, name: String): Boolean
 
     fun existsByAffiliatedSchoolIsNullAndNameIgnoreCaseAndApprovalStatusNot(

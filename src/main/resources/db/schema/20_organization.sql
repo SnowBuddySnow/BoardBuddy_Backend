@@ -173,6 +173,7 @@ CREATE TABLE `membership_applications` (
   `account_id` bigint NOT NULL,
   `crew_id` bigint NOT NULL,
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requires_operator_approval` tinyint(1) NOT NULL DEFAULT '0',
   `processed_by_membership_id` bigint DEFAULT NULL,
   `processed_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -187,4 +188,34 @@ CREATE TABLE `membership_applications` (
   CONSTRAINT `fk_membership_applications_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),
   CONSTRAINT `fk_membership_applications_processor` FOREIGN KEY (`processed_by_membership_id`) REFERENCES `crew_memberships` (`id`),
   CONSTRAINT `chk_membership_applications_status` CHECK ((`status` in (_utf8mb4'PENDING',_utf8mb4'APPROVED',_utf8mb4'REJECTED',_utf8mb4'CANCELED')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE crew_invitations (
+  id varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  crew_id bigint NOT NULL,
+  created_by_account_id bigint NOT NULL,
+  token_hash varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  expires_at datetime(6) NOT NULL,
+  max_uses int NOT NULL,
+  use_count int NOT NULL DEFAULT 0,
+  revoked_at datetime(6) DEFAULT NULL,
+  created_at datetime(6) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_crew_invitation_token (token_hash),
+  KEY idx_crew_invitation_crew_expiry (crew_id,expires_at),
+  CONSTRAINT fk_crew_invitation_crew FOREIGN KEY (crew_id) REFERENCES crews (id),
+  CONSTRAINT fk_crew_invitation_creator FOREIGN KEY (created_by_account_id) REFERENCES accounts (id),
+  CONSTRAINT chk_crew_invitation_limits CHECK (max_uses BETWEEN 1 AND 500 AND use_count BETWEEN 0 AND max_uses)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE crew_invitation_redemptions (
+  id bigint NOT NULL AUTO_INCREMENT,
+  invitation_id varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  account_id bigint NOT NULL,
+  application_id bigint NOT NULL,
+  created_at datetime(6) NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_crew_invitation_account (invitation_id,account_id),
+  CONSTRAINT fk_invitation_redemption_invitation FOREIGN KEY (invitation_id) REFERENCES crew_invitations (id),
+  CONSTRAINT fk_invitation_redemption_account FOREIGN KEY (account_id) REFERENCES accounts (id),
+  CONSTRAINT fk_invitation_redemption_application FOREIGN KEY (application_id) REFERENCES membership_applications (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

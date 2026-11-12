@@ -1,6 +1,9 @@
 # BoardBuddy Backend Agent Instructions
 
 Start feature/fix branches from an up-to-date `develop`, and target `develop` for their PRs.
+Follow existing branch types such as `feat/...` and `fix/...`; do not use `codex/...`.
+After validation, open a PR for a maintainer to review and merge. Do not merge it yourself unless
+the user explicitly authorizes that merge. Pushes to `develop` trigger staging deployment.
 After an authorized merge, follow the staging deployment to completion, verify its revision and
 test the affected journeys before handing the result back. A production promotion to `main` is
 a separate operation and must not be inferred from a staging implementation request.

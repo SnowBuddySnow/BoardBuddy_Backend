@@ -26,6 +26,7 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBoo
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.event.EventListener
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -43,7 +44,8 @@ class CrewService(
     private val membershipRepository: CrewMembershipRepository,
     private val applicationRepository: MembershipApplicationRepository,
     private val bookingRepository: ReservationBookingRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val events: ApplicationEventPublisher
 ) {
 
     @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
@@ -135,6 +137,7 @@ class CrewService(
     fun apply(accountId: Long, crewId: Long, pin: String): JoinResult {
         val account = accountRepository.findForCrewJoin(accountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
+        if (!account.isActive()) throw ForbiddenException("Complete your profile before applying")
         val crew = requireCrew(crewId)
         if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
             throw IllegalStateException("Crew is not active")
@@ -146,7 +149,8 @@ class CrewService(
         if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) {
             throw IllegalStateException("Account already belongs to a crew")
         }
-        if (canAutomaticallyJoin(account, crew)) {
+        val pending = applicationRepository.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)
+        if (canAutomaticallyJoin(account, crew) && pending.none { it.requiresOperatorApproval }) {
             val now = LocalDateTime.now(clock)
             membershipRepository.save(
                 CrewMembership(
@@ -156,9 +160,6 @@ class CrewService(
                     status = CrewMembershipStatus.ACTIVE,
                     joinedAt = now
                 )
-            )
-            val pending = applicationRepository.findAllByAccountAndCrewAndStatus(
-                account, crew, MembershipApplicationStatus.PENDING
             )
             if (pending.isEmpty()) {
                 applicationRepository.save(
@@ -196,7 +197,7 @@ class CrewService(
             .orElseThrow { ResourceNotFoundException("Account not found") }
         if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) return
         val pending = applicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
-            .filter { it.status == MembershipApplicationStatus.PENDING }
+            .filter { it.status == MembershipApplicationStatus.PENDING && !it.requiresOperatorApproval }
         // Preserve the one-active-crew rule; honor the earliest eligible application.
         val target = pending.asReversed().firstOrNull {
             it.crew.isActive() && it.crew.approvalStatus == CrewApprovalStatus.APPROVED &&
@@ -257,6 +258,9 @@ class CrewService(
             throw IllegalStateException("Only pending applications can be processed")
         }
         if (approve) {
+            if (!application.account.isActive() || !crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
+                throw ForbiddenException("An active applicant and approved crew are required")
+            }
             requireSchoolVerificationIfConfigured(application.account, crew)
             if (membershipRepository.findForCrewJoin(
                     application.account,
@@ -278,6 +282,7 @@ class CrewService(
         } else {
             application.reject(processor, now)
         }
+        events.publishEvent(CrewApplicationResolved(application.account.id!!, crew.name, approve))
     }
 
     @Transactional
