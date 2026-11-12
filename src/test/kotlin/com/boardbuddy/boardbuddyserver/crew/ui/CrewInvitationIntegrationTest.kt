@@ -102,6 +102,10 @@ class CrewInvitationIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM membership_applications WHERE account_id=? AND crew_id=?", Int::class.java, user, s.crew)).isEqualTo(1)
         assertThat(count(s)).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships WHERE account_id=?", Int::class.java, user)).isZero()
+        for (suffix in listOf("", "/members", "/managers")) {
+            mvc.perform(get("/api/crews/${s.crew}$suffix").header("Authorization", "Bearer ${jwt.generateAccessToken(user)}"))
+                .andExpect(status().isForbidden)
+        }
     }
 
     @Test fun `an existing application is reused and another active crew is never displaced`() {
@@ -149,6 +153,8 @@ class CrewInvitationIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships WHERE account_id=?", Int::class.java, user)).isZero()
         val application = jdbc.queryForObject("SELECT id FROM membership_applications WHERE account_id=? AND crew_id=?", Long::class.java, user, s.crew)!!
         crewService.processApplication(s.captain, s.crew, application, true)
+        mvc.perform(get("/api/crews/${s.crew}/members").header("Authorization", "Bearer ${jwt.generateAccessToken(user)}"))
+            .andExpect(status().isOk)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships WHERE account_id=? AND role='CREW_MEMBER'", Int::class.java, user)).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification_account_targets WHERE account_id=?", Int::class.java, user)).isEqualTo(1)
     }

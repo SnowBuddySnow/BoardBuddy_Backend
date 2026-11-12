@@ -55,9 +55,7 @@ class CrewService(
     fun getCrew(accountId: Long, crewId: Long): CrewView {
         val account = requireAccount(accountId)
         val crew = requireCrew(crewId)
-        val currentMembership = membershipRepository
-            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-            .orElse(null)
+        val currentMembership = requireCrewAccess(account, crew)
         val memberships = membershipRepository.findAllByCrewAndStatus(
             crew,
             CrewMembershipStatus.ACTIVE
@@ -418,14 +416,15 @@ class CrewService(
     }
 
     private fun requireCrewAccess(accountId: Long, crewId: Long) {
-        val account = requireAccount(accountId)
-        val crew = requireCrew(crewId)
-        if (!crew.isActive() && membershipRepository
-                .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-                .isEmpty
-        ) {
+        requireCrewAccess(requireAccount(accountId), requireCrew(crewId))
+    }
+
+    private fun requireCrewAccess(account: Account, crew: CoreCrew): CrewMembership? {
+        val membership = membershipRepository.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE).orElse(null)
+        if (!account.isPlatformAdmin && membership == null) {
             throw ForbiddenException("Crew access is required")
         }
+        return membership
     }
 
     private fun requireManagedCrew(accountId: Long, crewId: Long): CoreCrew {

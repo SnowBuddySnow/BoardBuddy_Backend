@@ -22,6 +22,8 @@ membership or an operator role. Existing PIN entry remains available.
   applies. `requires_operator_approval` prevents the school-verification listener **and** legacy PIN
   auto-join path from promoting an invitation application. Managers approve through the existing
   authorization path. Pending profiles and inactive applicants/crews cannot be promoted.
+- Crew detail, member/manager lists and calendars require active membership (or explicit platform
+  administration). A pending applicant cannot fetch a private roster by calling a legacy endpoint.
 - Approval/rejection adds an account-targeted IN_APP notification in the same transaction. It does
   not send SMS/email. Previously submitted applications survive link expiration or revocation.
 - The bounded in-memory limiter counts preview requests by direct peer (600/minute), acceptance by
