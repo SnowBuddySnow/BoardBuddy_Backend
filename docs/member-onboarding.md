@@ -59,3 +59,12 @@ After the maintainer merges and staging deploys, verify revision/health, new and
 invitation journeys, interrupted signup, school selection, consent/read/close behavior, operator
 approval and its notification, QR/revoke, and the first-event host-group handoff. Local synthetic
 browser tests do not establish actual SMS/provider delivery or staging acceptance.
+
+### Optional Kakao signup hints
+
+Social login can return `signupPrefill` only for PENDING_PROFILE, using provider `kakao_account.name`
+and `phone_number`, never a nickname as a real name. Hints do not update AccountProfile or
+VerifiedPhoneIdentity, bypass SMS, link accounts by phone, or certify a legal identity. OAuth login
+responses are no-store. Missing/declined/unapproved scopes remain compatible with manual signup;
+Kakao console permission and consent setup for name/phone must be checked by the app operator.
+No additional schema or provider permission request is introduced.

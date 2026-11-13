@@ -66,6 +66,8 @@ class OAuthAccountServiceTest {
         val result = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
 
         assertThat(result.accountId).isNotNull
+        assertThat(result.signupPrefill?.name).isEqualTo("가상 이름")
+        assertThat(result.signupPrefill?.phoneNumber).isEqualTo("+82 10-0000-0000")
         assertThat(result.accessToken).isNotBlank
         assertThat(accountRepository.findById(result.accountId!!)).isPresent
         val identity = socialIdentityRepository
@@ -124,6 +126,15 @@ class OAuthAccountServiceTest {
         assertThat(socialIdentityRepository.count()).isEqualTo(2)
     }
 
+    @Test
+    fun activeAccountDoesNotReturnSignupHints() {
+        val first = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
+        val account = accountRepository.findById(first.accountId!!).orElseThrow()
+        account.activate()
+        accountRepository.saveAndFlush(account)
+        assertThat(oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1").signupPrefill).isNull()
+    }
+
     @TestConfiguration
     @EnableConfigurationProperties(FoundationAuthProperties::class)
     class OAuthAccountServiceTestConfig {
@@ -145,7 +156,8 @@ class OAuthAccountServiceTest {
                     SocialLoginProvider.KAKAO,
                     "provider-user-1",
                     "kakao@example.com",
-                    "https://example.com/kakao.png"
+                    "https://example.com/kakao.png",
+                    com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPrefill("가상 이름", "+82 10-0000-0000")
                 ),
                 "shared-provider-id" to OAuthProviderUserInfo(
                     SocialLoginProvider.KAKAO,

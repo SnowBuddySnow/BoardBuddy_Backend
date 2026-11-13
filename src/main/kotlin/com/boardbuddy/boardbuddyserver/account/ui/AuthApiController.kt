@@ -38,7 +38,7 @@ class AuthApiController(
             .orElseThrow { IllegalArgumentException("Authenticated account not found") }
             .publicCode ?: ""
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(
+        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(
             ApiResponse.success(
                 201,
                 "OAuth login resolved",
@@ -52,7 +52,7 @@ class AuthApiController(
         @RequestHeader("Authorization") authorization: String
     ): ResponseEntity<ApiResponse<TokenPairResponse>> {
         val pair = refreshTokenService.rotate(extractBearerToken(authorization))
-        return ResponseEntity.ok(
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(
             ApiResponse.success(
                 200,
                 "Tokens refreshed",
@@ -93,7 +93,8 @@ class AuthApiController(
         val universityVerificationStatus: UniversityVerificationStatus,
         val provider: SocialLoginProvider,
         val accessToken: String,
-        val refreshToken: String
+        val refreshToken: String,
+        val signupPrefill: com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPrefill? = null
     ) {
         companion object {
             fun from(result: OAuthLoginResult, accountCode: String): OAuthLoginResponse {
@@ -105,7 +106,8 @@ class AuthApiController(
                     result.universityVerificationStatus,
                     result.provider,
                     result.accessToken,
-                    result.refreshToken
+                    result.refreshToken,
+                    result.signupPrefill
                 )
             }
         }
