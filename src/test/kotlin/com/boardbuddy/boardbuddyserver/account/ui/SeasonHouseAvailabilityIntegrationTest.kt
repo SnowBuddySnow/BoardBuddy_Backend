@@ -24,8 +24,8 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 
-/** Default release settings, real security stack/MySQL, synthetic accounts only. */
-@SpringBootTest
+/** Explicit emergency hold settings, real security stack/MySQL, synthetic accounts only. */
+@SpringBootTest(properties = ["boardbuddy.features.season-house-reservations-enabled=false"])
 @AutoConfigureMockMvc
 class SeasonHouseAvailabilityIntegrationTest {
     companion object {

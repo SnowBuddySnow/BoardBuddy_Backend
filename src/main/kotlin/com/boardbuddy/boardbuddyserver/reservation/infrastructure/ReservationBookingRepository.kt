@@ -6,6 +6,8 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.EntityGraph
+import java.time.LocalDate
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import java.util.Optional
@@ -40,4 +42,23 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     fun findAllPersonalBookings(@Param("accountId") accountId: Long): List<ReservationBooking>
 
     fun findAllByReservationDayCrewIdAndStatusNot(crewId: Long, status: ReservationStatus): List<ReservationBooking>
+    interface CalendarCount {
+        val reservationDate: LocalDate
+        val confirmedCount: Long
+    }
+
+    @Query("""select b.reservationDay.reservationDate as reservationDate, count(b.id) as confirmedCount
+        from ReservationBooking b where b.reservationDay.crew.id = :crewId
+        and b.reservationDay.reservationDate >= :fromDate and b.reservationDay.reservationDate < :untilDate
+        and b.status = :status group by b.reservationDay.reservationDate order by b.reservationDay.reservationDate""")
+    fun countCalendarBookings(crewId: Long, fromDate: LocalDate, untilDate: LocalDate, status: ReservationStatus): List<CalendarCount>
+
+    @EntityGraph(attributePaths = ["reservationDay"])
+    @Query("""select b from ReservationBooking b where b.reservationDay.crew.id = :crewId
+        and b.reservationDay.reservationDate >= :fromDate and b.reservationDay.reservationDate < :untilDate
+        and b.participantAccount.id = :accountId and b.status <> :excluded
+        order by b.reservationDay.reservationDate, b.id""")
+    fun findOwnCalendarBookings(crewId: Long, accountId: Long, fromDate: LocalDate, untilDate: LocalDate, excluded: ReservationStatus): List<ReservationBooking>
+
+    fun countByReservationDayCrewIdAndParticipantAccountIdAndStatusNot(crewId: Long, accountId: Long, status: ReservationStatus): Long
 }
