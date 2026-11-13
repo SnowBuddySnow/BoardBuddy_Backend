@@ -33,7 +33,9 @@ class WebClientOAuthProviderClient(
             SocialLoginProvider.KAKAO,
             userInfo.getSocialId(),
             userInfo.getEmail(),
-            userInfo.getProfileImageUrl()
+            userInfo.getProfileImageUrl(),
+            SignupPrefill(userInfo.kakaoAccount?.name?.takeIf { it.isNotBlank() }?.take(50),
+                userInfo.kakaoAccount?.phoneNumber?.take(100))
         )
     }
 

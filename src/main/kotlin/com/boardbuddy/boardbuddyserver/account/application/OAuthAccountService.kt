@@ -44,7 +44,8 @@ class OAuthAccountService(
             account.universityVerificationStatus,
             provider,
             jwtService.generateAccessToken(account.id),
-            refreshTokenService.issue(account.id!!)
+            refreshTokenService.issue(account.id!!),
+            userInfo.signupPrefill.takeIf { account.status == AccountStatus.PENDING_PROFILE }
         )
     }
 }

@@ -17,7 +17,9 @@ class KakaoUserInfo(
         var profile: Profile? = null,
 
         @JsonProperty("email")
-        var email: String? = null
+        var email: String? = null,
+        @JsonProperty("name") var name: String? = null,
+        @JsonProperty("phone_number") var phoneNumber: String? = null
     ) {
         class Profile(
             @JsonProperty("nickname")

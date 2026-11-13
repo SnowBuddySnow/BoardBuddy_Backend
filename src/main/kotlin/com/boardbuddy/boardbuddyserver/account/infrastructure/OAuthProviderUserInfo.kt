@@ -6,5 +6,9 @@ data class OAuthProviderUserInfo(
     val provider: SocialLoginProvider,
     val providerUserId: String,
     val email: String?,
-    val profileImageUrl: String?
+    val profileImageUrl: String?,
+    val signupPrefill: SignupPrefill? = null
 )
+
+/** Provider hints only: never evidence of local identity verification. */
+data class SignupPrefill(val name: String?, val phoneNumber: String?)

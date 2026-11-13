@@ -12,5 +12,6 @@ data class OAuthLoginResult(
     val universityVerificationStatus: UniversityVerificationStatus,
     val provider: SocialLoginProvider,
     val accessToken: String,
-    val refreshToken: String
+    val refreshToken: String,
+    val signupPrefill: SignupPrefill? = null
 )
