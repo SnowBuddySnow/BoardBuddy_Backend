@@ -84,6 +84,24 @@ class ReservationBookingServiceTest {
     private lateinit var reservationBookingRepository: ReservationBookingRepository
 
     @Test
+    fun exactWindowLengthAndNextOpeningAreReportedWithoutCreatingRows() {
+        val crew = saveCrew(20, true, DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), 2, 7)
+        crew.reservationWindowDays = 1
+        crewRepository.saveAndFlush(crew)
+        val account = saveMember(crew)
+        val date = LocalDate.of(2026, 6, 5)
+        assertThat(reservationBookingService.getReservationDay(account.id!!, crew.id!!, date).bookable).isTrue()
+        assertThat(reservationBookingService.getReservationDay(account.id!!, crew.id!!, date.plusDays(1)).bookable).isFalse()
+        val future = reservationBookingService.getReservationDay(account.id!!, crew.id!!, date.plusWeeks(1))
+        assertThat(future.bookable).isFalse()
+        assertThat(future.opensAt).isEqualTo(LocalDateTime.of(2026, 6, 10, 10, 0))
+        assertThatThrownBy { reservationBookingService.reserveMember(account.id!!, crew.id!!, date.plusWeeks(1)) }.isInstanceOf(IllegalStateException::class.java)
+        crew.reservationWindowDays = 0
+        crewRepository.saveAndFlush(crew)
+        assertThat(reservationBookingService.getReservationDay(account.id!!, crew.id!!, date.plusMonths(4)).bookable).isTrue()
+    }
+
+    @Test
     fun emptyDayCanBeReadWithoutCreatingRows() {
         val crew = saveCrew(2)
         val account = saveMember(crew)

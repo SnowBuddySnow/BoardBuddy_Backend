@@ -246,7 +246,10 @@ class ReservationApiController(
         val confirmedCount: Long,
         val waitingCount: Long,
         val canManageReservations: Boolean,
-        val reservations: List<ReservationBookingResponse>
+        val reservations: List<ReservationBookingResponse>,
+        val bookable: Boolean,
+        val opensAt: java.time.LocalDateTime?,
+        val unavailableReason: String?
     ) {
         companion object {
             fun from(view: ReservationDayView): ReservationDayResponse {
@@ -259,7 +262,8 @@ class ReservationApiController(
                     confirmedCount = view.confirmedCount,
                     waitingCount = view.waitingCount,
                     canManageReservations = view.canManageReservations,
-                    reservations = view.reservations.map { ReservationBookingResponse.from(it) }
+                    reservations = view.reservations.map { ReservationBookingResponse.from(it) },
+                    bookable = view.bookable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
                 )
             }
         }

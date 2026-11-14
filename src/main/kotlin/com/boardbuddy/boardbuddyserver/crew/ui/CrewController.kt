@@ -204,7 +204,9 @@ class CrewController(
         val isCapacityLimited: Boolean? = null,
         val schoolVerificationRequired: Boolean? = null,
         val verifiedSchoolAutoJoinEnabled: Boolean? = null,
-        val teachingEnabled: Boolean? = null
+        val teachingEnabled: Boolean? = null,
+        val reservationWindowDays: Int? = null,
+        val reservationAlwaysOpen: Boolean? = null
     ) {
         fun toCommand(): CrewService.UpdateCrewCommand {
             return CrewService.UpdateCrewCommand(
@@ -218,7 +220,9 @@ class CrewController(
                 capacityLimited = isCapacityLimited,
                 schoolVerificationRequired = schoolVerificationRequired,
                 verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled,
-                teachingEnabled = teachingEnabled
+                teachingEnabled = teachingEnabled,
+                reservationWindowDays = reservationWindowDays,
+                reservationAlwaysOpen = reservationAlwaysOpen
             )
         }
     }

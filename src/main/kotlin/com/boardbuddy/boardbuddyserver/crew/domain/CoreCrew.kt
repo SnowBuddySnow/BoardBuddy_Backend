@@ -71,6 +71,9 @@ class CoreCrew(
     @Column(name = "teaching_enabled", nullable = false)
     var teachingEnabled: Boolean = false,
 
+    @Column(name = "reservation_window_days")
+    var reservationWindowDays: Int? = null,
+
     @Column(name = "school_verification_required", nullable = false)
     var schoolVerificationRequired: Boolean = false,
 

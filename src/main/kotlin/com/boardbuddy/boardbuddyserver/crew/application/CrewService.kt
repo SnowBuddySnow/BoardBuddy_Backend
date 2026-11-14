@@ -289,6 +289,8 @@ class CrewService(
         val crew = actor.crew
         val captain = actor.role == CrewRole.CREW_CAPTAIN
         val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
+        command.reservationWindowDays?.let { require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
+        if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
         command.teachingEnabled?.let { crew.teachingEnabled = it }
         crew.updateSettings(
             updatedName,
@@ -489,7 +491,9 @@ class CrewService(
         val capacityLimited: Boolean?,
         val schoolVerificationRequired: Boolean?,
         val verifiedSchoolAutoJoinEnabled: Boolean? = null,
-        val teachingEnabled: Boolean? = null
+        val teachingEnabled: Boolean? = null,
+        val reservationWindowDays: Int? = null,
+        val reservationAlwaysOpen: Boolean? = null
     )
 
     data class CrewView(
@@ -519,6 +523,7 @@ class CrewService(
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
         val teachingEnabled: Boolean,
+        val reservationWindowDays: Int?,
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
@@ -554,6 +559,7 @@ class CrewService(
                     kusbfAssociated = crew.isKusbfAssociated(),
                     seasonHouseActive = crew.isSeasonHouseActive(),
                     teachingEnabled = crew.teachingEnabled,
+                    reservationWindowDays = crew.reservationWindowDays,
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,

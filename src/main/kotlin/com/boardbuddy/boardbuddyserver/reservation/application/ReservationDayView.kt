@@ -15,7 +15,10 @@ data class ReservationDayView(
     val confirmedCount: Long,
     val waitingCount: Long,
     val canManageReservations: Boolean,
-    val reservations: List<ReservationBookingView>
+    val reservations: List<ReservationBookingView>,
+    val bookable: Boolean = false,
+    val opensAt: java.time.LocalDateTime? = null,
+    val unavailableReason: String? = null
 ) {
     companion object {
         fun from(reservationDay: ReservationDay, canManageReservations: Boolean): ReservationDayView {
