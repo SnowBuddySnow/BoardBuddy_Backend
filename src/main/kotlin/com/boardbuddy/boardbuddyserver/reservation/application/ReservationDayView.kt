@@ -15,7 +15,10 @@ data class ReservationDayView(
     val confirmedCount: Long,
     val waitingCount: Long,
     val canManageReservations: Boolean,
-    val reservations: List<ReservationBookingView>
+    val reservations: List<ReservationBookingView>,
+    val bookable: Boolean = false,
+    val opensAt: java.time.LocalDateTime? = null,
+    val unavailableReason: String? = null
 ) {
     companion object {
         fun from(reservationDay: ReservationDay, canManageReservations: Boolean): ReservationDayView {
@@ -49,7 +52,9 @@ data class ReservationDayView(
         val status: ReservationStatus,
         val waitlistPosition: Int?,
         val paymentStatus: PaymentStatus?,
-        val managerMemo: String?
+        val managerMemo: String?,
+        val memberRole: String? = null,
+        val teachingRequested: Boolean = false
     ) {
         companion object {
             fun from(booking: ReservationBooking, includeManagementDetails: Boolean): ReservationBookingView {
@@ -62,7 +67,8 @@ data class ReservationDayView(
                     status = booking.status,
                     waitlistPosition = booking.waitlistPosition,
                     paymentStatus = if (includeManagementDetails) booking.paymentStatus else null,
-                    managerMemo = if (includeManagementDetails) booking.managerMemo else null
+                    managerMemo = if (includeManagementDetails) booking.managerMemo else null,
+                    teachingRequested = booking.teachingRequested
                 )
             }
         }

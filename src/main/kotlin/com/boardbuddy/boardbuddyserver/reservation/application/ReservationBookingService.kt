@@ -73,11 +73,16 @@ class ReservationBookingService(
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
         validateBookableMember(requester, crew)
-        val reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
-            .orElse(null)
-            ?: return ReservationDayView(null, crew.id, reservationDate, crew.capacityLimited,
-                crew.dailyCapacity, 0, 0, canManageReservations(requester, crew), emptyList())
-        return ReservationDayView.from(reservationDay, canManageReservations(requester, crew))
+        val reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate).orElse(null)
+        val availability = availability(crew, reservationDate)
+        val view = (reservationDay?.let { ReservationDayView.from(it, canManageReservations(requester, crew)) }
+            ?: ReservationDayView(null, crew.id, reservationDate, crew.capacityLimited, crew.dailyCapacity, 0, 0, canManageReservations(requester, crew), emptyList()))
+            .copy(bookable = availability.first, opensAt = availability.second, unavailableReason = availability.third)
+        val ids = view.reservations.mapNotNull { it.participantAccountId }
+        val roles = if (ids.isEmpty()) emptyMap() else crewMembershipRepository
+            .findAllByCrewIdAndAccountIdInAndStatus(crewId, ids, CrewMembershipStatus.ACTIVE)
+            .associate { it.account.id to it.role.name }
+        return view.copy(reservations = view.reservations.map { it.copy(memberRole = roles[it.participantAccountId]) })
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +134,11 @@ class ReservationBookingService(
         }
         if (booking.participantAccount == null || booking.participantAccount!!.id != accountId) {
             throw IllegalStateException("Only the reservation participant can change teaching")
+        }
+        validateBookableMember(findAccount(accountId), booking.reservationDay.crew)
+        if (requested) validateSeasonHouseActive(booking.reservationDay.crew)
+        if (requested && (!booking.reservationDay.crew.teachingEnabled || booking.status != ReservationStatus.CONFIRMED)) {
+            throw IllegalStateException("Teaching requires an enabled crew and a confirmed reservation")
         }
         booking.updateTeachingRequested(requested)
         return reservationBookingRepository.save(booking)
@@ -306,6 +316,7 @@ class ReservationBookingService(
 
     private fun validateReservationWindow(crew: CoreCrew, reservationDate: LocalDate) {
         val now = LocalDateTime.now(clock)
+        if (reservationDate.isBefore(now.toLocalDate())) throw IllegalStateException("Reservation date is in the past")
         val window = currentReservationWindow(crew, now)
         if (reservationDate.isBefore(window.earliestReservationDate)) {
             throw IllegalStateException("Reservation date is before the current reservation window")
@@ -315,13 +326,30 @@ class ReservationBookingService(
         }
     }
 
+    private fun availability(crew: CoreCrew, date: LocalDate): Triple<Boolean, LocalDateTime?, String?> {
+        val now = LocalDateTime.now(clock)
+        if (!crew.seasonHouseActive) return Triple(false, null, "CREW_CLOSED")
+        if (date.isBefore(now.toLocalDate())) return Triple(false, null, "PAST_DATE")
+        val window = currentReservationWindow(crew, now)
+        if (!date.isBefore(window.earliestReservationDate) && !date.isAfter(window.latestReservationDate)) return Triple(true, null, null)
+        val span = crew.reservationWindowDays?.let { if (it == 0) 0 else it - 1 } ?: (crew.reservationPeriodLimitDays ?: 0)
+        val day = crew.reservationOpenDay
+        val time = crew.reservationOpenTime
+        if (day == null || time == null) return Triple(false, date.minusDays(span.toLong()).atStartOfDay(), "NOT_OPEN_YET")
+        var candidate = date.minusDays((crew.reservationOpenOffsetDays ?: 0).toLong() + span)
+            .with(java.time.temporal.TemporalAdjusters.nextOrSame(day)).atTime(time)
+        if (!candidate.isAfter(now)) candidate = mostRecentOpenDate(day, now).atTime(time).let { if (it.isAfter(now)) it else it.plusWeeks(1) }
+        val first = candidate.toLocalDate().plusDays((crew.reservationOpenOffsetDays ?: 0).toLong())
+        return if (!date.isBefore(first) && !date.isAfter(first.plusDays(span.toLong()))) Triple(false, candidate, "NOT_OPEN_YET") else Triple(false, null, "OUTSIDE_WINDOW")
+    }
+
     private fun currentReservationWindow(crew: CoreCrew, now: LocalDateTime): ReservationWindow {
         val offsetDays = crew.reservationOpenOffsetDays ?: 0
-        val periodLimitDays = crew.reservationPeriodLimitDays ?: 0
+        val periodLimitDays = crew.reservationWindowDays?.let { if (it == 0) 0 else it - 1 } ?: (crew.reservationPeriodLimitDays ?: 0)
 
         if (crew.reservationOpenDay == null || crew.reservationOpenTime == null) {
             val earliest = now.toLocalDate()
-            val latest = if (periodLimitDays <= 0) LocalDate.MAX else earliest.plusDays(periodLimitDays.toLong())
+            val latest = if (crew.reservationWindowDays == 0 || (crew.reservationWindowDays == null && periodLimitDays <= 0)) LocalDate.MAX else earliest.plusDays(periodLimitDays.toLong())
             return ReservationWindow(earliest, latest)
         }
 
@@ -332,7 +360,7 @@ class ReservationBookingService(
         }
 
         val earliest = openDate.plusDays(offsetDays.toLong())
-        val latest = if (periodLimitDays <= 0) LocalDate.MAX else earliest.plusDays(periodLimitDays.toLong())
+        val latest = if (crew.reservationWindowDays == 0 || (crew.reservationWindowDays == null && periodLimitDays <= 0)) LocalDate.MAX else earliest.plusDays(periodLimitDays.toLong())
         return ReservationWindow(earliest, latest)
     }
 
