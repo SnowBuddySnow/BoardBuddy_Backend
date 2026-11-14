@@ -362,41 +362,22 @@ class CrewService(
     fun calendar(accountId: Long, crewId: Long, date: LocalDate, includeMine: Boolean): CalendarView {
         requireCrewAccess(accountId, crewId)
         val crew = requireCrew(crewId)
-        val monthBookings = bookingRepository
-            .findAllByReservationDayCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
-            .filter { booking ->
-                val reservationDate = booking.reservationDay.reservationDate
-                reservationDate.year == date.year && reservationDate.month == date.month
-            }
-        val confirmedByDate = monthBookings.filter { it.isConfirmed() }
-            .groupingBy { it.reservationDay.reservationDate }
-            .eachCount()
+        val from = date.withDayOfMonth(1)
+        val until = from.plusMonths(1)
         val capacity = maxOf(1, crew.dailyCapacity)
-        val days = confirmedByDate.entries.sortedBy { it.key }.map { entry ->
-            CalendarDayView(
-                date = entry.key,
-                occupancy_status = occupancy(entry.value.toLong(), capacity)
-            )
-        }
-        val mine = if (includeMine) {
-            monthBookings.filter { booking ->
-                booking.participantAccount != null && booking.participantAccount?.id == accountId
-            }.map { CalendarReservationView.from(it) }
-        } else {
-            listOf()
-        }
+        val days = bookingRepository.countCalendarBookings(crewId, from, until, ReservationStatus.CONFIRMED)
+            .map { CalendarDayView(it.reservationDate, occupancy(it.confirmedCount, capacity)) }
+        val mine = if (includeMine) bookingRepository.findOwnCalendarBookings(
+            crewId, accountId, from, until, ReservationStatus.CANCELED
+        ).map { CalendarReservationView.from(it) } else emptyList()
         return CalendarView(days, mine)
     }
 
     @Transactional(readOnly = true)
     fun myCalendar(accountId: Long, crewId: Long, date: LocalDate): MyCalendarView {
         val calendar = calendar(accountId, crewId, date, true)
-        val usageCount = bookingRepository
-            .findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
-                accountId,
-                ReservationStatus.CANCELED
-            ).count { booking -> booking.reservationDay.crew.id == crewId }
-            .toLong()
+        val usageCount = bookingRepository.countByReservationDayCrewIdAndParticipantAccountIdAndStatusNot(
+            crewId, accountId, ReservationStatus.CANCELED)
         return MyCalendarView(calendar.my_reservations, usageCount)
     }
 

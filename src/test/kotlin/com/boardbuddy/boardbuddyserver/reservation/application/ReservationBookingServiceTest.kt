@@ -84,6 +84,37 @@ class ReservationBookingServiceTest {
     private lateinit var reservationBookingRepository: ReservationBookingRepository
 
     @Test
+    fun emptyDayCanBeReadWithoutCreatingRows() {
+        val crew = saveCrew(2)
+        val account = saveMember(crew)
+        val date = LocalDate.of(2026, 6, 5)
+        val before = reservationDayRepository.count()
+        val view = reservationBookingService.getReservationDay(account.id!!, crew.id!!, date)
+        assertThat(view.reservationDayId).isNull()
+        assertThat(view.confirmedCount).isZero()
+        assertThat(view.reservations).isEmpty()
+        assertThat(reservationDayRepository.count()).isEqualTo(before)
+    }
+
+    @Test
+    fun monthlyCountsExcludeOtherMonthsAndOtherCrews() {
+        val crew = saveCrew(2)
+        val account = saveMember(crew)
+        reservationBookingService.reserveMember(account.id!!, crew.id!!, LocalDate.of(2026, 6, 5))
+        val nextMonth = reservationDayRepository.saveAndFlush(ReservationDay(crew = crew, reservationDate = LocalDate.of(2026, 7, 5)))
+        reservationBookingRepository.saveAndFlush(com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking(
+            reservationDay = nextMonth, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
+        val otherCrew = saveCrew(2)
+        val otherAccount = saveMember(otherCrew)
+        reservationBookingService.reserveMember(otherAccount.id!!, otherCrew.id!!, LocalDate.of(2026, 6, 5))
+        val counts = reservationBookingRepository.countCalendarBookings(crew.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CONFIRMED)
+        assertThat(counts).hasSize(1)
+        assertThat(counts.single().confirmedCount).isEqualTo(1)
+        assertThat(reservationBookingRepository.findOwnCalendarBookings(crew.id!!, account.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).hasSize(1)
+        assertThat(reservationBookingRepository.findOwnCalendarBookings(crew.id!!, otherAccount.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).isEmpty()
+    }
+
+    @Test
     fun openingPolicyAcceptsCurrentWindowAndRejectsBeforeOrOutsideWindow() {
         val crew = saveCrew(20, true, DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), 2, 7)
         val account = saveMember(crew)

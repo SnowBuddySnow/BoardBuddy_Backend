@@ -15,6 +15,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.orm.ObjectOptimisticLockingFailureException
 import org.springframework.stereotype.Service
@@ -49,7 +50,7 @@ class ReservationBookingService(
 
     fun cancelReservation(accountId: Long, crewId: Long, reservationId: Long): ReservationBookingResult {
         var lastFailure: RuntimeException? = null
-        for (attempt in 1..MAX_OPTIMISTIC_RETRIES) {
+        for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
                 return transactionTemplate.execute { cancelOnce(accountId, crewId, reservationId, attempt) }!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
@@ -58,7 +59,11 @@ class ReservationBookingService(
                 lastFailure = ex
             } catch (ex: TransactionSystemException) {
                 lastFailure = ex
+            } catch (ex: PessimisticLockingFailureException) {
+                lastFailure = ex
             }
+            // The failed transaction has ended. Stagger contenders before opening another one.
+            if (attempt < MAX_CONTENTION_RETRIES) pauseBeforeRetry(attempt)
         }
         throw IllegalStateException("Reservation cancellation contention remained after retries", lastFailure)
     }
@@ -69,7 +74,9 @@ class ReservationBookingService(
         val crew = findCrew(crewId)
         validateBookableMember(requester, crew)
         val reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
-            .orElseThrow { IllegalArgumentException("Reservation day not found: $reservationDate") }
+            .orElse(null)
+            ?: return ReservationDayView(null, crew.id, reservationDate, crew.capacityLimited,
+                crew.dailyCapacity, 0, 0, canManageReservations(requester, crew), emptyList())
         return ReservationDayView.from(reservationDay, canManageReservations(requester, crew))
     }
 
@@ -146,7 +153,7 @@ class ReservationBookingService(
 
     private fun reserveWithRetry(accountId: Long, crewId: Long, reservationDate: LocalDate, guestId: Long?): ReservationBookingResult {
         var lastFailure: RuntimeException? = null
-        for (attempt in 1..MAX_OPTIMISTIC_RETRIES) {
+        for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
                 return transactionTemplate.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt) }!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
@@ -155,9 +162,22 @@ class ReservationBookingService(
                 lastFailure = ex
             } catch (ex: TransactionSystemException) {
                 lastFailure = ex
+            } catch (ex: PessimisticLockingFailureException) {
+                lastFailure = ex
             }
+            // The failed transaction has ended. Stagger contenders before opening another one.
+            if (attempt < MAX_CONTENTION_RETRIES) pauseBeforeRetry(attempt)
         }
         throw IllegalStateException("Reservation contention remained after retries", lastFailure)
+    }
+
+    private fun pauseBeforeRetry(attempt: Int) {
+        try {
+            Thread.sleep(minOf(20L, attempt * 2L) + java.util.concurrent.ThreadLocalRandom.current().nextLong(1, 6))
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("Reservation retry interrupted", interrupted)
+        }
     }
 
     private fun reserveOnce(
@@ -327,6 +347,6 @@ class ReservationBookingService(
     )
 
     companion object {
-        private const val MAX_OPTIMISTIC_RETRIES = 200
+        private const val MAX_CONTENTION_RETRIES = 200
     }
 }
