@@ -49,7 +49,9 @@ data class ReservationDayView(
         val status: ReservationStatus,
         val waitlistPosition: Int?,
         val paymentStatus: PaymentStatus?,
-        val managerMemo: String?
+        val managerMemo: String?,
+        val memberRole: String? = null,
+        val teachingRequested: Boolean = false
     ) {
         companion object {
             fun from(booking: ReservationBooking, includeManagementDetails: Boolean): ReservationBookingView {
@@ -62,7 +64,8 @@ data class ReservationDayView(
                     status = booking.status,
                     waitlistPosition = booking.waitlistPosition,
                     paymentStatus = if (includeManagementDetails) booking.paymentStatus else null,
-                    managerMemo = if (includeManagementDetails) booking.managerMemo else null
+                    managerMemo = if (includeManagementDetails) booking.managerMemo else null,
+                    teachingRequested = booking.teachingRequested
                 )
             }
         }

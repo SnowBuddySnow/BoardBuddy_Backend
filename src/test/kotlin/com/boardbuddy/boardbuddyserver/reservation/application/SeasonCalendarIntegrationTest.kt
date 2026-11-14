@@ -48,6 +48,32 @@ class SeasonCalendarIntegrationTest {
     }
 
     @Test
+    fun teachingIsCrewOptInAndOnlyConfirmedOwnerCanChangeIt() {
+        val crew = crews.saveAndFlush(CoreCrew(name = "Teaching opt in", status = CrewStatus.ACTIVE, dailyCapacity = 2, capacityLimited = true, reservationPeriodLimitDays = 7, crewPin = "1234", crewPinHash = "test-hash"))
+        val account = member(crew)
+        val other = member(crew)
+        val date = LocalDate.now().plusDays(1)
+        val result = service.reserveMember(account.id!!, crew.id!!, date)
+        assertThatThrownBy { service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, true) }.isInstanceOf(IllegalStateException::class.java)
+        val settings = CrewService.UpdateCrewCommand(null, null, null, null, null, null, null, null, null, teachingEnabled = true)
+        assertThatThrownBy { crewService.update(account.id!!, crew.id!!, settings) }.isInstanceOf(RuntimeException::class.java)
+        val membership = memberships.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE).orElseThrow()
+        membership.role = CrewRole.CREW_CAPTAIN
+        memberships.saveAndFlush(membership)
+        crewService.update(account.id!!, crew.id!!, settings)
+        assertThat(crewService.getCrew(account.id!!, crew.id!!).teachingEnabled).isTrue()
+        service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, true)
+        assertThatThrownBy { service.updateTeachingRequest(other.id!!, crew.id!!, result.reservationId!!, false) }.isInstanceOf(IllegalStateException::class.java)
+        val detail = service.getReservationDay(account.id!!, crew.id!!, date)
+        assertThat(detail.reservations.single().teachingRequested).isTrue()
+        assertThat(detail.reservations.single().memberRole).isEqualTo("CREW_CAPTAIN")
+        crew.teachingEnabled = false
+        crews.saveAndFlush(crew)
+        service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, false)
+        assertThat(service.getReservationDay(account.id!!, crew.id!!, date).reservations.single().teachingRequested).isFalse()
+    }
+
+    @Test
     fun monthlyReadsAggregateInMysqlWithoutHydratingReservationHistory() {
         val crew = crews.saveAndFlush(CoreCrew(name = "Calendar query fixture", status = CrewStatus.ACTIVE, dailyCapacity = 2, capacityLimited = true, reservationPeriodLimitDays = 7, crewPin = "1234", crewPinHash = "test-hash"))
         val account = member(crew)

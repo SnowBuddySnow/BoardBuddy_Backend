@@ -274,7 +274,9 @@ class ReservationApiController(
         val status: ReservationStatus,
         val waitlistPosition: Int?,
         val paymentStatus: PaymentStatus?,
-        val managerMemo: String?
+        val managerMemo: String?,
+        val memberRole: String? = null,
+        val teachingRequested: Boolean = false
     ) {
         companion object {
             fun from(view: ReservationDayView.ReservationBookingView): ReservationBookingResponse {
@@ -287,7 +289,9 @@ class ReservationApiController(
                     status = view.status,
                     waitlistPosition = view.waitlistPosition,
                     paymentStatus = view.paymentStatus,
-                    managerMemo = view.managerMemo
+                    managerMemo = view.managerMemo,
+                    memberRole = view.memberRole,
+                    teachingRequested = view.teachingRequested
                 )
             }
         }

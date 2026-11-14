@@ -77,7 +77,12 @@ class ReservationBookingService(
             .orElse(null)
             ?: return ReservationDayView(null, crew.id, reservationDate, crew.capacityLimited,
                 crew.dailyCapacity, 0, 0, canManageReservations(requester, crew), emptyList())
-        return ReservationDayView.from(reservationDay, canManageReservations(requester, crew))
+        val view = ReservationDayView.from(reservationDay, canManageReservations(requester, crew))
+        val ids = view.reservations.mapNotNull { it.participantAccountId }
+        val roles = if (ids.isEmpty()) emptyMap() else crewMembershipRepository
+            .findAllByCrewIdAndAccountIdInAndStatus(crewId, ids, CrewMembershipStatus.ACTIVE)
+            .associate { it.account.id to it.role.name }
+        return view.copy(reservations = view.reservations.map { it.copy(memberRole = roles[it.participantAccountId]) })
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +134,11 @@ class ReservationBookingService(
         }
         if (booking.participantAccount == null || booking.participantAccount!!.id != accountId) {
             throw IllegalStateException("Only the reservation participant can change teaching")
+        }
+        validateBookableMember(findAccount(accountId), booking.reservationDay.crew)
+        if (requested) validateSeasonHouseActive(booking.reservationDay.crew)
+        if (requested && (!booking.reservationDay.crew.teachingEnabled || booking.status != ReservationStatus.CONFIRMED)) {
+            throw IllegalStateException("Teaching requires an enabled crew and a confirmed reservation")
         }
         booking.updateTeachingRequested(requested)
         return reservationBookingRepository.save(booking)

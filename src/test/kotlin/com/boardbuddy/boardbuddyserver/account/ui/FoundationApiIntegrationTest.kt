@@ -373,7 +373,7 @@ class FoundationApiIntegrationTest {
         val account = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         val waitingAccount = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         val crew = crewRepository.saveAndFlush(
-            CoreCrew(
+            CoreCrew(teachingEnabled = true,
                 name = "Api Snow Club",
                 status = CrewStatus.ACTIVE,
                 dailyCapacity = 1,
