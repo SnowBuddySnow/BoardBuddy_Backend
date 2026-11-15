@@ -42,6 +42,20 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     fun findAllPersonalBookings(@Param("accountId") accountId: Long): List<ReservationBooking>
 
     fun findAllByReservationDayCrewIdAndStatusNot(crewId: Long, status: ReservationStatus): List<ReservationBooking>
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from ReservationBooking b where b.id = :id")
+    fun lockForCompletion(id: Long): Optional<ReservationBooking>
+
+    @Query("""select count(b) from ReservationBooking b where b.participantAccount.id = :accountId
+        and b.reservationDay.crew.id = :crewId and b.reservationDay.reservationDate between :fromDate and :toDate
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED""")
+    fun countPassCommitted(crewId: Long, accountId: Long, fromDate: LocalDate, toDate: LocalDate): Long
+
+    @Query("""select count(b) from ReservationBooking b where b.participantAccount.id = :accountId
+        and b.reservationDay.crew.id = :crewId and b.reservationDay.reservationDate between :fromDate and :toDate
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED and b.stayCompleted = true""")
+    fun countPassCompleted(crewId: Long, accountId: Long, fromDate: LocalDate, toDate: LocalDate): Long
+
     interface CalendarCount {
         val reservationDate: LocalDate
         val confirmedCount: Long

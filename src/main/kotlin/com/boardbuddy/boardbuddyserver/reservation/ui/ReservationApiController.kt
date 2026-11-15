@@ -38,7 +38,7 @@ class ReservationApiController(
         @Valid @RequestBody request: ReservationCreateRequest
     ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
         val results = request.dates.map { date ->
-            reserveOneDate(crewId, accountId, request.guestId, date)
+            reserveOneDate(crewId, accountId, request.guestId, date, request.stayPolicyVersion)
         }
 
         val response = ReservationCreateResponse(crewId, accountId, results)
@@ -141,12 +141,12 @@ class ReservationApiController(
         return ResponseEntity.ok(ApiResponse.success(200, "Reservation day found", response))
     }
 
-    private fun reserveOneDate(crewId: Long, accountId: Long, guestId: Long?, date: LocalDate): ReservationResultResponse {
+    private fun reserveOneDate(crewId: Long, accountId: Long, guestId: Long?, date: LocalDate, stayPolicyVersion: Int?): ReservationResultResponse {
         return try {
             val result = if (guestId == null) {
-                reservationBookingService.reserveMember(accountId, crewId, date)
+                reservationBookingService.reserveMember(accountId, crewId, date, stayPolicyVersion)
             } else {
-                reservationBookingService.reserveGuest(accountId, crewId, date, guestId)
+                reservationBookingService.reserveGuest(accountId, crewId, date, guestId, stayPolicyVersion)
             }
             ReservationResultResponse.from(date, result)
         } catch (ex: RuntimeException) {
@@ -156,8 +156,10 @@ class ReservationApiController(
 
     data class ReservationCreateRequest(
         @field:NotEmpty
+        @field:Size(max = 62)
         val dates: List<@NotNull LocalDate> = emptyList(),
-        val guestId: Long? = null
+        val guestId: Long? = null,
+        val stayPolicyVersion: Int? = null
     )
 
     data class ReservationDaysPrepareRequest(
@@ -280,7 +282,9 @@ class ReservationApiController(
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
-        val teachingRequested: Boolean = false
+        val teachingRequested: Boolean = false,
+        val participantName: String? = null,
+        val stayCompleted: Boolean = false
     ) {
         companion object {
             fun from(view: ReservationDayView.ReservationBookingView): ReservationBookingResponse {
@@ -295,7 +299,9 @@ class ReservationApiController(
                     paymentStatus = view.paymentStatus,
                     managerMemo = view.managerMemo,
                     memberRole = view.memberRole,
-                    teachingRequested = view.teachingRequested
+                    teachingRequested = view.teachingRequested,
+                    participantName = view.participantName,
+                    stayCompleted = view.stayCompleted
                 )
             }
         }

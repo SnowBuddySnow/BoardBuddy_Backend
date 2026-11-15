@@ -53,7 +53,7 @@ class SeasonCalendarIntegrationTest {
         val account = member(crew)
         val other = member(crew)
         val date = LocalDate.now().plusDays(1)
-        val result = service.reserveMember(account.id!!, crew.id!!, date)
+        val result = service.reserveMember(account.id!!, crew.id!!, date, stayPolicyVersion = 1)
         assertThatThrownBy { service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, true) }.isInstanceOf(IllegalStateException::class.java)
         val settings = CrewService.UpdateCrewCommand(null, null, null, null, null, null, null, null, null, teachingEnabled = true)
         assertThatThrownBy { crewService.update(account.id!!, crew.id!!, settings) }.isInstanceOf(RuntimeException::class.java)
@@ -113,13 +113,13 @@ class SeasonCalendarIntegrationTest {
         val executor = Executors.newFixedThreadPool(10)
         val gate = java.util.concurrent.CountDownLatch(1)
         try {
-            val futures = members.map { account -> executor.submit<ReservationBookingResult> { gate.await(); service.reserveMember(account.id!!, crew.id!!, date) } }
+            val futures = members.map { account -> executor.submit<ReservationBookingResult> { gate.await(); service.reserveMember(account.id!!, crew.id!!, date, stayPolicyVersion = 1) } }
             gate.countDown()
             val results = futures.map { it.get(60, TimeUnit.SECONDS) }
             assertThat(results.count { it.status == ReservationStatus.CONFIRMED }).isEqualTo(2)
             assertThat(results.count { it.status == ReservationStatus.WAITING }).isEqualTo(8)
             assertThat(results.filter { it.status == ReservationStatus.WAITING }.map { it.waitlistPosition }.sortedBy { it }).containsExactlyElementsOf((1..8).toList())
-            assertThatThrownBy { service.reserveMember(members.first().id!!, crew.id!!, date) }
+            assertThatThrownBy { service.reserveMember(members.first().id!!, crew.id!!, date, stayPolicyVersion = 1) }
                 .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("already has a reservation")
             val detail = service.getReservationDay(members.first().id!!, crew.id!!, date)
             val firstWaiting = detail.reservations.first { it.waitlistPosition == 1 }

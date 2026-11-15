@@ -1,0 +1,193 @@
+package com.boardbuddy.boardbuddyserver.reservation.application
+
+import com.boardbuddy.boardbuddyserver.account.domain.*
+import com.boardbuddy.boardbuddyserver.account.infrastructure.*
+import com.boardbuddy.boardbuddyserver.crew.domain.*
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
+import com.boardbuddy.boardbuddyserver.notification.application.NotificationService
+import com.boardbuddy.boardbuddyserver.reservation.domain.*
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.*
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import org.assertj.core.api.Assertions.*
+import org.junit.jupiter.api.*
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Primary
+import org.springframework.context.annotation.Import
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import java.time.*
+import java.util.UUID
+import java.util.concurrent.*
+
+@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+@Import(SeasonStayIntegrationTest.TimeConfig::class)
+class SeasonStayIntegrationTest {
+    companion object {
+        private val mysql = IntegrationMySql("season_stay")
+        @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
+        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
+    }
+    @TestConfiguration class TimeConfig {
+        @Bean @Primary fun stayClock(): Clock = Clock.fixed(Instant.parse("2026-11-15T03:00:00Z"), ZoneId.of("Asia/Seoul"))
+    }
+    @Autowired lateinit var accounts: AccountRepository
+    @Autowired lateinit var profiles: AccountProfileRepository
+    @Autowired lateinit var crews: CoreCrewRepository
+    @Autowired lateinit var memberships: CrewMembershipRepository
+    @Autowired lateinit var bookings: ReservationBookingRepository
+    @Autowired lateinit var days: ReservationDayRepository
+    @Autowired lateinit var jobs: StayNotificationJobRepository
+    @Autowired lateinit var passes: SeasonPassService
+    @Autowired lateinit var service: ReservationBookingService
+    @Autowired lateinit var delivery: StayNotificationService
+    @Autowired lateinit var notifications: NotificationService
+    @Autowired lateinit var notices: StayAnnouncementService
+    private val today = LocalDate.of(2026,11,15)
+
+    private fun crew(capacity: Int = 2) = crews.saveAndFlush(CoreCrew(name = "Stay ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
+        dailyCapacity = capacity, capacityLimited = true, reservationPeriodLimitDays = 0, reservationWindowDays = 0, crewPin = "1234", crewPinHash = "test"))
+    private fun member(crew: CoreCrew, manager: Boolean = false): Account {
+        val account = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        profiles.saveAndFlush(AccountProfile(account = account, displayName = "버디${account.id}", gender = ProfileGender.FEMALE))
+        memberships.saveAndFlush(CrewMembership(account = account, crew = crew, role = if (manager) CrewRole.CREW_CAPTAIN else CrewRole.CREW_MEMBER,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = today.atStartOfDay()))
+        return account
+    }
+    private fun grant(manager: Account, crew: CoreCrew, account: Account, nights: Int? = 5) = passes.update(manager.id!!, crew.id!!, account.id!!,
+        SeasonPassService.PassCommand(if (nights == null) "풀상주권" else "${nights}박권", today.minusDays(10), today.plusDays(100), nights))
+    private fun reserve(account: Account, crew: CoreCrew, date: LocalDate = today.plusDays(1)) = service.reserveMember(account.id!!, crew.id!!, date, 1)
+
+    @Test fun consentIsRequiredAndStoredAndOrdinaryMembersCannotGrantPasses() {
+        val crew = crew(); val manager = member(crew,true); val member = member(crew)
+        assertThatThrownBy { service.reserveMember(member.id!!, crew.id!!, today) }.hasMessageContaining("동의")
+        assertThat(days.findByCrewAndReservationDate(crew, today)).isEmpty()
+        assertThatThrownBy { grant(member, crew, member) }.isInstanceOf(RuntimeException::class.java)
+        grant(manager, crew, member)
+        val booking = bookings.findById(reserve(member, crew).reservationId!!).orElseThrow()
+        assertThat(booking.stayPolicyVersion).isEqualTo(1)
+        assertThat(booking.stayPolicyAcceptedAt).isEqualTo(today.atTime(12,0))
+    }
+
+    @Test fun concurrentDifferentDatesCannotOverspendOnePass() {
+        val crew = crew(20); val manager = member(crew,true); val member = member(crew); grant(manager, crew, member)
+        val gate = CountDownLatch(1); val pool = Executors.newFixedThreadPool(10)
+        try {
+            val futures = (1..10).map { offset -> pool.submit<Boolean> { gate.await(); runCatching { reserve(member, crew, today.plusDays(offset.toLong())) }.isSuccess } }
+            gate.countDown()
+            assertThat(futures.count { it.get(90, TimeUnit.SECONDS) }).isEqualTo(5)
+            val summary = passes.summary(member.id!!, crew.id!!, member.id!!)
+            assertThat(summary.remainingNights).isEqualTo(0)
+            assertThat(summary.reservedNights).isEqualTo(5)
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun usedReservedAndRemainingAreSeparateAndCancellationReleasesOnlyHeldNight() {
+        val crew = crew(); val manager = member(crew,true); val member = member(crew); grant(manager, crew, member)
+        val old = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = old, participantAccount = member, requestedByAccount = member, status = ReservationStatus.CONFIRMED))
+        passes.complete(manager.id!!, crew.id!!, historic.id!!, true)
+        val result = reserve(member,crew)
+        val summary = passes.summary(member.id!!,crew.id!!,member.id!!)
+        assertThat(summary.usedNights).isEqualTo(1); assertThat(summary.reservedNights).isEqualTo(1); assertThat(summary.remainingNights).isEqualTo(3)
+        service.cancelReservation(member.id!!,crew.id!!, result.reservationId!!)
+        assertThat(passes.summary(member.id!!,crew.id!!,member.id!!).remainingNights).isEqualTo(4)
+        assertThatThrownBy { passes.complete(member.id!!, crew.id!!, historic.id!!, false) }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { passes.complete(manager.id!!, crew.id!!, reserve(member,crew,today.plusDays(2)).reservationId!!, true) }.hasMessageContaining("숙박일")
+    }
+
+    @Test fun waitlistDoesNotHoldQuotaAndPromotionRechecksQuotaAndDeliversExactlyOnce() {
+        val crew = crew(1); val manager = member(crew,true); val owner = member(crew); val exhausted = member(crew); val next = member(crew)
+        grant(manager,crew,exhausted,1); grant(manager,crew,next,5)
+        val first = reserve(owner,crew)
+        val waiting = reserve(exhausted,crew)
+        val nextWaiting = reserve(next,crew)
+        assertThat(waiting.status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(passes.summary(exhausted.id!!,crew.id!!,exhausted.id!!).remainingNights).isEqualTo(1)
+        reserve(exhausted,crew,today.plusDays(2))
+        service.cancelReservation(owner.id!!,crew.id!!,first.reservationId!!)
+        assertThat(bookings.findById(waiting.reservationId!!).orElseThrow().status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(bookings.findById(nextWaiting.reservationId!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
+        val job = jobs.findAll().single { it.reservation.id == nextWaiting.reservationId && it.type == "RESERVATION_PROMOTED" }
+        delivery.deliver(job.id!!); delivery.deliver(job.id!!)
+        val feed = notifications.feed(next.id!!,100)
+        assertThat(feed.items.count { it.type == "RESERVATION_PROMOTED" }).isEqualTo(1)
+        assertThat(feed.items.single().actionUrl).isEqualTo("?view=my_reservations")
+        assertThat(notifications.feed(exhausted.id!!,100).items).isEmpty()
+    }
+
+    @Test fun stayReminderRunsAfterTenKstAndCancelledBookingGetsNoReminder() {
+        val crew = crew(); val member = member(crew); val canceled = member(crew)
+        val confirmed = reserve(member,crew,today); val removed = reserve(canceled,crew,today)
+        service.cancelReservation(canceled.id!!,crew.id!!,removed.reservationId!!)
+        val testJobs = jobs.findAll().filter { it.reservation.id in listOf(confirmed.reservationId,removed.reservationId) }
+        assertThat(testJobs).hasSize(2)
+        testJobs.forEach { assertThat(it.dueAt).isEqualTo(today.atTime(10,0)); delivery.deliver(it.id!!) }
+        assertThat(notifications.feed(member.id!!,100).items.single().type).isEqualTo("STAY_REMINDER")
+        assertThat(notifications.feed(canceled.id!!,100).items).isEmpty()
+    }
+
+    @Test fun failedDeliveryIsDeferredWithoutDiscardingBookingOrDuplicatingNotification() {
+        val crew = crew(); val member = member(crew); val result = reserve(member,crew,today)
+        val job = jobs.findAll().single { it.reservation.id == result.reservationId }
+        delivery.retryLater(job.id!!)
+        val retried = jobs.findById(job.id!!).orElseThrow()
+        assertThat(retried.attempts).isEqualTo(1)
+        assertThat(retried.processedAt).isNull()
+        assertThat(retried.dueAt).isEqualTo(today.atTime(12,0,30))
+        delivery.deliver(job.id!!)
+        assertThat(notifications.feed(member.id!!,100).items).isEmpty()
+        assertThat(bookings.findById(result.reservationId!!).orElseThrow().isConfirmed()).isTrue()
+        retried.dueAt = today.atTime(12,0)
+        jobs.saveAndFlush(retried)
+        delivery.deliver(job.id!!); delivery.deliver(job.id!!)
+        assertThat(notifications.feed(member.id!!,100).items).hasSize(1)
+    }
+
+    @Test fun quotaRestorationPromotesWaitingWithoutAnotherCancellationAndUnlimitedStillWaitsForCapacity() {
+        val crew = crew(1); val manager = member(crew,true); val owner = member(crew); val waiting = member(crew)
+        grant(manager,crew,waiting,1)
+        val held = reserve(owner,crew)
+        val pending = reserve(waiting,crew)
+        reserve(waiting,crew,today.plusDays(2))
+        service.cancelReservation(owner.id!!,crew.id!!,held.reservationId!!)
+        assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isWaiting()).isTrue()
+        grant(manager,crew,waiting,5)
+        val id = days.findByCrewAndReservationDate(crew,today.plusDays(1)).orElseThrow().id!!
+        assertThat(days.promotionCandidateIds(today,0L,org.springframework.data.domain.PageRequest.of(0,50))).contains(id)
+        service.reconcileWaitingDay(id)
+        assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isConfirmed()).isTrue()
+        grant(manager,crew,owner,null)
+        assertThat(reserve(owner,crew).status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(passes.summary(owner.id!!,crew.id!!,owner.id!!).remainingNights).isNull()
+    }
+
+    @Test fun announcementsSnapshotConfirmedRecipientsAreIdempotentPrivateAndTrackReads() {
+        val crew = crew(1); val manager = member(crew,true); val confirmed = member(crew); val waiting = member(crew)
+        val result = reserve(confirmed,crew); reserve(waiting,crew)
+        val key = UUID.randomUUID().toString()
+        val pool = Executors.newFixedThreadPool(5)
+        val gate = CountDownLatch(1)
+        val sent = try {
+            val futures = (1..5).map { pool.submit<StayAnnouncementService.View> { gate.await(); notices.send(manager.id!!,crew.id!!,today.plusDays(1),key,"숙박 안내","청소 담당을 확인해 주세요.") } }
+            gate.countDown()
+            val results = futures.map { it.get(30, TimeUnit.SECONDS) }
+            assertThat(results.map { it.id }.distinct()).hasSize(1)
+            results.first()
+        } finally { pool.shutdownNow() }
+        assertThat(sent.recipients.map { it.accountId }).containsExactly(confirmed.id!!)
+        assertThat(notices.send(manager.id!!,crew.id!!,today.plusDays(1),key,"숙박 안내","청소 담당을 확인해 주세요.").id).isEqualTo(sent.id)
+        assertThatThrownBy { notices.send(waiting.id!!,crew.id!!,today.plusDays(1),UUID.randomUUID().toString(),"경고","private") }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { notices.list(waiting.id!!,crew.id!!,today.plusDays(1)) }.isInstanceOf(RuntimeException::class.java)
+        val notification = notifications.feed(confirmed.id!!,100).items.single()
+        assertThat(notifications.feed(waiting.id!!,100).items).isEmpty()
+        assertThatThrownBy { notifications.markRead(waiting.id!!,notification.id!!) }.isInstanceOf(RuntimeException::class.java)
+        notifications.markRead(confirmed.id!!,notification.id!!)
+        service.cancelReservation(confirmed.id!!,crew.id!!,result.reservationId!!)
+        val after = notices.list(manager.id!!,crew.id!!,today.plusDays(1)).single()
+        assertThat(after.recipients.single().accountId).isEqualTo(confirmed.id)
+        assertThat(after.recipients.single().read).isTrue()
+    }
+}

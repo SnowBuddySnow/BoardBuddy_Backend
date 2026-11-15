@@ -37,14 +37,22 @@ class ReservationBookingService(
     private val reservationDayRepository: ReservationDayRepository,
     private val reservationGuestRepository: ReservationGuestRepository,
     private val transactionTemplate: TransactionTemplate,
-    private val clock: Clock
+    private val clock: Clock,
+    private val profiles: com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository,
+    private val passes: SeasonPassService,
+    private val stayNotifications: StayNotificationService
 ) {
+    private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
+        isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
+    }
 
-    fun reserveMember(accountId: Long, crewId: Long, reservationDate: LocalDate): ReservationBookingResult {
+    fun reserveMember(accountId: Long, crewId: Long, reservationDate: LocalDate, stayPolicyVersion: Int? = null): ReservationBookingResult {
+        require(stayPolicyVersion == SeasonPassService.STAY_POLICY_VERSION) { "숙박일 안내에 동의한 후 예약해 주세요." }
         return reserveWithRetry(accountId, crewId, reservationDate, null)
     }
 
-    fun reserveGuest(requesterAccountId: Long, crewId: Long, reservationDate: LocalDate, guestId: Long?): ReservationBookingResult {
+    fun reserveGuest(requesterAccountId: Long, crewId: Long, reservationDate: LocalDate, guestId: Long?, stayPolicyVersion: Int? = null): ReservationBookingResult {
+        require(stayPolicyVersion == SeasonPassService.STAY_POLICY_VERSION) { "숙박일 안내에 동의한 후 예약해 주세요." }
         return reserveWithRetry(requesterAccountId, crewId, reservationDate, guestId)
     }
 
@@ -52,7 +60,7 @@ class ReservationBookingService(
         var lastFailure: RuntimeException? = null
         for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
-                return transactionTemplate.execute { cancelOnce(accountId, crewId, reservationId, attempt) }!!
+                return bookingTransactions.execute { cancelOnce(accountId, crewId, reservationId, attempt) }!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
                 lastFailure = ex
             } catch (ex: DataIntegrityViolationException) {
@@ -66,6 +74,18 @@ class ReservationBookingService(
             if (attempt < MAX_CONTENTION_RETRIES) pauseBeforeRetry(attempt)
         }
         throw IllegalStateException("Reservation cancellation contention remained after retries", lastFailure)
+    }
+
+    fun reconcileWaitingDay(dayId: Long) {
+        bookingTransactions.execute {
+            val day = reservationDayRepository.findById(dayId).orElse(null) ?: return@execute
+            if (!day.crew.seasonHouseActive || day.reservationDate < LocalDate.now(clock)) return@execute
+            val promoted = day.promoteAvailable { candidate ->
+                candidate.participantAccount?.let { passes.canConfirm(day.crew.id!!, it.id!!, day.reservationDate) } ?: true
+            }
+            reservationDayRepository.saveAndFlush(day)
+            promoted.forEach { stayNotifications.enqueue(it, true) }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -82,7 +102,8 @@ class ReservationBookingService(
         val roles = if (ids.isEmpty()) emptyMap() else crewMembershipRepository
             .findAllByCrewIdAndAccountIdInAndStatus(crewId, ids, CrewMembershipStatus.ACTIVE)
             .associate { it.account.id to it.role.name }
-        return view.copy(reservations = view.reservations.map { it.copy(memberRole = roles[it.participantAccountId]) })
+        val names = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associate { it.accountId to it.displayName }
+        return view.copy(reservations = view.reservations.map { it.copy(memberRole = roles[it.participantAccountId], participantName = it.participantName ?: names[it.participantAccountId]) })
     }
 
     @Transactional(readOnly = true)
@@ -165,7 +186,7 @@ class ReservationBookingService(
         var lastFailure: RuntimeException? = null
         for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
-                return transactionTemplate.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt) }!!
+                return bookingTransactions.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt) }!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
                 lastFailure = ex
             } catch (ex: DataIntegrityViolationException) {
@@ -203,14 +224,27 @@ class ReservationBookingService(
         validateBookableMember(requester, crew)
         validateSeasonHouseActive(crew)
         validateReservationWindow(crew, reservationDate)
+        // Serialize a member's quota across concurrent bookings for different nights.
+        if (guestId == null) crewMembershipRepository.lockActiveMember(crewId, accountId).orElseThrow()
         val reservationDay = findOrCreateReservationDay(crew, reservationDate)
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
+        val earlierPromotions = reservationDay.promoteAvailable { candidate ->
+            candidate.participantAccount?.let { passes.canConfirm(crewId, it.id!!, reservationDate) } ?: true
+        }
+        if (guest == null && (!crew.capacityLimited || reservationDay.confirmedCount() < crew.dailyCapacity)
+            && !passes.canConfirm(crewId, accountId, reservationDate)) {
+            throw IllegalStateException("이용권 잔여 박수 또는 이용 기간을 확인해 주세요.")
+        }
         val booking = reservationDay.createBooking(requester, if (guest == null) requester else null, guest)
 
+        booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
+        booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
         reservationDayRepository.saveAndFlush(reservationDay)
         val persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking)
+        earlierPromotions.forEach { stayNotifications.enqueue(it, true) }
+        if (persistedBooking.isConfirmed()) stayNotifications.enqueue(persistedBooking)
         return ReservationBookingResult(
             persistedBooking.id,
             persistedBooking.publicCode,
@@ -231,8 +265,13 @@ class ReservationBookingService(
             throw IllegalArgumentException("Reservation does not belong to crew: $crewId")
         }
 
-        val canceled = reservationDay.cancelBooking(reservationId, requester)
+        require(!reservationDay.reservationDate.isBefore(java.time.LocalDate.now(clock))) { "지난 숙박 예약은 운영진에게 문의해 주세요." }
+        val before = reservationDay.bookings.filter { it.isWaiting() }.mapNotNull { it.id }.toSet()
+        val canceled = reservationDay.cancelBooking(reservationId, requester) { candidate ->
+            candidate.participantAccount?.let { passes.canConfirm(crewId, it.id!!, reservationDay.reservationDate) } ?: true
+        }
         reservationDayRepository.saveAndFlush(reservationDay)
+        reservationDay.bookings.filter { it.id in before && it.isConfirmed() }.forEach { stayNotifications.enqueue(it, true) }
         return ReservationBookingResult(
             canceled.id,
             canceled.publicCode,

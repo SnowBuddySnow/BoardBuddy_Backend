@@ -108,7 +108,7 @@ class ReservationDay(
         return booking
     }
 
-    fun cancelBooking(reservationId: Long, requester: Account): ReservationBooking {
+    fun cancelBooking(reservationId: Long, requester: Account, eligible: (ReservationBooking) -> Boolean = { true }): ReservationBooking {
         val booking = findActiveBooking(reservationId)
         if (booking.requestedByAccount.id != requester.id &&
             (booking.participantAccount == null || booking.participantAccount!!.id != requester.id)
@@ -116,10 +116,11 @@ class ReservationDay(
             throw IllegalStateException("Only the requester or participant can cancel this reservation")
         }
 
+        check(!booking.stayCompleted) { "이용 완료된 숙박 예약은 취소할 수 없습니다." }
         val wasConfirmed = booking.isConfirmed()
         booking.cancel(LocalDateTime.now())
         if (wasConfirmed) {
-            promoteNextWaiting()
+            promoteNextWaiting(eligible)
         }
         this.touchForOptimisticLock()
         return booking
@@ -162,10 +163,25 @@ class ReservationDay(
             .maxOrNull() ?: 0) + 1
     }
 
-    private fun promoteNextWaiting() {
+    fun promoteAvailable(eligible: (ReservationBooking) -> Boolean): List<ReservationBooking> {
+        val promoted = ArrayList<ReservationBooking>()
+        while (hasConfirmableCapacity()) {
+            val next = bookings.filter { it.isWaiting() }.sortedWith(
+                compareBy<ReservationBooking> { it.waitlistPosition ?: Int.MAX_VALUE }.thenBy { it.id }
+            ).firstOrNull(eligible) ?: break
+            next.promote(LocalDateTime.now())
+            promoted.add(next)
+        }
+        if (promoted.isNotEmpty()) touchForOptimisticLock()
+        return promoted
+    }
+
+    private fun promoteNextWaiting(eligible: (ReservationBooking) -> Boolean) {
         if (!hasConfirmableCapacity()) {
             return
         }
-        nextWaitingBooking().ifPresent { booking -> booking.promote(LocalDateTime.now()) }
+        this.bookings.filter { it.isWaiting() }.sortedWith(
+            compareBy<ReservationBooking> { it.waitlistPosition ?: Int.MAX_VALUE }.thenBy { it.id }
+        ).firstOrNull(eligible)?.promote(LocalDateTime.now())
     }
 }
