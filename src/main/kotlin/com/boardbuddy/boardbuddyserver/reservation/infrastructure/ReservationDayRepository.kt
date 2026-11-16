@@ -10,6 +10,13 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationDayRepository : JpaRepository<ReservationDay, Long> {
+    @org.springframework.data.jpa.repository.Query("""select d.id from ReservationDay d where d.reservationDate >= :today and d.id > :afterId
+        and d.crew.seasonHouseActive = true
+        and exists (select w.id from ReservationBooking w where w.reservationDay = d and w.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.WAITING)
+        and (d.crew.capacityLimited = false or (select count(c) from ReservationBooking c where c.reservationDay = d and c.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED) < d.crew.dailyCapacity)
+        order by d.id""")
+    fun promotionCandidateIds(today: java.time.LocalDate, afterId: Long, pageable: org.springframework.data.domain.Pageable): List<Long>
+
 
     @EntityGraph(attributePaths = ["bookings"])
     fun findByCrewAndReservationDate(crew: CoreCrew, reservationDate: LocalDate): Optional<ReservationDay>

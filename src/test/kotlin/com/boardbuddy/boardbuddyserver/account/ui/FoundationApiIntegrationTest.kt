@@ -404,7 +404,7 @@ class FoundationApiIntegrationTest {
 
         val reservationDate = LocalDate.now().plusDays(7)
         val payload = objectMapper.writeValueAsString(
-            mapOf("dates" to listOf(reservationDate.toString()))
+            mapOf("stayPolicyVersion" to 1, "dates" to listOf(reservationDate.toString()))
         )
 
         val firstResponse = mockMvc.perform(

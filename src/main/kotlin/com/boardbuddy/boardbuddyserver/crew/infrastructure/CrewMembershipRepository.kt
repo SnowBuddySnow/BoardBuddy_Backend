@@ -16,6 +16,10 @@ import java.util.Optional
 
 interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from CrewMembership m where m.crew.id = :crewId and m.account.id = :accountId and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE")
+    fun lockActiveMember(crewId: Long, accountId: Long): Optional<CrewMembership>
+
     fun existsByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Boolean
 
     fun findByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Optional<CrewMembership>

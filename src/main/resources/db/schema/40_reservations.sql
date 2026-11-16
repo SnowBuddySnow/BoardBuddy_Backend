@@ -33,6 +33,11 @@ CREATE TABLE `reservations` (
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
   `payment_status` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `manager_memo` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `stay_policy_version` int DEFAULT NULL,
+  `stay_policy_accepted_at` datetime(6) DEFAULT NULL,
+  `stay_completed` tinyint(1) NOT NULL DEFAULT '0',
+  `stay_completed_by` bigint DEFAULT NULL,
+  `stay_completed_at` datetime(6) DEFAULT NULL,
   `teaching_requested` tinyint(1) NOT NULL DEFAULT '0',
   `waitlist_position` int DEFAULT NULL,
   `confirmed_at` datetime(6) DEFAULT NULL,
@@ -60,4 +65,32 @@ CREATE TABLE `reservations` (
   CONSTRAINT `chk_reservations_participant` CHECK ((((`participant_account_id` is not null) and (`guest_id` is null)) or ((`participant_account_id` is null) and (`guest_id` is not null)))),
   CONSTRAINT `chk_reservations_payment_status` CHECK (((`payment_status` is null) or (`payment_status` in (_utf8mb4'UNPAID',_utf8mb4'PAID')))),
   CONSTRAINT `chk_reservations_status` CHECK ((`status` in (_utf8mb4'CONFIRMED',_utf8mb4'WAITING',_utf8mb4'CANCELED')))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `season_passes` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `membership_id` bigint NOT NULL,
+  `name` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `starts_on` date NOT NULL,
+  `ends_on` date NOT NULL,
+  `total_nights` int DEFAULT NULL,
+  `updated_by` bigint NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_season_pass_membership_start` (`membership_id`,`starts_on`),
+  CONSTRAINT `fk_season_pass_membership` FOREIGN KEY (`membership_id`) REFERENCES `crew_memberships` (`id`),
+  CONSTRAINT `chk_season_pass_nights` CHECK (`total_nights` IS NULL OR `total_nights` BETWEEN 1 AND 366),
+  CONSTRAINT `chk_season_pass_dates` CHECK (`starts_on` <= `ends_on`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `stay_notification_jobs` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `reservation_id` bigint NOT NULL,
+  `type` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `due_at` datetime(6) NOT NULL,
+  `attempts` int NOT NULL DEFAULT 0,
+  `processed_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_stay_job_reservation_type` (`reservation_id`,`type`),
+  KEY `idx_stay_jobs_due` (`processed_at`,`due_at`,`id`),
+  CONSTRAINT `fk_stay_job_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
