@@ -59,3 +59,9 @@ The original consent-contract rollout below describes the already introduced boo
 See `docs/contracts/http-routes.json` for the six new `/api/crews/{crewId}/season-stays` routes. The existing reservation POST adds the required policy version. Schema changes are additive, Atlas-owned, view-free, and keep Hibernate validation enabled. Do not apply ad hoc migrations.
 
 After local review and permission to publish PRs, coordinate rollout: deploy the frontend consent UI before enabling the backend's required version contract. The old backend ignores the extra JSON field, so consent can ship first. Then deploy the backend with its matching schema through the established backup/dry-run/apply/convergence/readiness pipeline. Verify staging revision, register a test pass, and exercise two accounts through capacity, cancellation/promotion, reminder delivery and announcement read receipts. No live accounts or staging records were changed in local tests.
+
+## Date-free pass management (2026-11-17)
+
+The individual and bulk pass request periods are optional as a pair. Existing clients may continue sending both dates; supplying only one date is rejected. Date-free requests preserve each member's active or next pass period, so changing an allowance retains completed and committed nights. When no active/upcoming pass exists, the server selects the reservation season (October 1–May 31, the coming season for June–September). For a legacy pass that expired mid-season, renewal begins after its previous end date to avoid an overlap. Historical passes remain unchanged. Bulk assignments resolve periods per member under the existing ordered membership locks and roll back all writes on a quota or authorization failure.
+
+The frontend no longer asks for or displays start/end dates. Deploy this backward-compatible backend before the date-free frontend. No schema or production deployment changes are included.

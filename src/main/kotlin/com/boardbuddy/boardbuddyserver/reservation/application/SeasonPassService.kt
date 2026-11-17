@@ -61,18 +61,34 @@ class SeasonPassService(
     fun update(managerId: Long, crewId: Long, accountId: Long, command: PassCommand): Summary {
         requireManager(managerId, crewId)
         require(command.name.isNotBlank() && command.name.length <= 60) { "이용권 이름을 입력해 주세요." }
-        require(command.startsOn <= command.endsOn && command.endsOn <= command.startsOn.plusYears(1)) { "이용 기간은 1년 이내로 설정해 주세요." }
+        require((command.startsOn == null) == (command.endsOn == null)) { "이용 기간은 시작일과 종료일을 함께 전달해 주세요." }
         require(command.totalNights == null || command.totalNights in 1..366) { "이용 가능 박수를 확인해 주세요." }
         val membership = memberships.lockActiveMember(crewId, accountId).orElseThrow { ForbiddenException("소속 부원이 아닙니다.") }
         val registered = passes.findAllByMembershipIdOrderByStartsOnDesc(membership.id!!)
-        val existing = registered.firstOrNull { it.startsOn == command.startsOn && it.endsOn == command.endsOn }
-        require(registered.none { it.id != existing?.id && it.startsOn <= command.endsOn && it.endsOn >= command.startsOn }) {
+        val today = LocalDate.now(clock)
+        // Older clients may still provide an explicit period. Date-free edits retain the
+        // active/upcoming pass, so a name or quota change never resets committed nights.
+        val existing = if (command.startsOn != null) {
+            registered.firstOrNull { it.startsOn == command.startsOn && it.endsOn == command.endsOn }
+        } else {
+            registered.firstOrNull { today >= it.startsOn && today <= it.endsOn }
+                ?: registered.filter { it.startsOn > today }.minByOrNull { it.startsOn }
+        }
+        val seasonYear = if (today.monthValue < 6) today.year - 1 else today.year
+        val seasonStart = LocalDate.of(seasonYear, 10, 1)
+        // Legacy passes could expire mid-season. Renewal starts after that window
+        // rather than overlapping it, while preserving its historical accounting.
+        val afterExpired = registered.filter { it.endsOn < today }.maxOfOrNull { it.endsOn }?.plusDays(1) ?: seasonStart
+        val startsOn = command.startsOn ?: existing?.startsOn ?: maxOf(seasonStart, afterExpired)
+        val endsOn = command.endsOn ?: existing?.endsOn ?: LocalDate.of(seasonYear + 1, 5, 31)
+        require(startsOn <= endsOn && endsOn <= startsOn.plusYears(1)) { "이용 기간은 1년 이내로 설정해 주세요." }
+        require(registered.none { it.id != existing?.id && it.startsOn <= endsOn && it.endsOn >= startsOn }) {
             "기존 이용권과 기간이 겹칠 수 없습니다."
         }
-        val committed = bookings.countPassCommitted(crewId, accountId, command.startsOn, command.endsOn)
+        val committed = bookings.countPassCommitted(crewId, accountId, startsOn, endsOn)
         require(command.totalNights == null || command.totalNights >= committed) { "이미 확정된 박수보다 적게 설정할 수 없습니다." }
-        val pass = existing ?: SeasonPass(membership = membership, name = command.name.trim(), startsOn = command.startsOn,
-            endsOn = command.endsOn, totalNights = command.totalNights, updatedBy = managerId, updatedAt = LocalDateTime.now(clock))
+        val pass = existing ?: SeasonPass(membership = membership, name = command.name.trim(), startsOn = startsOn,
+            endsOn = endsOn, totalNights = command.totalNights, updatedBy = managerId, updatedAt = LocalDateTime.now(clock))
         pass.name = command.name.trim(); pass.totalNights = command.totalNights
         pass.updatedBy = managerId; pass.updatedAt = LocalDateTime.now(clock)
         passes.saveAndFlush(pass)
@@ -97,7 +113,7 @@ class SeasonPassService(
         booking.stayCompletedAt = LocalDateTime.now(clock)
     }
 
-    data class PassCommand(val name: String, val startsOn: LocalDate, val endsOn: LocalDate, val totalNights: Int?)
+    data class PassCommand(val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, val totalNights: Int?)
     data class Summary(val registered: Boolean, val name: String? = null, val startsOn: LocalDate? = null,
         val endsOn: LocalDate? = null, val totalNights: Int? = null, val usedNights: Long = 0,
         val reservedNights: Long = 0, val remainingNights: Long? = null)
