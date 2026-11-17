@@ -137,6 +137,7 @@ class ReservationBookingService(
         if (booking.reservationDay.crew.id != crewId) {
             throw IllegalArgumentException("Reservation does not belong to this crew")
         }
+        require(booking.guest != null || paymentStatus == booking.paymentStatus) { "입금 여부는 게스트 예약에서만 변경할 수 있습니다." }
         booking.updateManagementDetails(paymentStatus, managerMemo)
         return reservationBookingRepository.save(booking)
     }

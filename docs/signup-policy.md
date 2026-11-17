@@ -20,7 +20,23 @@ user chooses a type; it does not complete registration.
 
 Existing accounts keep login, profile-type confirmation, crew membership and roles.
 Developer conversion of an existing account to a student remains independent of
-new-signup availability. School-email verification remains a separate process.
+new-signup availability. School-email verification does not grant crew membership.
+
+## School email proof before profile completion
+
+The authenticated pending account may start, confirm and read a signup school-email challenge under
+`/api/accounts/onboarding/school-email-verifications`. Starting requires an active school and an
+exact enabled domain, mail readiness and existing request throttles. Confirmation applies the
+existing expiry and code-attempt controls. Neither code confirmation nor email-link confirmation
+activates a pending account or grants school verification rights before signup finishes.
+
+Profile completion may include `schoolEmailChallengeId`. Under account/challenge locks the service
+checks the same account, student profile, selected school and normalized email, verified proof,
+expiry and one-time consumption. Profile activation, proof consumption and university verification
+commit together; a mismatched or invalid proof rolls back completion. The proof uses the existing
+challenge table and requires no schema changes. An omitted proof keeps existing clients compatible.
+Deploy these routes before the web's two-step signup. Sender readiness and live delivery must still
+be checked in the target environment.
 
 The declarative schema in `10_identity.sql` adds the policy table through Atlas.
 Deploy the backend before the web client. The web client requires a successful

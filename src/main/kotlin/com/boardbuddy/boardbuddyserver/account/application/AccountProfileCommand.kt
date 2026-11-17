@@ -10,5 +10,6 @@ data class AccountProfileCommand(
     val schoolId: Long?,
     val studentNumber: String?,
     val gender: ProfileGender?,
-    val phoneNumber: String
+    val phoneNumber: String,
+    val schoolEmailChallengeId: String? = null
 )

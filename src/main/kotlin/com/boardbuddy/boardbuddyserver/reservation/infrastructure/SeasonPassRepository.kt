@@ -5,4 +5,5 @@ import org.springframework.data.jpa.repository.JpaRepository
 
 interface SeasonPassRepository : JpaRepository<SeasonPass, Long> {
     fun findAllByMembershipIdOrderByStartsOnDesc(membershipId: Long): List<SeasonPass>
+    fun findAllByMembershipIdInOrderByStartsOnDesc(membershipIds: Collection<Long>): List<SeasonPass>
 }

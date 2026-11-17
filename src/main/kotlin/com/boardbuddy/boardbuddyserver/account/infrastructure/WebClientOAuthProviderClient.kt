@@ -35,7 +35,17 @@ class WebClientOAuthProviderClient(
             userInfo.getEmail(),
             userInfo.getProfileImageUrl(),
             SignupPrefill(userInfo.kakaoAccount?.name?.takeIf { it.isNotBlank() }?.take(50),
-                userInfo.kakaoAccount?.phoneNumber?.take(100))
+                userInfo.kakaoAccount?.phoneNumber?.take(100),
+                when (userInfo.kakaoAccount?.gender?.lowercase()) {
+                    "female" -> com.boardbuddy.boardbuddyserver.account.domain.ProfileGender.FEMALE
+                    "male" -> com.boardbuddy.boardbuddyserver.account.domain.ProfileGender.MALE
+                    else -> null
+                },
+                buildList {
+                    if (userInfo.kakaoAccount?.nameNeedsAgreement == true) add("name")
+                    if (userInfo.kakaoAccount?.phoneNeedsAgreement == true) add("phone_number")
+                    if (userInfo.kakaoAccount?.genderNeedsAgreement == true) add("gender")
+                })
         )
     }
 

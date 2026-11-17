@@ -35,6 +35,27 @@ Managers see the latest 10 announcements for a day, their recipient names, and r
 
 ## API and rollout
 
+### Member directory follow-up (November 17, 2026)
+
+Crew captains and active crew managers can search the paginated `/passes` directory by name or
+student number and inspect current/next pass balances. Profile, pass and usage data are fetched in
+batches for a maximum of 50 rows, without an individual HTTP/SQL lookup per member. `completedNights`
+is the member's recorded lifetime completed stays in this crew; the pass's used/reserved/remaining
+values apply only to that pass period. No pre-service history is inferred.
+
+`GET /passes/{memberId}/history` returns paginated date/status/completion records, excluding phone,
+payment and manager notes. Members may read their own history; only managers can read another
+active member's history. Neither event-host permissions nor membership in another crew grants access.
+
+`PUT /passes` assigns one pass to 1–50 selected active members. Membership quota locks are acquired
+in sorted account order. The whole transaction rolls back if any target, overlap or committed-night
+check fails. Existing per-member quota/period checks and audit records are retained. Guests alone
+can have their payment status changed through reservation management; ordinary member notes remain
+editable by managers without changing legacy payment values.
+
+This follow-up introduces no schema change. Deploy this backend first, then the directory frontend.
+The original consent-contract rollout below describes the already introduced booking contract.
+
 See `docs/contracts/http-routes.json` for the six new `/api/crews/{crewId}/season-stays` routes. The existing reservation POST adds the required policy version. Schema changes are additive, Atlas-owned, view-free, and keep Hibernate validation enabled. Do not apply ad hoc migrations.
 
 After local review and permission to publish PRs, coordinate rollout: deploy the frontend consent UI before enabling the backend's required version contract. The old backend ignores the extra JSON field, so consent can ship first. Then deploy the backend with its matching schema through the established backup/dry-run/apply/convergence/readiness pipeline. Verify staging revision, register a test pass, and exercise two accounts through capacity, cancellation/promotion, reminder delivery and announcement read receipts. No live accounts or staging records were changed in local tests.
