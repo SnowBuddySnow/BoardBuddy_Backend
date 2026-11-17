@@ -64,6 +64,62 @@ class SeasonStayIntegrationTest {
         SeasonPassService.PassCommand(if (nights == null) "풀상주권" else "${nights}박권", today.minusDays(10), today.plusDays(100), nights))
     private fun reserve(account: Account, crew: CoreCrew, date: LocalDate = today.plusDays(1)) = service.reserveMember(account.id!!, crew.id!!, date, 1)
 
+    @Test fun dateFreeAssignmentPreservesEachMembersWindowAndCommittedNightsAtomically() {
+        val crew = crew(20); val manager = member(crew,true); val bob = member(crew); val alice = member(crew)
+        val original = grant(manager,crew,alice,5)
+        reserve(alice,crew); reserve(alice,crew,today.plusDays(2))
+        val historicDay = days.saveAndFlush(ReservationDay(crew=crew,reservationDate=today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay=historicDay,participantAccount=alice,requestedByAccount=alice,status=ReservationStatus.CONFIRMED))
+        passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
+        val automatic = SeasonPassService.PassCommand(name="10박권",totalNights=10)
+        management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),automatic)
+        val updated = passes.summary(alice.id!!,crew.id!!,alice.id!!)
+        assertThat(updated.startsOn).isEqualTo(original.startsOn)
+        assertThat(updated.endsOn).isEqualTo(original.endsOn)
+        assertThat(updated.reservedNights).isEqualTo(2)
+        assertThat(updated.usedNights).isEqualTo(1)
+        assertThat(updated.remainingNights).isEqualTo(7)
+        val registered = passes.summary(bob.id!!,crew.id!!,bob.id!!)
+        assertThat(registered.startsOn).isEqualTo(LocalDate.of(2026,10,1))
+        assertThat(registered.endsOn).isEqualTo(LocalDate.of(2027,5,31))
+        // Bob is updated before Alice; her quota rejection must roll back both writes.
+        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(totalNights=1)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(passes.summary(bob.id!!,crew.id!!,bob.id!!).totalNights).isEqualTo(10)
+    }
+
+    @Test fun dateFreeHttpUpdatesRegisterNewSeasonAndKeepAuthorizationAndDateValidation() {
+        val crew = crew(); val manager = member(crew,true); val applicant = member(crew)
+        passes.update(manager.id!!,crew.id!!,applicant.id!!,
+            SeasonPassService.PassCommand("지난 시즌",LocalDate.of(2025,10,1),LocalDate.of(2026,5,31),5))
+        val path = "/api/crews/${crew.id}/season-stays/passes/${applicant.id}"
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path)
+            .header("Authorization","Bearer ${jwt.generateAccessToken(manager.id!!)}")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"10박권\",\"totalNights\":10}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.startsOn").value("2026-10-01"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.endsOn").value("2027-05-31"))
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path)
+            .header("Authorization","Bearer ${jwt.generateAccessToken(applicant.id!!)}")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"풀상주권\",\"totalNights\":null}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path)
+            .header("Authorization","Bearer ${jwt.generateAccessToken(manager.id!!)}")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"5박권\",\"totalNights\":5,\"startsOn\":\"2026-10-01\"}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/crews/${crew.id}/season-stays/passes")
+            .header("Authorization","Bearer ${jwt.generateAccessToken(manager.id!!)}")
+            .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"memberIds\":[${applicant.id}],\"name\":\"풀상주권\",\"totalNights\":null}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+        assertThat(passes.summary(applicant.id!!,crew.id!!,applicant.id!!).totalNights).isNull()
+        val legacy = member(crew)
+        passes.update(manager.id!!,crew.id!!,legacy.id!!,
+            SeasonPassService.PassCommand("이전 이용권",LocalDate.of(2026,10,1),today.minusDays(1),5))
+        val renewed = passes.update(manager.id!!,crew.id!!,legacy.id!!,SeasonPassService.PassCommand(name="5박권",totalNights=5))
+        assertThat(renewed.startsOn).isEqualTo(today)
+        assertThat(renewed.endsOn).isEqualTo(LocalDate.of(2027,5,31))
+    }
+
     @Test fun directorySearchBalancesAndHistoryAreBoundedAndCrewPrivate() {
         val crew = crew(); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
         val foreignCrew = crew(); val outsider = member(foreignCrew,true)
