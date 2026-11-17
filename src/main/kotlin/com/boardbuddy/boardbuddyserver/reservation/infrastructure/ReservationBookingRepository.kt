@@ -13,6 +13,31 @@ import org.springframework.data.repository.query.Param
 import java.util.Optional
 
 interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long> {
+    interface PassUsage {
+        val accountId: Long
+        val startsOn: LocalDate
+        val committed: Long
+        val completed: Long
+    }
+    interface CompletedUsage { val accountId: Long; val completed: Long }
+    @Query("""select b.participantAccount.id as accountId, count(b.id) as completed from ReservationBooking b
+        where b.reservationDay.crew.id = :crewId and b.participantAccount.id in :accountIds
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED and b.stayCompleted = true
+        group by b.participantAccount.id""")
+    fun completedByMembers(crewId: Long, accountIds: Collection<Long>): List<CompletedUsage>
+    @Query("""select b.participantAccount.id as accountId, p.startsOn as startsOn,
+        count(b.id) as committed, sum(case when b.stayCompleted = true then 1 else 0 end) as completed
+        from ReservationBooking b, SeasonPass p
+        where p.membership.id in :membershipIds and b.participantAccount.id = p.membership.account.id
+        and b.reservationDay.crew.id = :crewId and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        and b.reservationDay.reservationDate between p.startsOn and p.endsOn
+        group by b.participantAccount.id, p.startsOn""")
+    fun summarizePassUsage(crewId: Long, membershipIds: Collection<Long>): List<PassUsage>
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = ["reservationDay"])
+    @Query("""select b from ReservationBooking b where b.reservationDay.crew.id = :crewId
+        and b.participantAccount.id = :accountId order by b.reservationDay.reservationDate desc, b.id desc""")
+    fun findMemberStayHistory(crewId: Long, accountId: Long, pageable: org.springframework.data.domain.Pageable): org.springframework.data.domain.Page<ReservationBooking>
 
     fun findByReservationDayAndParticipantAccountAndStatusNot(
         reservationDay: ReservationDay,

@@ -34,6 +34,7 @@ import java.util.UUID
 class SchoolEmailVerificationService(
     private val accountRepository: AccountRepository,
     private val profileRepository: AccountProfileRepository,
+    private val schoolRepository: com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository,
     private val emailDomainRepository: SchoolEmailDomainRepository,
     private val challengeRepository: SchoolEmailVerificationChallengeRepository,
     private val sender: SchoolEmailVerificationSender,
@@ -42,6 +43,48 @@ class SchoolEmailVerificationService(
 ) {
 
     private val secureRandom = SecureRandom()
+
+    @Transactional
+    fun startSignup(accountId: Long, schoolId: Long, email: String): ChallengeStarted {
+        val account = requirePendingAccount(accountId, lock = true)
+        if (!sender.isConfigured()) throw SchoolEmailVerificationUnavailableException("School email delivery is unavailable")
+        val school = schoolRepository.findByIdAndActiveTrue(schoolId).orElseThrow { IllegalArgumentException("학교를 다시 선택해 주세요.") }
+        val domains = enabledDomains(school)
+        require(domains.isNotEmpty()) { "이 학교는 아직 이메일 인증을 지원하지 않습니다." }
+        return createChallenge(account, school, normalizeAndValidateEmail(email, domains))
+    }
+
+    @Transactional(noRollbackFor = [InvalidSchoolEmailVerificationCodeException::class])
+    fun confirmSignup(accountId: Long, challengeId: String, code: String?): SignupProofStatus {
+        requirePendingAccount(accountId, lock = true)
+        val challenge = challengeRepository.lockById(challengeId).orElseThrow { IllegalArgumentException("인증 요청을 찾을 수 없습니다.") }
+        require(challenge.account.id == accountId) { "다른 계정의 인증 요청입니다." }
+        validateUsable(challenge)
+        require(challenge.failedAttempts < authProperties.schoolEmailVerification.maxAttempts) { "인증 시도 횟수를 초과했습니다." }
+        val supplied = hash("code:$challengeId:${normalizeCode(code)}")
+        if (!constantTimeEquals(challenge.codeHash, supplied)) {
+            challenge.recordFailedAttempt()
+            throw InvalidSchoolEmailVerificationCodeException()
+        }
+        challenge.verifiedAt = LocalDateTime.now()
+        return signupProofStatus(accountId, challengeId)
+    }
+
+    @Transactional(readOnly = true)
+    fun signupProofStatus(accountId: Long, challengeId: String): SignupProofStatus {
+        requirePendingAccount(accountId)
+        val challenge = challengeRepository.findById(challengeId).orElseThrow { IllegalArgumentException("인증 요청을 찾을 수 없습니다.") }
+        require(challenge.account.id == accountId) { "다른 계정의 인증 요청입니다." }
+        return SignupProofStatus(challenge.id, challenge.verifiedAt != null && challenge.consumedAt == null && challenge.expiresAt.isAfter(LocalDateTime.now()), maskEmail(challenge.email))
+    }
+
+    private fun requirePendingAccount(accountId: Long, lock: Boolean = false): Account {
+        val account = (if (lock) accountRepository.findForCrewJoin(accountId) else accountRepository.findById(accountId)).orElseThrow { IllegalArgumentException("계정을 찾을 수 없습니다.") }
+        check(account.status == com.boardbuddy.boardbuddyserver.account.domain.AccountStatus.PENDING_PROFILE && !profileRepository.existsById(accountId)) { "가입 진행 중인 계정에서만 사용할 수 있습니다." }
+        return account
+    }
+
+    data class SignupProofStatus(val challengeId: String, val verified: Boolean, val maskedEmail: String)
 
     /**
      * Starts verification only when both the selected school and the delivery transport are configured.
@@ -151,7 +194,13 @@ class SchoolEmailVerificationService(
 
     private fun start(claim: VerificationClaim, domains: List<SchoolEmailDomain>): ChallengeStarted {
         val email = normalizeAndValidateEmail(claim.email, domains)
-        enforceRequestLimits(claim.account.id!!)
+        val result = createChallenge(claim.account, claim.school, email)
+        claim.account.markUniversityVerificationPending()
+        return result
+    }
+
+    private fun createChallenge(account: Account, school: School, email: String): ChallengeStarted {
+        enforceRequestLimits(account.id!!)
 
         val challengeId = UUID.randomUUID().toString()
         val code = "%06d".format(secureRandom.nextInt(1_000_000))
@@ -163,17 +212,16 @@ class SchoolEmailVerificationService(
 
         val challenge = SchoolEmailVerificationChallenge(
             id = challengeId,
-            account = claim.account,
-            school = claim.school,
+            account = account,
+            school = school,
             email = email,
             codeHash = hash("code:$challengeId:$code"),
             tokenHash = hash("link:$token"),
             expiresAt = expiresAt
         )
         val activationLink = activationLink(token)
-        sender.send(email, claim.school.name, code, activationLink, ttl)
+        sender.send(email, school.name, code, activationLink, ttl)
         challengeRepository.save(challenge)
-        claim.account.markUniversityVerificationPending()
         return ChallengeStarted(
             challengeId = challengeId,
             maskedEmail = maskEmail(email),
@@ -187,6 +235,12 @@ class SchoolEmailVerificationService(
         // Serialize verification admission with PIN joins and manual approvals.
         val account = accountRepository.findForCrewJoin(challenge.account.id!!)
             .orElseThrow { IllegalStateException("Account not found") }
+        if (account.status == com.boardbuddy.boardbuddyserver.account.domain.AccountStatus.PENDING_PROFILE && !profileRepository.existsById(account.id!!)) {
+            check(challenge.school.active) { "학교 인증을 진행할 수 없습니다." }
+            val now = LocalDateTime.now()
+            challenge.verifiedAt = now
+            return VerificationResult(account.id, challenge.school.name, maskEmail(challenge.email), UniversityVerificationStatus.VERIFIED, now, true)
+        }
         val currentProfile = profileRepository.findByAccount(account)
             .orElseThrow { IllegalStateException("Account profile not found") }
         if (account.userType != AccountType.KUSBF ||
@@ -335,7 +389,8 @@ class SchoolEmailVerificationService(
         val schoolName: String,
         val maskedEmail: String,
         val status: UniversityVerificationStatus,
-        val verifiedAt: LocalDateTime
+        val verifiedAt: LocalDateTime,
+        val signupPending: Boolean = false
     )
 
     data class VerificationStatus(

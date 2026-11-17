@@ -63,7 +63,8 @@ class AccountController(
                 request.schoolId,
                 request.studentNumber,
                 request.gender,
-                request.phoneNumber
+                request.phoneNumber,
+                request.schoolEmailChallengeId
             )
         )
 
@@ -224,7 +225,8 @@ class AccountController(
         val schoolId: Long?,
         @field:Size(max = 30) val studentNumber: String?,
         @field:NotNull val gender: ProfileGender,
-        @field:NotBlank @field:Size(max = 20) val phoneNumber: String
+        @field:NotBlank @field:Size(max = 20) val phoneNumber: String,
+        @field:Size(max = 36) val schoolEmailChallengeId: String? = null
     )
 
     data class ProfileTypeRequest(
@@ -368,7 +370,8 @@ class AccountController(
         val schoolName: String,
         val maskedEmail: String,
         val status: UniversityVerificationStatus,
-        val verifiedAt: LocalDateTime
+        val verifiedAt: LocalDateTime,
+        val signupPending: Boolean = false
     ) {
         companion object {
             fun from(result: SchoolEmailVerificationService.VerificationResult): SchoolEmailVerificationResponse {
@@ -377,7 +380,8 @@ class AccountController(
                     result.schoolName,
                     result.maskedEmail,
                     result.status,
-                    result.verifiedAt
+                    result.verifiedAt,
+                    result.signupPending
                 )
             }
         }

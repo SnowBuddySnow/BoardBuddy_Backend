@@ -11,4 +11,9 @@ data class OAuthProviderUserInfo(
 )
 
 /** Provider hints only: never evidence of local identity verification. */
-data class SignupPrefill(val name: String?, val phoneNumber: String?)
+data class SignupPrefill(
+    val name: String?,
+    val phoneNumber: String?,
+    val gender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
+    val missingConsentScopes: List<String> = emptyList()
+)

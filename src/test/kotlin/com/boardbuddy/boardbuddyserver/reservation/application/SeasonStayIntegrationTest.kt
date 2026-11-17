@@ -23,6 +23,7 @@ import java.util.UUID
 import java.util.concurrent.*
 
 @SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+@org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @Import(SeasonStayIntegrationTest.TimeConfig::class)
 class SeasonStayIntegrationTest {
     companion object {
@@ -45,6 +46,9 @@ class SeasonStayIntegrationTest {
     @Autowired lateinit var delivery: StayNotificationService
     @Autowired lateinit var notifications: NotificationService
     @Autowired lateinit var notices: StayAnnouncementService
+    @Autowired lateinit var management: SeasonPassManagementService
+    @Autowired lateinit var jwt: com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+    @Autowired lateinit var mvc: org.springframework.test.web.servlet.MockMvc
     private val today = LocalDate.of(2026,11,15)
 
     private fun crew(capacity: Int = 2) = crews.saveAndFlush(CoreCrew(name = "Stay ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
@@ -59,6 +63,51 @@ class SeasonStayIntegrationTest {
     private fun grant(manager: Account, crew: CoreCrew, account: Account, nights: Int? = 5) = passes.update(manager.id!!, crew.id!!, account.id!!,
         SeasonPassService.PassCommand(if (nights == null) "풀상주권" else "${nights}박권", today.minusDays(10), today.plusDays(100), nights))
     private fun reserve(account: Account, crew: CoreCrew, date: LocalDate = today.plusDays(1)) = service.reserveMember(account.id!!, crew.id!!, date, 1)
+
+    @Test fun directorySearchBalancesAndHistoryAreBoundedAndCrewPrivate() {
+        val crew = crew(); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
+        val foreignCrew = crew(); val outsider = member(foreignCrew,true)
+        grant(manager,crew,alice,5); grant(manager,crew,bob,null)
+        val previous = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = previous, participantAccount = alice, requestedByAccount = alice, status = ReservationStatus.CONFIRMED))
+        passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
+        reserve(alice,crew)
+        val directory = management.list(manager.id!!,crew.id!!,"버디${alice.id}",0,30)
+        assertThat(directory.items).hasSize(1)
+        assertThat(directory.items.single().pass).isEqualTo(passes.summary(manager.id!!,crew.id!!,alice.id!!))
+        assertThat(directory.items.single().pass.usedNights).isEqualTo(1)
+        assertThat(management.list(manager.id!!,crew.id!!,"",0,1).items).hasSize(1)
+        assertThat(management.list(manager.id!!,crew.id!!,"",0,1).total).isEqualTo(3)
+        assertThat(management.history(manager.id!!,crew.id!!,alice.id!!,0,10).items.map { it.date }).contains(today.minusDays(1))
+        assertThat(management.history(alice.id!!,crew.id!!,alice.id!!,0,10).items).hasSize(2)
+        assertThatThrownBy { management.list(alice.id!!,crew.id!!,"",0,30) }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { management.history(bob.id!!,crew.id!!,alice.id!!,0,10) }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { management.list(outsider.id!!,crew.id!!,"",0,30) }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { management.history(manager.id!!,crew.id!!,outsider.id!!,0,10) }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { management.list(manager.id!!,crew.id!!,"",0,51) }.isInstanceOf(IllegalArgumentException::class.java)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/crews/${crew.id}/season-stays/passes"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isUnauthorized)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/crews/${crew.id}/season-stays/passes")
+            .header("Authorization","Bearer ${jwt.generateAccessToken(alice.id!!)}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
+    }
+
+    @Test fun bulkAssignmentSupportsManagersAndRollsBackEveryMemberOnInvalidTargetOrQuota() {
+        val crew = crew(20); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
+        val membership = memberships.findAllByAccountIdAndStatus(manager.id!!,CrewMembershipStatus.ACTIVE).single()
+        membership.role = CrewRole.CREW_MANAGER; memberships.saveAndFlush(membership)
+        val command = SeasonPassService.PassCommand("5박권",today.minusDays(10),today.plusDays(100),5)
+        assertThat(management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command)).isEqualTo(2)
+        reserve(bob,crew); reserve(bob,crew,today.plusDays(2))
+        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(totalNights=1)) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        val foreign = member(crew())
+        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,foreign.id!!),command.copy(totalNights=null)) }.isInstanceOf(RuntimeException::class.java)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        assertThatThrownBy { management.assign(alice.id!!,crew.id!!,listOf(alice.id!!),command) }.isInstanceOf(RuntimeException::class.java)
+        management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(name="풀상주권",totalNights=null))
+        assertThat(passes.summary(manager.id!!,crew.id!!,bob.id!!).totalNights).isNull()
+    }
 
     @Test fun consentIsRequiredAndStoredAndOrdinaryMembersCannotGrantPasses() {
         val crew = crew(); val manager = member(crew,true); val member = member(crew)

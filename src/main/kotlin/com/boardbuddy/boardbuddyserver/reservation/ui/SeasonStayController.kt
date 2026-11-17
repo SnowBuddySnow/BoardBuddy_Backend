@@ -10,7 +10,21 @@ import java.time.LocalDate
 
 @RestController
 @RequestMapping("/api/crews/{crewId}/season-stays")
-class SeasonStayController(private val passes: SeasonPassService, private val announcements: StayAnnouncementService) {
+class SeasonStayController(private val passes: SeasonPassService, private val announcements: StayAnnouncementService, private val management: SeasonPassManagementService) {
+    @GetMapping("/passes")
+    fun list(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @RequestParam(defaultValue = "") query: String,
+        @RequestParam(defaultValue = "0") page: Int, @RequestParam(defaultValue = "30") size: Int) =
+        ApiResponse.success(200, "Season pass members retrieved", management.list(accountId, crewId, query, page, size))
+
+    @GetMapping("/passes/{memberId}/history")
+    fun history(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable memberId: Long,
+        @RequestParam(defaultValue = "0") page: Int, @RequestParam(defaultValue = "10") size: Int) =
+        ApiResponse.success(200, "Stay history retrieved", management.history(accountId, crewId, memberId, page, size))
+
+    @PutMapping("/passes")
+    fun assign(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @Valid @RequestBody request: AssignmentRequest) =
+        ApiResponse.success(200, "Season passes assigned", mapOf("updated" to management.assign(accountId, crewId, request.memberIds,
+            SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, request.totalNights))))
     @GetMapping("/pass")
     fun mine(@CurrentAccount accountId: Long, @PathVariable crewId: Long) =
         ApiResponse.success(200, "Season pass retrieved", passes.summary(accountId, crewId, accountId))
@@ -39,6 +53,9 @@ class SeasonStayController(private val passes: SeasonPassService, private val an
         ApiResponse.success(201, "Stay announcement sent", announcements.send(accountId, crewId, request.date, request.requestKey, request.title, request.body))
 
     data class PassRequest(@field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate, val endsOn: LocalDate, @field:Min(1) @field:Max(366) val totalNights: Int?)
+    data class AssignmentRequest(@field:NotEmpty @field:Size(max = 50) val memberIds: List<Long>,
+        @field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate, val endsOn: LocalDate,
+        @field:Min(1) @field:Max(366) val totalNights: Int?)
     data class CompletionRequest(val completed: Boolean)
     data class AnnouncementRequest(val date: LocalDate, @field:Size(min = 16, max = 80) val requestKey: String,
         @field:NotBlank @field:Size(max = 120) val title: String, @field:NotBlank @field:Size(max = 1000) val body: String)

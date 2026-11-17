@@ -325,7 +325,8 @@ class ReservationBookingServiceTest {
         val member = saveMember(crew)
         val manager = saveMember(crew, CrewRole.CREW_MANAGER)
         val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
-        val result = reservationBookingService.reserveMember(member.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1)
+        val guest = reservationGuestRepository.save(ReservationGuest(name = "테스트 게스트", phoneNumber = "010-0000-0000"))
+        val result = reservationBookingService.reserveGuest(member.id!!, crew.id!!, reservationDate, guest.id!!, stayPolicyVersion = 1)
 
         val updated = reservationBookingService.updateReservationManagementDetails(
             manager.id!!, crew.id!!, result.reservationId!!, PaymentStatus.PAID, "입금 확인"
@@ -355,6 +356,10 @@ class ReservationBookingServiceTest {
         val cleared = reservationBookingRepository.findById(result.reservationId!!).orElseThrow()
         assertThat(cleared.paymentStatus).isNull()
         assertThat(cleared.managerMemo).isNull()
+        val own = reservationBookingService.reserveMember(member.id!!, crew.id!!, reservationDate.plusDays(1), stayPolicyVersion = 1)
+        assertThatThrownBy { reservationBookingService.updateReservationManagementDetails(manager.id!!,crew.id!!,own.reservationId!!,PaymentStatus.PAID,null) }
+            .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("게스트")
+        reservationBookingService.updateReservationManagementDetails(manager.id!!,crew.id!!,own.reservationId!!,null,"부원 메모")
     }
 
     @Test

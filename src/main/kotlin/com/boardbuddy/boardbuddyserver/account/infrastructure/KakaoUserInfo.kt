@@ -19,7 +19,11 @@ class KakaoUserInfo(
         @JsonProperty("email")
         var email: String? = null,
         @JsonProperty("name") var name: String? = null,
-        @JsonProperty("phone_number") var phoneNumber: String? = null
+        @JsonProperty("phone_number") var phoneNumber: String? = null,
+        @JsonProperty("gender") var gender: String? = null,
+        @JsonProperty("name_needs_agreement") var nameNeedsAgreement: Boolean? = null,
+        @JsonProperty("phone_number_needs_agreement") var phoneNeedsAgreement: Boolean? = null,
+        @JsonProperty("gender_needs_agreement") var genderNeedsAgreement: Boolean? = null
     ) {
         class Profile(
             @JsonProperty("nickname")
