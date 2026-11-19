@@ -13,6 +13,31 @@ import java.util.Optional
 
 @Repository
 interface EventParticipantRepository : JpaRepository<EventParticipant, Long> {
+    interface Occupancy {
+        val eventId: Long
+        val occupied: Long
+    }
+
+    @Query("""
+        select participant.event.id as eventId,
+               sum(case when
+                   (participant.event.groupizeEnabled = true and participant.status in :pool)
+                   or (participant.event.groupizeEnabled = false and (
+                       participant.status = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.JOINED
+                       or (participant.status = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.CONSENT_PENDING
+                           and participant.consentTargetStatus = com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus.JOINED)
+                   )) then 1 else 0 end) as occupied
+        from EventParticipant participant where participant.event.id in :eventIds
+        group by participant.event.id
+    """)
+    fun occupancyForEvents(@Param("eventIds") eventIds: Collection<Long>,
+                           @Param("pool") pool: Collection<ParticipantStatus>): List<Occupancy>
+
+    fun findByAccountIdAndEventIdIn(accountId: Long, eventIds: Collection<Long>): List<EventParticipant>
+
+    @Query("select assignment.childEvent.id from EventGroupAssignment assignment where assignment.account.id = :accountId and assignment.childEvent.id in :eventIds")
+    fun assignedChildIds(@Param("accountId") accountId: Long, @Param("eventIds") eventIds: Collection<Long>): List<Long>
+
     fun countByEventIdAndStatus(eventId: Long, status: ParticipantStatus): Long
     fun findByEventIdAndAccountId(eventId: Long, accountId: Long): Optional<EventParticipant>
     fun findAllByAccountIdOrderByJoinedAtAsc(accountId: Long): List<EventParticipant>

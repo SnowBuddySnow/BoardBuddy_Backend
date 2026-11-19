@@ -26,6 +26,7 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBoo
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.event.EventListener
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -43,7 +44,8 @@ class CrewService(
     private val membershipRepository: CrewMembershipRepository,
     private val applicationRepository: MembershipApplicationRepository,
     private val bookingRepository: ReservationBookingRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val events: ApplicationEventPublisher
 ) {
 
     @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
@@ -53,9 +55,7 @@ class CrewService(
     fun getCrew(accountId: Long, crewId: Long): CrewView {
         val account = requireAccount(accountId)
         val crew = requireCrew(crewId)
-        val currentMembership = membershipRepository
-            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-            .orElse(null)
+        val currentMembership = requireCrewAccess(account, crew)
         val memberships = membershipRepository.findAllByCrewAndStatus(
             crew,
             CrewMembershipStatus.ACTIVE
@@ -135,6 +135,7 @@ class CrewService(
     fun apply(accountId: Long, crewId: Long, pin: String): JoinResult {
         val account = accountRepository.findForCrewJoin(accountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
+        if (!account.isActive()) throw ForbiddenException("Complete your profile before applying")
         val crew = requireCrew(crewId)
         if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
             throw IllegalStateException("Crew is not active")
@@ -146,7 +147,8 @@ class CrewService(
         if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) {
             throw IllegalStateException("Account already belongs to a crew")
         }
-        if (canAutomaticallyJoin(account, crew)) {
+        val pending = applicationRepository.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)
+        if (canAutomaticallyJoin(account, crew) && pending.none { it.requiresOperatorApproval }) {
             val now = LocalDateTime.now(clock)
             membershipRepository.save(
                 CrewMembership(
@@ -156,9 +158,6 @@ class CrewService(
                     status = CrewMembershipStatus.ACTIVE,
                     joinedAt = now
                 )
-            )
-            val pending = applicationRepository.findAllByAccountAndCrewAndStatus(
-                account, crew, MembershipApplicationStatus.PENDING
             )
             if (pending.isEmpty()) {
                 applicationRepository.save(
@@ -196,7 +195,7 @@ class CrewService(
             .orElseThrow { ResourceNotFoundException("Account not found") }
         if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) return
         val pending = applicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
-            .filter { it.status == MembershipApplicationStatus.PENDING }
+            .filter { it.status == MembershipApplicationStatus.PENDING && !it.requiresOperatorApproval }
         // Preserve the one-active-crew rule; honor the earliest eligible application.
         val target = pending.asReversed().firstOrNull {
             it.crew.isActive() && it.crew.approvalStatus == CrewApprovalStatus.APPROVED &&
@@ -257,6 +256,9 @@ class CrewService(
             throw IllegalStateException("Only pending applications can be processed")
         }
         if (approve) {
+            if (!application.account.isActive() || !crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
+                throw ForbiddenException("An active applicant and approved crew are required")
+            }
             requireSchoolVerificationIfConfigured(application.account, crew)
             if (membershipRepository.findForCrewJoin(
                     application.account,
@@ -278,6 +280,7 @@ class CrewService(
         } else {
             application.reject(processor, now)
         }
+        events.publishEvent(CrewApplicationResolved(application.account.id!!, crew.name, approve))
     }
 
     @Transactional
@@ -286,6 +289,9 @@ class CrewService(
         val crew = actor.crew
         val captain = actor.role == CrewRole.CREW_CAPTAIN
         val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
+        command.reservationWindowDays?.let { require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
+        if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
+        command.teachingEnabled?.let { crew.teachingEnabled = it }
         crew.updateSettings(
             updatedName,
             command.reservationOpenDay,
@@ -359,41 +365,22 @@ class CrewService(
     fun calendar(accountId: Long, crewId: Long, date: LocalDate, includeMine: Boolean): CalendarView {
         requireCrewAccess(accountId, crewId)
         val crew = requireCrew(crewId)
-        val monthBookings = bookingRepository
-            .findAllByReservationDayCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
-            .filter { booking ->
-                val reservationDate = booking.reservationDay.reservationDate
-                reservationDate.year == date.year && reservationDate.month == date.month
-            }
-        val confirmedByDate = monthBookings.filter { it.isConfirmed() }
-            .groupingBy { it.reservationDay.reservationDate }
-            .eachCount()
+        val from = date.withDayOfMonth(1)
+        val until = from.plusMonths(1)
         val capacity = maxOf(1, crew.dailyCapacity)
-        val days = confirmedByDate.entries.sortedBy { it.key }.map { entry ->
-            CalendarDayView(
-                date = entry.key,
-                occupancy_status = occupancy(entry.value.toLong(), capacity)
-            )
-        }
-        val mine = if (includeMine) {
-            monthBookings.filter { booking ->
-                booking.participantAccount != null && booking.participantAccount?.id == accountId
-            }.map { CalendarReservationView.from(it) }
-        } else {
-            listOf()
-        }
+        val days = bookingRepository.countCalendarBookings(crewId, from, until, ReservationStatus.CONFIRMED)
+            .map { CalendarDayView(it.reservationDate, occupancy(it.confirmedCount, capacity)) }
+        val mine = if (includeMine) bookingRepository.findOwnCalendarBookings(
+            crewId, accountId, from, until, ReservationStatus.CANCELED
+        ).map { CalendarReservationView.from(it) } else emptyList()
         return CalendarView(days, mine)
     }
 
     @Transactional(readOnly = true)
     fun myCalendar(accountId: Long, crewId: Long, date: LocalDate): MyCalendarView {
         val calendar = calendar(accountId, crewId, date, true)
-        val usageCount = bookingRepository
-            .findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
-                accountId,
-                ReservationStatus.CANCELED
-            ).count { booking -> booking.reservationDay.crew.id == crewId }
-            .toLong()
+        val usageCount = bookingRepository.countByReservationDayCrewIdAndParticipantAccountIdAndStatusNot(
+            crewId, accountId, ReservationStatus.CANCELED)
         return MyCalendarView(calendar.my_reservations, usageCount)
     }
 
@@ -413,14 +400,15 @@ class CrewService(
     }
 
     private fun requireCrewAccess(accountId: Long, crewId: Long) {
-        val account = requireAccount(accountId)
-        val crew = requireCrew(crewId)
-        if (!crew.isActive() && membershipRepository
-                .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-                .isEmpty
-        ) {
+        requireCrewAccess(requireAccount(accountId), requireCrew(crewId))
+    }
+
+    private fun requireCrewAccess(account: Account, crew: CoreCrew): CrewMembership? {
+        val membership = membershipRepository.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE).orElse(null)
+        if (!account.isPlatformAdmin && membership == null) {
             throw ForbiddenException("Crew access is required")
         }
+        return membership
     }
 
     private fun requireManagedCrew(accountId: Long, crewId: Long): CoreCrew {
@@ -502,7 +490,10 @@ class CrewService(
         val dailyCapacity: Int?,
         val capacityLimited: Boolean?,
         val schoolVerificationRequired: Boolean?,
-        val verifiedSchoolAutoJoinEnabled: Boolean? = null
+        val verifiedSchoolAutoJoinEnabled: Boolean? = null,
+        val teachingEnabled: Boolean? = null,
+        val reservationWindowDays: Int? = null,
+        val reservationAlwaysOpen: Boolean? = null
     )
 
     data class CrewView(
@@ -531,6 +522,8 @@ class CrewService(
         val isCapacityLimited: Boolean,
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
+        val teachingEnabled: Boolean,
+        val reservationWindowDays: Int?,
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
@@ -565,6 +558,8 @@ class CrewService(
                     isCapacityLimited = java.lang.Boolean.TRUE == crew.capacityLimited,
                     kusbfAssociated = crew.isKusbfAssociated(),
                     seasonHouseActive = crew.isSeasonHouseActive(),
+                    teachingEnabled = crew.teachingEnabled,
+                    reservationWindowDays = crew.reservationWindowDays,
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,

@@ -15,6 +15,16 @@ import org.springframework.data.repository.query.Param
 import java.util.Optional
 
 interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
+    @Query("""select m from CrewMembership m where m.crew.id = :crewId
+        and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
+        and (:query = '' or exists (select p.accountId from AccountProfile p where p.account.id = m.account.id
+            and (lower(p.displayName) like lower(concat('%',:query,'%')) or p.studentNumber like concat('%',:query,'%'))))
+        order by m.id asc""")
+    fun searchPassMembers(crewId: Long, query: String, pageable: Pageable): org.springframework.data.domain.Page<CrewMembership>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from CrewMembership m where m.crew.id = :crewId and m.account.id = :accountId and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE")
+    fun lockActiveMember(crewId: Long, accountId: Long): Optional<CrewMembership>
 
     fun existsByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Boolean
 

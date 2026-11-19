@@ -7,6 +7,11 @@ import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.event.application.EventConsentService
 import com.boardbuddy.boardbuddyserver.event.application.EventPaymentService
 import com.boardbuddy.boardbuddyserver.event.application.EventService
+import com.boardbuddy.boardbuddyserver.event.application.EventListingService
+import com.boardbuddy.boardbuddyserver.event.application.EventConfigurationService
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.PageRequest
+import org.springframework.web.bind.annotation.RequestParam
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory
 import com.boardbuddy.boardbuddyserver.event.domain.ConsentResponseType
 import com.boardbuddy.boardbuddyserver.event.domain.Event
@@ -50,7 +55,9 @@ class EventsController(
     private val eventService: EventService,
     private val eventConsentService: EventConsentService,
     private val eventPaymentService: EventPaymentService,
-    private val accountProfileRepository: AccountProfileRepository
+    private val accountProfileRepository: AccountProfileRepository,
+    private val eventListingService: EventListingService,
+    private val eventConfigurationService: EventConfigurationService
 ) {
 
     private fun participantResponse(participant: EventParticipant): ParticipantResponse {
@@ -60,19 +67,27 @@ class EventsController(
 
     // --- User-facing APIs ---
 
+    private fun listResponse(entry: EventListingService.Entry) = EventResponse.from(entry.event,
+        entry.joinedCount, entry.event.organizerGroup.name, entry.currentUserStatus, entry.groupizeAdmissionAllowed)
+
+    data class EventPage(val items: List<EventResponse>, val page: Int, val size: Int, val hasNext: Boolean)
+
+    @GetMapping("/api/events/page", "/api/dashboard/events/page")
+    fun eventPage(@CurrentAccount accountId: Long, request: HttpServletRequest,
+                  @RequestParam(defaultValue = "0") page: Int,
+                  @RequestParam(defaultValue = "30") size: Int): ResponseEntity<ApiResponse<EventPage>> {
+        require(page >= 0 && size in 1..100) { "Page must be non-negative and size must be between 1 and 100" }
+        val listing = eventListingService.list(accountId, request.requestURI.startsWith("/api/dashboard/"), PageRequest.of(page, size))
+        return ResponseEntity.ok(ApiResponse.success(200, "Events retrieved successfully",
+            EventPage(listing.items.map(::listResponse), page, size, listing.hasNext)))
+    }
+
     @GetMapping("/api/events")
     fun listParties(
         @CurrentAccount accountId: Long
     ): ResponseEntity<ApiResponse<List<EventResponse>>> {
-        val response = eventService.listViewableParties(accountId).map { event ->
-            EventResponse.from(
-                event,
-                eventService.getJoinedCount(event.id!!),
-                event.organizerGroup.name,
-                eventService.getCurrentUserStatus(event.id!!, accountId),
-                groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
-            )
-        }
+        // Compatibility endpoint keeps the complete array contract; new clients can use /page.
+        val response = eventListingService.list(accountId, false, Pageable.unpaged()).items.map(::listResponse)
         return ResponseEntity.ok(ApiResponse.success(200, "Parties retrieved successfully", response))
     }
 
@@ -198,19 +213,42 @@ class EventsController(
 
     // --- Dashboard / Organizer APIs ---
 
+    data class CreateConfigurationRequest(
+        @field:Valid val event: CreateEventRequest,
+        @field:Valid val consents: ConfigureConsentsRequest,
+        @field:Size(max = 20000) val refundPolicy: String?
+    )
+
+    data class UpdateConfigurationRequest(
+        @field:Valid val event: UpdateEventRequest,
+        @field:Valid val consents: ConfigureConsentsRequest,
+        @field:Size(max = 20000) val refundPolicy: String?
+    )
+
+    @PostMapping("/api/dashboard/events/configurations")
+    fun createConfiguration(@CurrentAccount accountId: Long,
+                            @Valid @RequestBody request: CreateConfigurationRequest): ResponseEntity<ApiResponse<EventResponse>> {
+        val event = eventConfigurationService.create(accountId, request.event.toCommand(),
+            request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(201, "Event configuration saved",
+            EventResponse.from(event, 0, event.organizerGroup.name, null, null)))
+    }
+
+    @PutMapping("/api/dashboard/events/{eventId}/configuration")
+    fun updateConfiguration(@CurrentAccount accountId: Long, @PathVariable eventId: Long,
+                            @Valid @RequestBody request: UpdateConfigurationRequest): ResponseEntity<ApiResponse<EventResponse>> {
+        val event = eventConfigurationService.update(accountId, eventId, request.event.toCommand(),
+            request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
+        return ResponseEntity.ok(ApiResponse.success(200, "Event configuration saved",
+            EventResponse.from(event, eventService.getJoinedCount(eventId), event.organizerGroup.name,
+                eventService.getCurrentUserStatus(eventId, accountId), eventService.getGroupizeAdmissionAllowed(event, accountId))))
+    }
+
     @GetMapping("/api/dashboard/events")
     fun listDashboardParties(
         @CurrentAccount accountId: Long
     ): ResponseEntity<ApiResponse<List<EventResponse>>> {
-        val response = eventService.listDashboardParties(accountId).map { event ->
-            EventResponse.from(
-                event,
-                eventService.getJoinedCount(event.id!!),
-                event.organizerGroup.name,
-                eventService.getCurrentUserStatus(event.id!!, accountId),
-                groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
-            )
-        }
+        val response = eventListingService.list(accountId, true, Pageable.unpaged()).items.map(::listResponse)
         return ResponseEntity.ok(ApiResponse.success(200, "Dashboard parties retrieved successfully", response))
     }
 

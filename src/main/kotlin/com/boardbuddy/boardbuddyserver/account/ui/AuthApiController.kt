@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.application.OAuthAccountService
+import com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
@@ -23,7 +24,8 @@ import java.util.Locale
 class AuthApiController(
     private val oauthAccountService: OAuthAccountService,
     private val jwtService: FoundationJwtService,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val refreshTokenService: RefreshTokenService
 ) {
 
     @PostMapping("/social/{provider}")
@@ -36,7 +38,7 @@ class AuthApiController(
             .orElseThrow { IllegalArgumentException("Authenticated account not found") }
             .publicCode ?: ""
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(
+        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(
             ApiResponse.success(
                 201,
                 "OAuth login resolved",
@@ -49,26 +51,23 @@ class AuthApiController(
     fun refresh(
         @RequestHeader("Authorization") authorization: String
     ): ResponseEntity<ApiResponse<TokenPairResponse>> {
-        val refreshToken = extractBearerToken(authorization)
-        if (!jwtService.isRefreshToken(refreshToken)) {
-            throw IllegalArgumentException("Refresh token is required")
-        }
-        val accountId = jwtService.getAccountId(refreshToken)
-        val account = accountRepository.findById(accountId)
-            .orElseThrow { IllegalArgumentException("Authenticated account not found") }
-        if (account.status == AccountStatus.DELETED || account.status == AccountStatus.SUSPENDED) {
-            throw IllegalArgumentException("Authenticated account not found")
-        }
-        return ResponseEntity.ok(
+        val pair = refreshTokenService.rotate(extractBearerToken(authorization))
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(
             ApiResponse.success(
                 200,
                 "Tokens refreshed",
                 TokenPairResponse(
-                    jwtService.generateAccessToken(accountId),
-                    jwtService.generateRefreshToken(accountId)
+                    pair.accessToken,
+                    pair.refreshToken
                 )
             )
         )
+    }
+
+    @PostMapping("/logout")
+    fun logout(@RequestHeader("Authorization") authorization: String): ResponseEntity<Void> {
+        refreshTokenService.revoke(extractBearerToken(authorization))
+        return ResponseEntity.noContent().build()
     }
 
     private fun parseProvider(provider: String): SocialLoginProvider {
@@ -94,7 +93,8 @@ class AuthApiController(
         val universityVerificationStatus: UniversityVerificationStatus,
         val provider: SocialLoginProvider,
         val accessToken: String,
-        val refreshToken: String
+        val refreshToken: String,
+        val signupPrefill: com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPrefill? = null
     ) {
         companion object {
             fun from(result: OAuthLoginResult, accountCode: String): OAuthLoginResponse {
@@ -106,7 +106,8 @@ class AuthApiController(
                     result.universityVerificationStatus,
                     result.provider,
                     result.accessToken,
-                    result.refreshToken
+                    result.refreshToken,
+                    result.signupPrefill
                 )
             }
         }

@@ -22,6 +22,8 @@ import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationM
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationReceiptRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
+import org.springframework.context.event.EventListener
+import com.boardbuddy.boardbuddyserver.crew.application.CrewApplicationResolved
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.LocalDateTime
@@ -40,6 +42,19 @@ class NotificationService(
     private val memberships: CrewMembershipRepository,
     private val clock: Clock
 ) {
+    @EventListener
+    @Transactional
+    fun crewApplicationResolved(event: CrewApplicationResolved) {
+        val message = messages.save(NotificationMessage(
+            type = if (event.approved) "CREW_APPLICATION_APPROVED" else "CREW_APPLICATION_REJECTED",
+            senderType = NotificationSenderType.SYSTEM,
+            title = if (event.approved) "크루 가입이 승인됐어요" else "크루 가입 신청 결과를 확인해 주세요",
+            body = if (event.approved) "${event.crewName}에서 함께할 준비가 끝났어요." else "${event.crewName} 가입 신청이 반려됐어요. 운영진에게 문의해 주세요.",
+            actionUrl = "?view=onboarding", publishedAt = LocalDateTime.now(clock),
+            channels = linkedSetOf(NotificationChannel.IN_APP)
+        ))
+        accountTargets.save(NotificationAccountTarget(message, requireAccount(event.accountId)))
+    }
 
     @Transactional(readOnly = true)
     fun feed(accountId: Long, limit: Int): Feed {

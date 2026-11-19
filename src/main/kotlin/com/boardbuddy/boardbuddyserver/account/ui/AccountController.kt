@@ -37,6 +37,7 @@ import java.util.Optional
 @RequestMapping("/api/accounts")
 class AccountController(
     private val accountService: AccountService,
+    private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
     private val phoneVerificationService: PhoneVerificationService,
     private val schoolEmailVerificationService: SchoolEmailVerificationService
@@ -62,7 +63,8 @@ class AccountController(
                 request.schoolId,
                 request.studentNumber,
                 request.gender,
-                request.phoneNumber
+                request.phoneNumber,
+                request.schoolEmailChallengeId
             )
         )
 
@@ -78,7 +80,7 @@ class AccountController(
                 AccountProfileResponse.from(
                     profile,
                     jwtService.generateAccessToken(accountId),
-                    jwtService.generateRefreshToken(accountId),
+                    refreshTokenService.issue(accountId),
                     schoolChallenge.orElse(null)
                 )
             )
@@ -223,7 +225,8 @@ class AccountController(
         val schoolId: Long?,
         @field:Size(max = 30) val studentNumber: String?,
         @field:NotNull val gender: ProfileGender,
-        @field:NotBlank @field:Size(max = 20) val phoneNumber: String
+        @field:NotBlank @field:Size(max = 20) val phoneNumber: String,
+        @field:Size(max = 36) val schoolEmailChallengeId: String? = null
     )
 
     data class ProfileTypeRequest(
@@ -367,7 +370,8 @@ class AccountController(
         val schoolName: String,
         val maskedEmail: String,
         val status: UniversityVerificationStatus,
-        val verifiedAt: LocalDateTime
+        val verifiedAt: LocalDateTime,
+        val signupPending: Boolean = false
     ) {
         companion object {
             fun from(result: SchoolEmailVerificationService.VerificationResult): SchoolEmailVerificationResponse {
@@ -376,7 +380,8 @@ class AccountController(
                     result.schoolName,
                     result.maskedEmail,
                     result.status,
-                    result.verifiedAt
+                    result.verifiedAt,
+                    result.signupPending
                 )
             }
         }

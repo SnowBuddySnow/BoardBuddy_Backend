@@ -4,6 +4,9 @@ import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.EntityGraph
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
@@ -12,6 +15,36 @@ import java.util.Optional
 
 @Repository
 interface EventRepository : JpaRepository<Event, Long> {
+    /** Filter before pagination; EXISTS prevents duplicates from memberships and allowed crews. */
+    @EntityGraph(attributePaths = ["organizerGroup", "parentEvent"])
+    @Query("""
+        select event from Event event
+        where :admin = true
+           or exists (select membership.id from EventOrganizerGroupMembership membership
+                      where membership.eventOrganizerGroup = event.organizerGroup
+                        and membership.account.id = :accountId)
+           or (:dashboard = false and (
+               event.visibilityType in (com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.PUBLIC,
+                                        com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.LINK_ONLY)
+               or exists (select participant.id from EventParticipant participant
+                          where participant.event = event and participant.account.id = :accountId
+                            and participant.status in :visibleStatuses)
+               or (event.visibilityType = com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.CREW_LIMITED
+                   and exists (select allowed.id from EventAllowedCrew allowed, CrewMembership crewMember
+                               where allowed.event = event and crewMember.crew = allowed.crew
+                                 and crewMember.account.id = :accountId
+                                 and crewMember.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE))
+           ))
+        order by event.startsAt, event.id
+    """)
+    fun findVisible(
+        @Param("accountId") accountId: Long,
+        @Param("admin") admin: Boolean,
+        @Param("dashboard") dashboard: Boolean,
+        @Param("visibleStatuses") visibleStatuses: Collection<com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus>,
+        pageable: Pageable
+    ): Slice<Event>
+
     fun findByStatus(status: EventStatus): List<Event>
     fun findByOrganizerGroupId(organizerGroupId: Long): List<Event>
     fun findByParentEventIdOrderByIdAsc(parentEventId: Long): List<Event>

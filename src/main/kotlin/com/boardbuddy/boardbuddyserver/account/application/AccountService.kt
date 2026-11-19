@@ -26,6 +26,7 @@ class AccountService(
     private val verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val authProperties: FoundationAuthProperties,
     private val transactionManager: PlatformTransactionManager,
+    private val schoolEmailProofs: com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository,
     private val signupPolicyService: SignupPolicyService
 ) {
 
@@ -45,7 +46,7 @@ class AccountService(
 
     @Transactional
     fun completeProfile(accountId: Long, command: AccountProfileCommand): AccountProfile {
-        val account = accountRepository.findById(accountId)
+        val account = accountRepository.findForCrewJoin(accountId)
             .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
         if (account.status != AccountStatus.PENDING_PROFILE || accountProfileRepository.existsById(accountId)) {
             throw IllegalStateException("Account profile has already been completed")
@@ -91,6 +92,14 @@ class AccountService(
         account.userType = profileType
         account.clearUniversityVerification()
         account.activate()
+        command.schoolEmailChallengeId?.let { id ->
+            val proof = schoolEmailProofs.lockById(id).orElseThrow { IllegalArgumentException("학교 이메일 인증을 다시 진행해 주세요.") }
+            require(profileType == AccountType.KUSBF && proof.account.id == accountId && proof.school.id == school?.id &&
+                proof.email.equals(profile.email?.trim(), ignoreCase = true) && proof.verifiedAt != null &&
+                proof.consumedAt == null && proof.expiresAt.isAfter(java.time.LocalDateTime.now())) { "학교 또는 이메일이 변경됐습니다. 다시 인증해 주세요." }
+            proof.consumedAt = java.time.LocalDateTime.now()
+            account.markUniversityVerified()
+        }
         return savedProfile
     }
 

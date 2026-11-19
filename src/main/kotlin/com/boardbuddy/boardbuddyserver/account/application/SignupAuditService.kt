@@ -31,6 +31,7 @@ class SignupAuditService(
     private val accountProfileRepository: AccountProfileRepository,
     private val socialIdentityRepository: SocialIdentityRepository,
     private val verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository,
+    private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
     private val developerAccess: SchoolManagementDeveloperAccess
 ) {
@@ -64,7 +65,7 @@ class SignupAuditService(
             accountCode = account.publicCode ?: "",
             phoneNumber = phoneNumber,
             accessToken = jwtService.generateAccessToken(account.id),
-            refreshToken = jwtService.generateRefreshToken(account.id)
+            refreshToken = refreshTokenService.issue(account.id!!)
         )
     }
 

@@ -26,6 +26,7 @@ class FoundationJwtAuthenticationFilter(
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
         val path = request.requestURI
         return path.startsWith("/api/auth/") ||
+            (request.method == "POST" && path == "/api/public/crew-invitations/preview") ||
             (request.method == "POST" && path == "/api/accounts/school-email-verifications/activate") ||
             path.startsWith("/api/test/") ||
             path.startsWith("/actuator/") ||

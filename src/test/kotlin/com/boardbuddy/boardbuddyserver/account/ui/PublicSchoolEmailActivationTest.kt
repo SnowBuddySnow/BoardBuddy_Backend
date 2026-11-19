@@ -41,7 +41,7 @@ class PublicSchoolEmailActivationTest {
         expiredToken = jwt.generateAccessToken(2L)
         verification = mock()
         accounts = mock()
-        val controller = AccountController(mock<AccountService>(), jwt, mock<PhoneVerificationService>(), verification)
+        val controller = AccountController(mock<AccountService>(), mock<com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService>(), jwt, mock<PhoneVerificationService>(), verification)
         mvc = MockMvcBuilders.standaloneSetup(controller)
             .addFilters<StandaloneMockMvcBuilder>(FoundationJwtAuthenticationFilter(jwt, accounts, ObjectMapper()))
             .build()

@@ -38,6 +38,7 @@ class CrewServicePinTest {
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var bookingRepository: ReservationBookingRepository
     @Mock lateinit var clock: Clock
+    @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @InjectMocks lateinit var service: CrewService
 
     @Test

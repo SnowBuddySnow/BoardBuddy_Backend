@@ -147,6 +147,57 @@ class EventApiIntegrationTest {
         }!!
     }
 
+    private fun configuration(title: String, window: Int? = 10) = mapOf(
+        "event" to mapOf("title" to title, "startsAt" to now().plusDays(1).toString(),
+            "capacity" to 3, "organizerGroupId" to group.id, "visibilityType" to "PUBLIC",
+            "joinPolicy" to "INSTANT", "kusbfAssociated" to false),
+        "consents" to mapOf("consentWindowMinutes" to window, "items" to listOf(mapOf(
+            "category" to "OTHER", "title" to "TEST ONLY", "content" to "Synthetic notice",
+            "responseType" to "CHECKBOX", "required" to true, "displayOrder" to 0))),
+        "refundPolicy" to "Synthetic refund notice"
+    )
+
+    @Test
+    fun atomicConfigurationCreateCommitsEverySetting() {
+        val result = mvc.perform(post("/api/dashboard/events/configurations").header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(configuration("Atomic ${owner.id}"))))
+            .andExpect(status().isCreated).andReturn()
+        val id = data(result).path("id").asLong()
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM event_consent_items WHERE event_id = ?", Long::class.java, id)).isEqualTo(1)
+        assertThat(jdbc.queryForObject("SELECT refund_policy FROM events WHERE id = ?", String::class.java, id)).isEqualTo("Synthetic refund notice")
+    }
+
+    @Test
+    fun pendingProfileTokenCannotBypassSignupThroughDirectEventAdmission() {
+        val id = createEvent()
+        val pending = accounts.saveAndFlush(Account(status = AccountStatus.PENDING_PROFILE))
+        mvc.perform(post("/api/events/{id}/join", id).header("Authorization", bearer(pending)))
+            .andExpect(status().isForbidden)
+        assertThat(participants.findByEventIdAndAccountId(id, pending.id!!)).isEmpty
+    }
+
+    @Test
+    fun invalidConsentRollsBackNewEventAndItsSettings() {
+        val title = "Atomic rollback ${owner.id}"
+        mvc.perform(post("/api/dashboard/events/configurations").header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(configuration(title, null))))
+            .andExpect(status().isBadRequest)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM events WHERE title = ?", Long::class.java, title)).isZero()
+    }
+
+    @Test
+    fun invalidConfigurationUpdateRollsBackTheTitleAndCannotBypassAuthorization() {
+        val id = createEvent(open = false)
+        val original = jdbc.queryForObject("SELECT title FROM events WHERE id = ?", String::class.java, id)
+        val body = json.writeValueAsString(configuration("Must not persist", null))
+        mvc.perform(put("/api/dashboard/events/{id}/configuration", id).header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest)
+        assertThat(jdbc.queryForObject("SELECT title FROM events WHERE id = ?", String::class.java, id)).isEqualTo(original)
+        mvc.perform(put("/api/dashboard/events/{id}/configuration", id).header("Authorization", bearer(other))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(configuration("Forbidden"))))
+            .andExpect(status().isForbidden)
+    }
+
     private fun account(admin: Boolean = false): Account = transactions.execute {
         accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE, isPlatformAdmin = admin))
     }!!

@@ -65,6 +65,21 @@ class ReservationBooking(
     @Column(name = "manager_memo", length = 1000)
     var managerMemo: String? = null,
 
+    @Column(name = "stay_policy_version")
+    var stayPolicyVersion: Int? = null,
+
+    @Column(name = "stay_policy_accepted_at")
+    var stayPolicyAcceptedAt: LocalDateTime? = null,
+
+    @Column(name = "stay_completed", nullable = false)
+    var stayCompleted: Boolean = false,
+
+    @Column(name = "stay_completed_by")
+    var stayCompletedBy: Long? = null,
+
+    @Column(name = "stay_completed_at")
+    var stayCompletedAt: LocalDateTime? = null,
+
     @Column(name = "teaching_requested", nullable = false)
     var teachingRequested: Boolean = false,
 

@@ -55,8 +55,8 @@ import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-// Retain legacy reservation contract coverage; separate tests exercise the release default OFF.
-@SpringBootTest(properties = ["boardbuddy.features.season-house-reservations-enabled=true"])
+// Exercise the reopened release default; a separate suite checks the emergency hold.
+@SpringBootTest
 @AutoConfigureMockMvc
 class FoundationApiIntegrationTest {
 
@@ -92,6 +92,22 @@ class FoundationApiIntegrationTest {
 
     @Autowired
     private lateinit var jwtService: FoundationJwtService
+
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    private lateinit var requestMappings: org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+
+    @Test
+    fun checkedInHttpContractMatchesActualSpringMappings() {
+        val actual = requestMappings.handlerMethods.keys.flatMap { info ->
+            (info.pathPatternsCondition?.patternValues ?: emptySet()).filter { it.startsWith("/api/") }.flatMap { path ->
+                info.methodsCondition.methods.map { method -> "${method.name} $path" }
+            }
+        }.distinct().sorted()
+        val nodes = objectMapper.readTree(java.nio.file.Files.readString(java.nio.file.Path.of("docs/contracts/http-routes.json"))).path("routes")
+        val snapshot = (0 until nodes.size()).map { nodes[it].asString() }
+        assertThat(actual).containsExactlyElementsOf(snapshot)
+    }
 
     @Autowired
     private lateinit var verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository
@@ -357,7 +373,7 @@ class FoundationApiIntegrationTest {
         val account = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         val waitingAccount = accountRepository.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         val crew = crewRepository.saveAndFlush(
-            CoreCrew(
+            CoreCrew(teachingEnabled = true,
                 name = "Api Snow Club",
                 status = CrewStatus.ACTIVE,
                 dailyCapacity = 1,
@@ -388,7 +404,7 @@ class FoundationApiIntegrationTest {
 
         val reservationDate = LocalDate.now().plusDays(7)
         val payload = objectMapper.writeValueAsString(
-            mapOf("dates" to listOf(reservationDate.toString()))
+            mapOf("stayPolicyVersion" to 1, "dates" to listOf(reservationDate.toString()))
         )
 
         val firstResponse = mockMvc.perform(

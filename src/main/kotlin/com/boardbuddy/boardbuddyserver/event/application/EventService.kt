@@ -164,7 +164,8 @@ class EventService(
     @Transactional(readOnly = true)
     fun listViewableParties(accountId: Long): List<Event> {
         val user = getAccount(accountId)
-        return eventRepository.findAll().filter { canViewEvent(user, it) }
+        return eventRepository.findVisible(accountId, user.isPlatformAdmin, false,
+            EventListingService.VISIBLE_STATUSES, org.springframework.data.domain.Pageable.unpaged()).content
     }
 
     @Transactional(readOnly = true)
@@ -183,6 +184,9 @@ class EventService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
         val user = getAccount(accountId)
+        if (!user.isActive()) {
+            throw ForbiddenException("Complete your profile before joining an event")
+        }
         val event = lockForMutation(eventId)
 
         if (!canViewEvent(user, event)) {
@@ -320,14 +324,8 @@ class EventService(
     @Transactional(readOnly = true)
     fun listDashboardParties(accountId: Long): List<Event> {
         val user = getAccount(accountId)
-        if (user.isPlatformAdmin) {
-            return eventRepository.findAll()
-        }
-
-        val memberships = organizerGroupService.membershipsFor(user)
-        val groupIds = memberships.map { it.eventOrganizerGroup.id }.toSet()
-
-        return eventRepository.findAll().filter { groupIds.contains(it.organizerGroup.id) }
+        return eventRepository.findVisible(accountId, user.isPlatformAdmin, true,
+            EventListingService.VISIBLE_STATUSES, org.springframework.data.domain.Pageable.unpaged()).content
     }
 
     @Transactional

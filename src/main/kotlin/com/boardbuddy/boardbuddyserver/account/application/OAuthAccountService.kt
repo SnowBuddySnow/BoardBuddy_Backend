@@ -11,6 +11,7 @@ class OAuthAccountService(
     private val oauthProviderClient: OAuthProviderClient,
     private val accountService: AccountService,
     private val accountDeletionService: AccountDeletionService,
+    private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService
 ) {
 
@@ -43,7 +44,8 @@ class OAuthAccountService(
             account.universityVerificationStatus,
             provider,
             jwtService.generateAccessToken(account.id),
-            jwtService.generateRefreshToken(account.id)
+            refreshTokenService.issue(account.id!!),
+            userInfo.signupPrefill.takeIf { account.status == AccountStatus.PENDING_PROFILE }
         )
     }
 }

@@ -36,6 +36,9 @@ class MembershipApplication(
     @Column(nullable = false, length = 20)
     var status: MembershipApplicationStatus,
 
+    @Column(name = "requires_operator_approval", nullable = false)
+    var requiresOperatorApproval: Boolean = false,
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "processed_by_membership_id")
     var processedByMembership: CrewMembership? = null,
