@@ -104,6 +104,34 @@ class ReservationBookingServiceTest {
     }
 
     @Test
+    fun seasonHouseGuestIsEnabledByDefaultAndRejectsGuestBookingsWhenDisabled() {
+        val crew = saveCrew(5)
+        assertThat(crew.seasonHouseGuestEnabled).isTrue()
+        val member = saveMember(crew)
+        val guest = saveGuest("Snow Guest", "01055556666")
+        val date = LocalDate.of(2026, 6, 5)
+
+        val allowed = reservationBookingService.reserveGuest(member.id!!, crew.id!!, date, guest.id!!, stayPolicyVersion = 1)
+        assertThat(allowed.status).isEqualTo(ReservationStatus.CONFIRMED)
+
+        crew.seasonHouseGuestEnabled = false
+        crewRepository.saveAndFlush(crew)
+
+        val nextDate = LocalDate.of(2026, 6, 6)
+        assertThatThrownBy {
+            reservationBookingService.reserveGuest(member.id!!, crew.id!!, nextDate, guest.id!!, stayPolicyVersion = 1)
+        }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("게스트 예약이 비활성화")
+
+        // Regular member reservations and canceling an existing guest reservation remain allowed.
+        val memberBooking = reservationBookingService.reserveMember(member.id!!, crew.id!!, nextDate, stayPolicyVersion = 1)
+        assertThat(memberBooking.status).isEqualTo(ReservationStatus.CONFIRMED)
+        val canceled = reservationBookingService.cancelReservation(member.id!!, crew.id!!, allowed.reservationId!!)
+        assertThat(canceled.status).isEqualTo(ReservationStatus.CANCELED)
+    }
+
+    @Test
     fun emptyDayCanBeReadWithoutCreatingRows() {
         val crew = saveCrew(2)
         val account = saveMember(crew)

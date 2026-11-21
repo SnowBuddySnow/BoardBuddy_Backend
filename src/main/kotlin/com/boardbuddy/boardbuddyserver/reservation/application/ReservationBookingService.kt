@@ -224,6 +224,9 @@ class ReservationBookingService(
 
         validateBookableMember(requester, crew)
         validateSeasonHouseActive(crew)
+        if (guestId != null && !crew.seasonHouseGuestEnabled) {
+            throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
+        }
         validateReservationWindow(crew, reservationDate)
         // Serialize a member's quota across concurrent bookings for different nights.
         if (guestId == null) crewMembershipRepository.lockActiveMember(crewId, accountId).orElseThrow()

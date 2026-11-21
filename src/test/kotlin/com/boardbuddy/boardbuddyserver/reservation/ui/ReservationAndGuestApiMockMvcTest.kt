@@ -224,4 +224,97 @@ class ReservationAndGuestApiMockMvcTest {
         val promoted = bookingRepository.findById(bookingTwoId).orElseThrow()
         assertThat(promoted.status).isEqualTo(ReservationStatus.CONFIRMED)
     }
+
+    @Test
+    fun crewCanToggleSeasonHouseGuestAndDefaultIsEnabled() {
+        val captain = createAccount("Guest Toggle Captain")
+        val member = createAccount("Guest Toggle Member")
+        val crew = crewRepository.save(
+            CoreCrew(
+                name = "Guest Toggle Crew",
+                status = CrewStatus.ACTIVE,
+                seasonHouseActive = true,
+                dailyCapacity = 5,
+                capacityLimited = true,
+                reservationPeriodLimitDays = 30,
+                crewPinHash = "hash",
+                crewPin = "5678"
+            )
+        )
+        val joinedAt = LocalDateTime.now().minusDays(5)
+        membershipRepository.save(
+            CrewMembership(
+                crew = crew, account = captain, role = CrewRole.CREW_CAPTAIN,
+                managerAccess = true, status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
+            )
+        )
+        membershipRepository.save(
+            CrewMembership(
+                crew = crew, account = member, role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
+            )
+        )
+
+        // Default is enabled
+        mockMvc.perform(
+            get("/api/crews/${crew.id}")
+                .header("Authorization", bearer(member))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.seasonHouseGuestEnabled").value(true))
+
+        val guestResult = mockMvc.perform(
+            post("/api/guests")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"Toggle Guest","phoneNumber":"010-9999-8888"}""")
+        )
+            .andExpect(status().isCreated)
+            .andReturn()
+        val guestId = objectMapper.readTree(guestResult.response.contentAsString).path("data").path("id").asLong()
+
+        // Disable season house guest bookings
+        mockMvc.perform(
+            patch("/api/crews/${crew.id}/info")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"seasonHouseGuestEnabled":false}""")
+        ).andExpect(status().isOk)
+
+        mockMvc.perform(
+            get("/api/crews/${crew.id}")
+                .header("Authorization", bearer(member))
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.seasonHouseGuestEnabled").value(false))
+
+        val targetDate = LocalDate.now().plusDays(4)
+        mockMvc.perform(
+            post("/api/crews/${crew.id}/reservations")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"dates":["$targetDate"],"guestId":$guestId,"stayPolicyVersion":1}""")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.results[0].success").value(false))
+            .andExpect(jsonPath("$.data.results[0].message").value("시즌방 게스트 예약이 비활성화된 크루입니다."))
+
+        // Re-enable season house guest bookings
+        mockMvc.perform(
+            patch("/api/crews/${crew.id}/info")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"seasonHouseGuestEnabled":true}""")
+        ).andExpect(status().isOk)
+
+        mockMvc.perform(
+            post("/api/crews/${crew.id}/reservations")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"dates":["$targetDate"],"guestId":$guestId,"stayPolicyVersion":1}""")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.results[0].success").value(true))
+            .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+    }
 }
