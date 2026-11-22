@@ -183,6 +183,48 @@ class GuestInvitationApiMockMvcTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.length()").value(2))
+
+        // Create a third link, then disable seasonHouseGuestEnabled -> blocks both new link creation and redemption without consuming.
+        val thirdToken = objectMapper.readTree(
+            mockMvc.perform(
+                post("/api/guest-invitations")
+                    .header("Authorization", bearer(member))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"targetType":"SEASON","crewId":${crew.id}}""")
+            ).andExpect(status().isOk).andReturn().response.contentAsString
+        ).path("data").path("token").stringValue()
+
+        crew.seasonHouseGuestEnabled = false
+        crewRepository.save(crew)
+
+        mockMvc.perform(
+            post("/api/guest-invitations")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"targetType":"SEASON","crewId":${crew.id}}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value("시즌방 게스트 예약이 비활성화된 크루입니다."))
+
+        mockMvc.perform(
+            post("/api/guest-invitations/redeem")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"token":"$thirdToken"}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value("시즌방 게스트 예약이 비활성화된 크루입니다."))
+
+        // Re-enabling allows the unconsumed third link to be redeemed once.
+        crew.seasonHouseGuestEnabled = true
+        crewRepository.save(crew)
+
+        mockMvc.perform(
+            post("/api/guest-invitations/redeem")
+                .header("Authorization", bearer(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"token":"$thirdToken"}""")
+        ).andExpect(status().isOk)
     }
 
     @Test

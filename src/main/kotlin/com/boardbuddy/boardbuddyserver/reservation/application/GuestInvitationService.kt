@@ -153,6 +153,9 @@ class GuestInvitationService(
                 if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED || !crew.seasonHouseActive) {
                     throw IllegalStateException("현재 이 크루의 시즌방 게스트 예약을 이용할 수 없습니다.")
                 }
+                if (!crew.seasonHouseGuestEnabled) {
+                    throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
+                }
                 val activeMember = memberships.existsByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
                 if (!activeMember) {
                     throw ForbiddenException("시즌방 게스트 예약은 해당 크루의 부원이 대신 접수할 수 있어요. 크루 운영진이나 초대한 부원에게 요청해 주세요.")
@@ -196,6 +199,9 @@ class GuestInvitationService(
         }
         if (requireSeasonActive && !crew.seasonHouseActive) {
             throw IllegalStateException("시즌방이 활성화된 크루에서만 시즌방 게스트 초대 링크를 만들 수 있습니다.")
+        }
+        if (requireSeasonActive && !crew.seasonHouseGuestEnabled) {
+            throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
         }
         val activeMember = memberships.existsByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
         if (!activeMember) {
