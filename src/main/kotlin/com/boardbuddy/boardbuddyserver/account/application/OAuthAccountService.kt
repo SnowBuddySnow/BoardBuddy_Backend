@@ -15,6 +15,16 @@ class OAuthAccountService(
     private val jwtService: FoundationJwtService
 ) {
 
+    fun loginWithAuthorizationCode(
+        provider: SocialLoginProvider,
+        code: String,
+        state: String? = null,
+        redirectUri: String? = null
+    ): OAuthLoginResult {
+        val providerAccessToken = oauthProviderClient.exchangeAuthorizationCode(provider, code, state, redirectUri)
+        return login(provider, providerAccessToken)
+    }
+
     fun login(provider: SocialLoginProvider, providerAccessToken: String): OAuthLoginResult {
         val userInfo = oauthProviderClient.fetchUserInfo(provider, providerAccessToken)
         var account = accountService.registerOrFindSocialAccount(

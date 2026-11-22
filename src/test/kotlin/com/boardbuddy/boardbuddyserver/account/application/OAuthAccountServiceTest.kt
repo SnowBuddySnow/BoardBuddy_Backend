@@ -135,6 +135,34 @@ class OAuthAccountServiceTest {
         assertThat(oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1").signupPrefill).isNull()
     }
 
+    @Test
+    fun naverAuthorizationCodeLoginCreatesAndReusesAccountWithPrefillForPendingOnly() {
+        val first = oauthAccountService.loginWithAuthorizationCode(
+            SocialLoginProvider.NAVER,
+            "naver-auth-code-1",
+            "naver-state-1"
+        )
+
+        assertThat(first.provider).isEqualTo(SocialLoginProvider.NAVER)
+        assertThat(first.status).isEqualTo(AccountStatus.PENDING_PROFILE)
+        assertThat(first.signupPrefill?.name).isEqualTo("네이버 실명")
+        assertThat(first.signupPrefill?.phoneNumber).isEqualTo("+821011112222")
+        assertThat(first.signupPrefill?.gender).isEqualTo(ProfileGender.MALE)
+
+        val account = accountRepository.findById(first.accountId!!).orElseThrow()
+        account.activate()
+        accountRepository.saveAndFlush(account)
+
+        val second = oauthAccountService.loginWithAuthorizationCode(
+            SocialLoginProvider.NAVER,
+            "naver-auth-code-1",
+            "naver-state-1"
+        )
+        assertThat(second.accountId).isEqualTo(first.accountId)
+        assertThat(second.signupPrefill).isNull()
+        assertThat(socialIdentityRepository.findByProviderAndProviderUserId(SocialLoginProvider.NAVER, "naver-user-1")).isPresent
+    }
+
     @TestConfiguration
     @EnableConfigurationProperties(FoundationAuthProperties::class)
     class OAuthAccountServiceTestConfig {
@@ -172,8 +200,31 @@ class OAuthAccountServiceTest {
                     "shared-provider-id",
                     "shared-naver@example.com",
                     null
+                ),
+                "naver-exchanged-token-1" to OAuthProviderUserInfo(
+                    SocialLoginProvider.NAVER,
+                    "naver-user-1",
+                    "naver@example.com",
+                    "https://example.com/naver.png",
+                    com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPrefill(
+                        "네이버 실명",
+                        "+821011112222",
+                        ProfileGender.MALE
+                    )
                 )
             )
+        }
+
+        override fun exchangeAuthorizationCode(
+            provider: SocialLoginProvider,
+            code: String,
+            state: String?,
+            redirectUri: String?
+        ): String {
+            if (provider == SocialLoginProvider.NAVER && code == "naver-auth-code-1" && state == "naver-state-1") {
+                return "naver-exchanged-token-1"
+            }
+            throw IllegalStateException("Unexpected authorization code")
         }
 
         override fun fetchUserInfo(provider: SocialLoginProvider, accessToken: String): OAuthProviderUserInfo {
