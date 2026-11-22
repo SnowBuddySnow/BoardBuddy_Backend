@@ -68,6 +68,9 @@ class CoreCrew(
     @Column(name = "season_house_active", nullable = false)
     var seasonHouseActive: Boolean = true,
 
+    @Column(name = "season_house_guest_enabled", nullable = false)
+    var seasonHouseGuestEnabled: Boolean = true,
+
     @Column(name = "teaching_enabled", nullable = false)
     var teachingEnabled: Boolean = false,
 

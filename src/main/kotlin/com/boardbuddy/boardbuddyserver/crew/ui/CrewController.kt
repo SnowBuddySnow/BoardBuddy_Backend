@@ -204,6 +204,7 @@ class CrewController(
         val isCapacityLimited: Boolean? = null,
         val schoolVerificationRequired: Boolean? = null,
         val verifiedSchoolAutoJoinEnabled: Boolean? = null,
+        val seasonHouseGuestEnabled: Boolean? = null,
         val teachingEnabled: Boolean? = null,
         val reservationWindowDays: Int? = null,
         val reservationAlwaysOpen: Boolean? = null
@@ -220,6 +221,7 @@ class CrewController(
                 capacityLimited = isCapacityLimited,
                 schoolVerificationRequired = schoolVerificationRequired,
                 verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled,
+                seasonHouseGuestEnabled = seasonHouseGuestEnabled,
                 teachingEnabled = teachingEnabled,
                 reservationWindowDays = reservationWindowDays,
                 reservationAlwaysOpen = reservationAlwaysOpen
