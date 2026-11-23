@@ -3,6 +3,8 @@ package com.boardbuddy.boardbuddyserver.account.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationChallenge
+import com.boardbuddy.boardbuddyserver.account.domain.School
+import com.boardbuddy.boardbuddyserver.account.domain.SchoolEmailVerificationChallenge
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
@@ -10,6 +12,8 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import jakarta.annotation.Resource
@@ -43,6 +47,9 @@ class PhoneVerificationServiceTest {
     @Resource lateinit var socialIdentities: SocialIdentityRepository
     @Resource lateinit var phoneIdentities: VerifiedPhoneIdentityRepository
     @Resource lateinit var challenges: PhoneVerificationChallengeRepository
+    @Resource lateinit var schoolEmailChallenges: SchoolEmailVerificationChallengeRepository
+    @Resource lateinit var schools: SchoolRepository
+    @Resource lateinit var refreshTokenService: RefreshTokenService
     @Resource lateinit var authProperties: FoundationAuthProperties
 
     @BeforeEach
@@ -119,15 +126,81 @@ class PhoneVerificationServiceTest {
             )
         )
         val pending = account(SocialLoginProvider.NAVER, "naver-new", AccountStatus.PENDING_PROFILE)
+        val pendingRefreshToken = refreshTokenService.issue(pending.id!!)
+        val school = schools.saveAndFlush(School(name = "통합대학교"))
+        schoolEmailChallenges.saveAndFlush(
+            SchoolEmailVerificationChallenge(
+                id = "school-challenge-pending-1",
+                account = pending,
+                school = school,
+                email = "student@merge.ac.kr",
+                codeHash = "0".repeat(64),
+                tokenHash = "1".repeat(64),
+                expiresAt = LocalDateTime.now().plusMinutes(15)
+            )
+        )
 
         val started = service.start(pending.id!!, "010-3456-7890")
         val result = service.confirm(pending.id!!, started.challengeId, sender.lastCode)
 
         assertThat(result.resolution).isEqualTo(PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT)
         assertThat(result.accountId).isEqualTo(existing.id)
+        assertThat(result.linkedProviders).containsExactly(SocialLoginProvider.KAKAO, SocialLoginProvider.NAVER)
         assertThat(accounts.findById(pending.id!!)).isEmpty
+        assertThat(schoolEmailChallenges.findAllByAccountIdOrderByCreatedAtAsc(pending.id!!)).isEmpty()
+        assertThatThrownBy { refreshTokenService.rotate(pendingRefreshToken) }
+            .isInstanceOf(InvalidRefreshTokenException::class.java)
         assertThat(socialIdentities.findByProviderAndProviderUserId(SocialLoginProvider.NAVER, "naver-new"))
             .get().extracting { identity -> identity.account.id }.isEqualTo(existing.id)
+        assertThat(socialIdentities.findByProviderAndProviderUserId(SocialLoginProvider.KAKAO, "kakao-existing"))
+            .get().extracting { identity -> identity.account.id }.isEqualTo(existing.id)
+        assertThat(phoneIdentities.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun matchingPhoneAlsoLinksNewKakaoLoginIntoExistingNaverAccount() {
+        val existing = account(SocialLoginProvider.NAVER, "naver-existing", AccountStatus.ACTIVE)
+        phoneIdentities.saveAndFlush(
+            VerifiedPhoneIdentity(
+                account = existing,
+                normalizedPhoneNumber = "+821067890123",
+                verifiedAt = LocalDateTime.now()
+            )
+        )
+        val pending = account(SocialLoginProvider.KAKAO, "kakao-second", AccountStatus.PENDING_PROFILE)
+        refreshTokenService.issue(pending.id!!)
+
+        val started = service.start(pending.id!!, "010-6789-0123")
+        val result = service.confirm(pending.id!!, started.challengeId, sender.lastCode)
+
+        assertThat(result.resolution).isEqualTo(PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT)
+        assertThat(result.accountId).isEqualTo(existing.id)
+        assertThat(result.linkedProviders).containsExactly(SocialLoginProvider.KAKAO, SocialLoginProvider.NAVER)
+        assertThat(accounts.findById(pending.id!!)).isEmpty
+        assertThat(socialIdentities.findAllByAccountId(existing.id!!)).hasSize(2)
+    }
+
+    @Test
+    fun matchingPhoneMergesPendingSecondProviderIntoExistingPendingAccount() {
+        val firstPending = account(SocialLoginProvider.KAKAO, "kakao-pending", AccountStatus.PENDING_PROFILE)
+        phoneIdentities.saveAndFlush(
+            VerifiedPhoneIdentity(
+                account = firstPending,
+                normalizedPhoneNumber = "+821078901234",
+                verifiedAt = LocalDateTime.now()
+            )
+        )
+        val secondPending = account(SocialLoginProvider.NAVER, "naver-pending", AccountStatus.PENDING_PROFILE)
+        refreshTokenService.issue(secondPending.id!!)
+
+        val started = service.start(secondPending.id!!, "010-7890-1234")
+        val result = service.confirm(secondPending.id!!, started.challengeId, sender.lastCode)
+
+        assertThat(result.resolution).isEqualTo(PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT)
+        assertThat(result.accountId).isEqualTo(firstPending.id)
+        assertThat(result.status).isEqualTo(AccountStatus.PENDING_PROFILE)
+        assertThat(result.linkedProviders).containsExactly(SocialLoginProvider.KAKAO, SocialLoginProvider.NAVER)
+        assertThat(accounts.findById(secondPending.id!!)).isEmpty
     }
 
     private fun account(provider: SocialLoginProvider, providerId: String, status: AccountStatus): Account {

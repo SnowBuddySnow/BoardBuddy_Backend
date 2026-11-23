@@ -9,6 +9,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import org.springframework.stereotype.Service
@@ -29,6 +30,7 @@ class PhoneVerificationService(
     private val socialIdentityRepository: SocialIdentityRepository,
     private val phoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val challengeRepository: PhoneVerificationChallengeRepository,
+    private val schoolEmailChallengeRepository: SchoolEmailVerificationChallengeRepository,
     private val sender: PhoneVerificationSender,
     private val authProperties: FoundationAuthProperties,
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
@@ -119,13 +121,18 @@ class PhoneVerificationService(
             resolution = PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT
         }
         challenge.markConsumed(now)
+        val linkedProviders = socialIdentityRepository.findAllByAccountId(resolved.id!!)
+            .map { it.provider }
+            .distinct()
+            .sortedBy { it.ordinal }
         return PhoneVerificationResult(
             resolution,
             resolved.id,
             resolved.status,
             resolved.userType,
             jwtService.generateAccessToken(resolved.id),
-            refreshTokenService.issue(resolved.id!!)
+            refreshTokenService.issue(resolved.id!!),
+            linkedProviders
         )
     }
 
@@ -139,16 +146,22 @@ class PhoneVerificationService(
         if (target.status == AccountStatus.PENDING_PROFILE && accountProfileRepository.existsById(target.id!!)) {
             throw IllegalStateException("Inconsistent pending account requires review")
         }
-        val sourceIdentities = socialIdentityRepository.findAllByAccountId(source.id!!)
+        val sourceId = source.id!!
+        val targetId = target.id!!
+        val sourceIdentities = socialIdentityRepository.findAllByAccountId(sourceId)
         for (identity in sourceIdentities) {
-            if (socialIdentityRepository.existsByAccountIdAndProvider(target.id!!, identity.provider)) {
+            if (socialIdentityRepository.existsByAccountIdAndProvider(targetId, identity.provider)) {
                 throw IllegalStateException("Existing account already has this login provider")
             }
             identity.reassignTo(target)
         }
         socialIdentityRepository.saveAll(sourceIdentities)
         socialIdentityRepository.flush()
+        schoolEmailChallengeRepository.deleteAllByAccountId(sourceId)
+        schoolEmailChallengeRepository.flush()
+        refreshTokenService.deleteAllForAccount(sourceId)
         accountRepository.delete(source)
+        accountRepository.flush()
         return target
     }
 

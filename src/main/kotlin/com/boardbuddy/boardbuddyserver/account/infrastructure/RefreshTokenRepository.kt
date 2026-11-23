@@ -13,9 +13,13 @@ interface RefreshSessionRepository : JpaRepository<RefreshSession, String> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select session from RefreshSession session where session.id = :id")
     fun findForUpdate(@Param("id") id: String): Optional<RefreshSession>
+
+    fun findAllByAccountId(accountId: Long): List<RefreshSession>
 }
 
 interface RefreshTokenRepository : JpaRepository<RefreshToken, String> {
     @Query("select token.session.id from RefreshToken token where token.tokenHash = :hash")
     fun sessionIdForHash(@Param("hash") hash: String): Optional<String>
+
+    fun deleteAllBySessionIdIn(sessionIds: Collection<String>)
 }
