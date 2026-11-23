@@ -80,6 +80,7 @@ tasks.register('integrationTest', Test) {
 
     useJUnitPlatform()
     include '**/*IntegrationTest.class'
+    maxHeapSize = '2g'
     shouldRunAfter tasks.named('test')
 }
 
