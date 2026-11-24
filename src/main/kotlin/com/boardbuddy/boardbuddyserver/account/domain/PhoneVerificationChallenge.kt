@@ -2,6 +2,8 @@ package com.boardbuddy.boardbuddyserver.account.domain
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.Version
@@ -16,8 +18,15 @@ class PhoneVerificationChallenge(
     @Column(length = 36)
     var id: String,
 
-    @Column(name = "requested_account_id", nullable = false)
-    var requestedAccountId: Long,
+    @Enumerated(EnumType.STRING)
+    @Column(name = "purpose", nullable = false, length = 30)
+    var purpose: PhoneVerificationPurpose = PhoneVerificationPurpose.ACCOUNT_SIGNUP,
+
+    @Column(name = "requested_account_id")
+    var requestedAccountId: Long? = null,
+
+    @Column(name = "guest_invitation_id", length = 36)
+    var guestInvitationId: String? = null,
 
     @Column(name = "normalized_phone_number", nullable = false, length = 20)
     var normalizedPhoneNumber: String,

@@ -533,13 +533,14 @@ class EventsController(
         val joinPolicy: JoinPolicy,
         @field:NotNull
         val organizerGroupId: Long,
-        val capacityLimited: Boolean? = null
+        val capacityLimited: Boolean? = null,
+        val showOnSeasonCalendar: Boolean? = null
     ) {
         fun toCommand(): EventService.CreateEventCommand {
             return EventService.CreateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, capacityLimited
+                organizerGroupId, capacityLimited, showOnSeasonCalendar
             )
         }
     }
@@ -567,13 +568,14 @@ class EventsController(
         val joinPolicy: JoinPolicy?,
         val organizerGroupId: Long?,
         val status: EventStatus?,
-        val capacityLimited: Boolean? = null
+        val capacityLimited: Boolean? = null,
+        val showOnSeasonCalendar: Boolean? = null
     ) {
         fun toCommand(): EventService.UpdateEventCommand {
             return EventService.UpdateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, status, capacityLimited
+                organizerGroupId, status, capacityLimited, showOnSeasonCalendar
             )
         }
     }
@@ -750,7 +752,8 @@ class EventsController(
         val groupizeEnabled: Boolean = false,
         val parentEventId: Long? = null,
         val parentEventTitle: String? = null,
-        val groupizeAdmissionAllowed: Boolean? = null
+        val groupizeAdmissionAllowed: Boolean? = null,
+        val showOnSeasonCalendar: Boolean = false
     ) {
         companion object {
             fun from(
@@ -792,7 +795,8 @@ class EventsController(
                     groupizeEnabled = event.groupizeEnabled,
                     parentEventId = event.parentEvent?.id,
                     parentEventTitle = event.parentEvent?.title,
-                    groupizeAdmissionAllowed = groupizeAdmissionAllowed
+                    groupizeAdmissionAllowed = groupizeAdmissionAllowed,
+                    showOnSeasonCalendar = event.showOnSeasonCalendar
                 )
             }
         }

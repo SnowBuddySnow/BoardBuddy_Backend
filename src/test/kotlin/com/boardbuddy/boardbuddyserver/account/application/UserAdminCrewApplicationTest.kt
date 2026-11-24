@@ -37,7 +37,7 @@ class UserAdminCrewApplicationTest {
     private val user = Account(id = 12L, status = AccountStatus.ACTIVE)
     private val crew = CoreCrew(id = 5L, name = "대기 크루", status = CrewStatus.ACTIVE,
         dailyCapacity = 10, capacityLimited = true, reservationPeriodLimitDays = 7,
-        crewPin = "1234", crewPinHash = "hash", schoolVerificationRequired = true)
+        crewPin = "1234", crewPinHash = "hash")
     private val pending = MembershipApplication(id = 7L, account = user, crew = crew,
         status = MembershipApplicationStatus.PENDING, createdAt = LocalDateTime.now(clock).minusDays(1))
 

@@ -94,7 +94,6 @@ class CrewAutoJoinServiceTest {
     @EnumSource(UniversityVerificationStatus::class, names = ["NOT_VERIFIED", "PENDING"])
     fun unverifiedApplicantsFallBackToReviewEvenWithLegacyRestriction(status: UniversityVerificationStatus) {
         account.universityVerificationStatus = status
-        crew.schoolVerificationRequired = true
         prepareJoin()
         assertPending()
         verifyNoInteractions(profiles)
@@ -188,7 +187,6 @@ class CrewAutoJoinServiceTest {
     fun managerCanApproveAnUnverifiedFallbackApplication() {
         val manager = member(CrewRole.CREW_MANAGER)
         prepareManager(CrewRole.CREW_MANAGER, manager)
-        crew.schoolVerificationRequired = true
         val applicant = Account(id = 2, status = AccountStatus.ACTIVE)
         val pending = MembershipApplication(id = 3, account = applicant, crew = crew, status = MembershipApplicationStatus.PENDING)
         whenever(applications.findApplicantId(3, 11)).thenReturn(2)

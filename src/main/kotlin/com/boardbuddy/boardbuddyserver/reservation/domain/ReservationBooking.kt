@@ -1,7 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.domain
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
-import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -54,15 +53,19 @@ class ReservationBooking(
     @JoinColumn(name = "requested_by_account_id", nullable = false)
     var requestedByAccount: Account,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "guest_invitation_id")
+    var guestInvitation: GuestInvitation? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "member_season_pass_id")
+    var memberSeasonPass: SeasonPass? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     var status: ReservationStatus,
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "payment_status", length = 20)
-    var paymentStatus: PaymentStatus? = null,
-
-    @Column(name = "manager_memo", length = 1000)
+    @Column(name = "manager_memo", length = 500)
     var managerMemo: String? = null,
 
     @Column(name = "stay_policy_version")
@@ -85,6 +88,13 @@ class ReservationBooking(
 
     @Column(name = "waitlist_position")
     var waitlistPosition: Int? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "approved_by_account_id")
+    var approvedByAccount: Account? = null,
+
+    @Column(name = "approved_at")
+    var approvedAt: LocalDateTime? = null,
 
     @Column(name = "confirmed_at")
     var confirmedAt: LocalDateTime? = null,
@@ -114,7 +124,7 @@ class ReservationBooking(
 ) : PublicCodeEntity() {
 
     fun isActive(): Boolean {
-        return this.status != ReservationStatus.CANCELED
+        return this.status != ReservationStatus.CANCELED && this.status != ReservationStatus.REJECTED
     }
 
     fun isConfirmed(): Boolean {
@@ -123,6 +133,17 @@ class ReservationBooking(
 
     fun isWaiting(): Boolean {
         return this.status == ReservationStatus.WAITING
+    }
+
+    fun isPendingApproval(): Boolean {
+        return this.status == ReservationStatus.PENDING_APPROVAL
+    }
+
+    fun markPendingApproval() {
+        this.status = ReservationStatus.PENDING_APPROVAL
+        this.confirmedAt = null
+        this.waitingAt = null
+        this.waitlistPosition = null
     }
 
     fun markConfirmed(now: LocalDateTime) {
@@ -138,6 +159,21 @@ class ReservationBooking(
         this.waitingAt = now
     }
 
+    fun approve(approver: Account, now: LocalDateTime) {
+        require(this.status == ReservationStatus.PENDING_APPROVAL) { "승인 대기 상태의 예약만 승인할 수 있습니다." }
+        this.approvedByAccount = approver
+        this.approvedAt = now
+    }
+
+    fun reject(approver: Account, now: LocalDateTime) {
+        require(this.status == ReservationStatus.PENDING_APPROVAL) { "승인 대기 상태의 예약만 반려할 수 있습니다." }
+        this.status = ReservationStatus.REJECTED
+        this.approvedByAccount = approver
+        this.approvedAt = now
+        this.canceledAt = now
+        this.waitlistPosition = null
+    }
+
     fun promote(now: LocalDateTime) {
         this.status = ReservationStatus.CONFIRMED
         this.promotedAt = now
@@ -146,7 +182,7 @@ class ReservationBooking(
     }
 
     fun cancel(now: LocalDateTime) {
-        if (this.status == ReservationStatus.CANCELED) {
+        if (!isActive()) {
             throw IllegalStateException("Reservation is already canceled")
         }
         this.status = ReservationStatus.CANCELED
@@ -154,8 +190,7 @@ class ReservationBooking(
         this.waitlistPosition = null
     }
 
-    fun updateManagementDetails(paymentStatus: PaymentStatus?, managerMemo: String?) {
-        this.paymentStatus = paymentStatus
+    fun updateManagerMemo(managerMemo: String?) {
         this.managerMemo = if (managerMemo.isNullOrBlank()) null else managerMemo.trim()
     }
 

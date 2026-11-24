@@ -1,0 +1,654 @@
+package com.boardbuddy.boardbuddyserver.reservation.application
+
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMemberManagerNote
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMemberManagerNoteRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassPlan
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayCharge
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeKind
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassPlanRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.text.Collator
+import java.time.Clock
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.util.Locale
+
+@Service
+class SeasonHouseMatrixService(
+    private val access: SeasonPassService,
+    private val crewRepository: CoreCrewRepository,
+    private val membershipRepository: CrewMembershipRepository,
+    private val profileRepository: AccountProfileRepository,
+    private val accountRepository: AccountRepository,
+    private val dayRepository: ReservationDayRepository,
+    private val bookingRepository: ReservationBookingRepository,
+    private val passPlanRepository: SeasonPassPlanRepository,
+    private val passRepository: SeasonPassRepository,
+    private val chargeRepository: StayChargeRepository,
+    private val noteRepository: CrewMemberManagerNoteRepository,
+    private val eventRepository: EventRepository,
+    private val auditRepository: ManagerActionLogRepository,
+    private val clock: Clock
+) {
+    private val koreanCollator: Collator = Collator.getInstance(Locale.KOREAN)
+
+    @Transactional(readOnly = true)
+    fun getMatrix(managerId: Long, crewId: Long, from: LocalDate, to: LocalDate): MatrixView {
+        access.requireManager(managerId, crewId)
+        require(!from.isAfter(to)) { "시작일은 종료일보다 이후일 수 없습니다." }
+        require(!from.plusDays(62).isBefore(to)) { "조회 기간은 최대 62일까지 지원합니다." }
+
+        val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        val policy = crew.requirePolicy()
+        val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(ReservationBookingService.KST).toLocalDateTime()
+
+        val daysList = mutableListOf<LocalDate>()
+        var cursor = from
+        while (!cursor.isAfter(to)) {
+            daysList.add(cursor)
+            cursor = cursor.plusDays(1)
+        }
+
+        val reservationDays = dayRepository.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, from, to)
+        val bookingsByDate = reservationDays.associate { it.reservationDate to it.bookings.filter { b -> b.isActive() } }
+        val allActiveBookings = bookingsByDate.values.flatten()
+
+        // Active memberships & Korean alphabetical sort
+        val activeMemberships = membershipRepository.findAllByCrewIdAndStatus(crewId, CrewMembershipStatus.ACTIVE)
+        val memberAccountIds = activeMemberships.mapNotNull { it.account.id }
+        val requesterAccountIds = allActiveBookings.mapNotNull { it.requestedByAccount.id }
+        val allAccountIds = (memberAccountIds + requesterAccountIds).toSet()
+        val profilesByAccountId = if (allAccountIds.isEmpty()) emptyMap()
+        else profileRepository.findByAccountIdIn(allAccountIds).associateBy { it.accountId }
+
+        // Passes + Pass Charges + Reservation Charges
+        val membershipIds = activeMemberships.mapNotNull { it.id }
+        val passesByMembership = if (membershipIds.isEmpty()) emptyMap()
+        else passRepository.findAllByMembershipIdInOrderByStartsOnDesc(membershipIds).groupBy { it.membership.id!! }
+
+        val activePassByMembership = membershipIds.associateWith { mId ->
+            val list = passesByMembership[mId].orEmpty()
+            val today = nowKst.toLocalDate()
+            list.firstOrNull { today >= it.startsOn && today <= it.endsOn }
+                ?: list.filter { it.startsOn > today }.minByOrNull { it.startsOn }
+                ?: list.firstOrNull()
+        }
+
+        val passUsageByKey = if (membershipIds.isEmpty()) emptyMap()
+        else bookingRepository.summarizePassUsage(crewId, membershipIds).associateBy { it.accountId to it.startsOn }
+
+        val activePassIds = activePassByMembership.values.mapNotNull { it?.id }
+        val passChargesByPassId = if (activePassIds.isEmpty()) emptyMap()
+        else chargeRepository.findAllByMemberSeasonPassIdIn(activePassIds).associateBy { it.memberSeasonPass!!.id!! }
+
+        val bookingIds = allActiveBookings.mapNotNull { it.id }
+        val stayChargesByReservationId = if (bookingIds.isEmpty()) emptyMap()
+        else chargeRepository.findAllByReservationIdIn(bookingIds).associateBy { it.reservation!!.id!! }
+
+        // Private manager notes (1.6) — manager-only endpoint
+        val notesByMembership = if (membershipIds.isEmpty()) emptyMap()
+        else noteRepository.findAllByMembershipIdInAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(membershipIds)
+            .groupBy { it.membership.id!! }
+
+        // Member rows sorted in Korean alphabetical (가나다) order
+        val memberBookingsByAccount = allActiveBookings
+            .filter { it.participantAccount != null }
+            .groupBy { it.participantAccount!!.id!! }
+
+        val memberRows = activeMemberships.map { membership ->
+            val accountId = membership.account.id!!
+            val profile = profilesByAccountId[accountId]
+            val name = profile?.displayName ?: "회원 #$accountId"
+            val pass = activePassByMembership[membership.id!!]
+            val passUsage = pass?.let { passUsageByKey[accountId to it.startsOn] }
+            val committed = passUsage?.committed ?: 0L
+            val completed = passUsage?.completed ?: 0L
+            val passCharge = pass?.id?.let { passChargesByPassId[it] }
+            val notes = notesByMembership[membership.id!!].orEmpty()
+            val penaltyTotal = notes.sumOf { it.penaltyDelta }
+
+            val cells = memberBookingsByAccount[accountId].orEmpty().associate { b ->
+                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id])
+            }
+
+            MemberMatrixRow(
+                membershipId = membership.id!!,
+                accountId = accountId,
+                name = name,
+                studentNumber = profile?.studentNumber,
+                role = membership.role.name,
+                pass = pass?.let {
+                    PassCellSummary(
+                        passId = it.id!!,
+                        planId = it.plan?.id,
+                        name = it.name,
+                        startsOn = it.startsOn,
+                        endsOn = it.endsOn,
+                        totalNights = it.totalNights,
+                        usedNights = completed,
+                        reservedNights = (committed - completed).coerceAtLeast(0),
+                        remainingNights = it.totalNights?.let { total -> (total.toLong() - committed).coerceAtLeast(0) },
+                        perNightFeeKrw = it.perNightFeeKrw,
+                        passCharge = passCharge?.let { c -> ChargeView.from(c) }
+                    )
+                },
+                penaltyPoints = penaltyTotal,
+                noteCount = notes.size,
+                latestNotePreview = notes.firstOrNull()?.content,
+                cells = cells
+            )
+        }.sortedWith { a, b -> koreanCollator.compare(a.name, b.name) }
+
+        // External guest rows (1.5) — sorted in Korean alphabetical (가나다) order
+        val guestBookingsByGuest = allActiveBookings
+            .filter { it.guest != null }
+            .groupBy { it.guest!! }
+
+        val guestRows = guestBookingsByGuest.entries.map { (guest, bookings) ->
+            val latestBooking = bookings.maxByOrNull { it.createdAt ?: LocalDateTime.MIN }
+            val inviterId = latestBooking?.requestedByAccount?.id
+            val inviterName = inviterId?.let { profilesByAccountId[it]?.displayName } ?: "크루원"
+            val cells = bookings.associate { b ->
+                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id])
+            }
+            GuestMatrixRow(
+                guestId = guest.id!!,
+                guestCode = guest.publicCode ?: "",
+                name = guest.name,
+                maskedPhone = maskPhone(guest.normalizedPhoneNumber),
+                phoneVerifiedAt = guest.phoneVerifiedAt,
+                invitedByName = inviterName,
+                cells = cells
+            )
+        }.sortedWith { a, b -> koreanCollator.compare(a.name, b.name) }
+
+        // Internal all-season events overlapping the matrix window (1.4)
+        val internalEvents = eventRepository.findSeasonCalendarEvents(
+            crewId = crewId,
+            fromStart = from.atStartOfDay(),
+            toEnd = to.plusDays(1).atStartOfDay().minusNanos(1)
+        ).map { ev ->
+            CalendarEventBanner(
+                eventId = ev.id!!,
+                publicCode = ev.publicCode ?: "",
+                title = ev.title,
+                activityType = ev.activityType,
+                startsAt = ev.startsAt,
+                endsAt = ev.endsAt ?: ev.startsAt
+            )
+        }
+
+        val dayColumns = daysList.map { date ->
+            val dayBookings = bookingsByDate[date].orEmpty()
+            val cutoffKst = policy.cancelCutoffDateTimeKst(date)
+            MatrixDayColumn(
+                date = date,
+                pastCutoff = !nowKst.isBefore(cutoffKst),
+                cancelCutoffAtKst = cutoffKst,
+                confirmedCount = dayBookings.count { it.isConfirmed() },
+                confirmedGuestCount = dayBookings.count { it.isConfirmed() && it.guest != null },
+                waitingCount = dayBookings.count { it.isWaiting() },
+                pendingApprovalCount = dayBookings.count { it.isPendingApproval() }
+            )
+        }
+
+        val passPlans = passPlanRepository.findAllByCrewIdOrderByActiveDescStartsOnDescIdDesc(crewId)
+            .map { PassPlanView.from(it) }
+
+        return MatrixView(
+            crewId = crewId,
+            crewName = crew.name,
+            from = from,
+            to = to,
+            serverNowKst = nowKst,
+            policy = PolicyView.from(policy),
+            passPlans = passPlans,
+            days = dayColumns,
+            internalEvents = internalEvents,
+            members = memberRows,
+            guests = guestRows
+        )
+    }
+
+    @Transactional
+    fun updatePolicy(managerId: Long, crewId: Long, command: UpdatePolicyCommand): PolicyView {
+        access.requireManager(managerId, crewId)
+        val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        val policy = crew.requirePolicy()
+
+        command.active?.let { policy.active = it }
+        command.dailyCapacity?.let { require(it > 0) { "일일 정원은 1명 이상이어야 합니다." }; policy.dailyCapacity = it }
+        command.capacityLimited?.let { policy.capacityLimited = it }
+        command.teachingEnabled?.let { policy.teachingEnabled = it }
+        if (command.alwaysOpen == true) {
+            policy.openDayOfWeek = null
+            policy.openTimeKst = null
+        } else {
+            if (command.openDayOfWeek != null || command.openTimeKst != null) {
+                require(command.openDayOfWeek != null && command.openTimeKst != null) {
+                    "자동 오픈 요일과 시각을 함께 지정해 주세요."
+                }
+                policy.openDayOfWeek = command.openDayOfWeek
+                policy.openTimeKst = command.openTimeKst
+            }
+        }
+        command.openOffsetDays?.let { require(it >= 0) { "사전 오픈 일수는 0 이상이어야 합니다." }; policy.openOffsetDays = it }
+        command.bookingWindowDays?.let { require(it in 0..366) { "예약 가능 기간은 0~366일이어야 합니다." }; policy.bookingWindowDays = it }
+        command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; policy.cancelCutoffDayOffset = it }
+        command.cancelCutoffTimeKst?.let { policy.cancelCutoffTimeKst = it }
+        command.guestEnabled?.let { policy.guestEnabled = it }
+        command.guestApprovalMode?.let { policy.guestApprovalMode = it }
+        if (command.clearGuestDailyCapacity) {
+            policy.guestDailyCapacity = null
+        } else if (command.guestDailyCapacity != null) {
+            require(command.guestDailyCapacity in 0..policy.dailyCapacity) { "게스트 일일 정원은 0 이상 일일 총 정원 이하이어야 합니다." }
+            policy.guestDailyCapacity = command.guestDailyCapacity
+        }
+        command.guestPerNightFeeKrw?.let { require(it >= 0) { "게스트 1박 요금은 0원 이상이어야 합니다." }; policy.guestPerNightFeeKrw = it }
+        policy.updatedByAccountId = managerId
+        crewRepository.saveAndFlush(crew)
+
+        auditRepository.save(
+            ManagerActionLog(
+                managerAccount = accountRepository.getReferenceById(managerId),
+                targetAccount = null,
+                actionType = "SEASON_HOUSE_POLICY_UPDATED",
+                reason = "crew=$crewId open=${policy.openDayOfWeek}@${policy.openTimeKst} cutoff=${policy.cancelCutoffDayOffset}d/${policy.cancelCutoffTimeKst} guest=${policy.guestApprovalMode}/${policy.guestDailyCapacity}"
+            )
+        )
+        return PolicyView.from(policy)
+    }
+
+    @Transactional(readOnly = true)
+    fun listPassPlans(managerId: Long, crewId: Long): List<PassPlanView> {
+        access.requireManager(managerId, crewId)
+        return passPlanRepository.findAllByCrewIdOrderByActiveDescStartsOnDescIdDesc(crewId).map { PassPlanView.from(it) }
+    }
+
+    @Transactional
+    fun createPassPlan(managerId: Long, crewId: Long, command: CreatePassPlanCommand): PassPlanView {
+        access.requireManager(managerId, crewId)
+        require(command.name.isNotBlank() && command.name.length <= 60) { "이용권 이름을 확인해 주세요." }
+        require(!command.startsOn.isAfter(command.endsOn)) { "시작일은 종료일보다 이전이어야 합니다." }
+        require(command.totalNights == null || command.totalNights in 1..366) { "이용 가능 박수는 1~366박 사이여야 합니다." }
+        require(command.passFeeKrw >= 0 && command.perNightFeeKrw >= 0) { "금액은 0원 이상이어야 합니다." }
+        val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        val saved = passPlanRepository.save(
+            SeasonPassPlan(
+                crew = crew,
+                name = command.name.trim(),
+                startsOn = command.startsOn,
+                endsOn = command.endsOn,
+                totalNights = command.totalNights,
+                passFeeKrw = command.passFeeKrw,
+                perNightFeeKrw = command.perNightFeeKrw,
+                active = true
+            )
+        )
+        return PassPlanView.from(saved)
+    }
+
+    @Transactional
+    fun upsertCharge(managerId: Long, crewId: Long, command: UpsertChargeCommand): ChargeView {
+        access.requireManager(managerId, crewId)
+        val verifier = accountRepository.findById(managerId).orElseThrow { ResourceNotFoundException("Account not found") }
+        val now = LocalDateTime.now(clock)
+
+        val charge = when (command.chargeKind) {
+            StayChargeKind.PASS_FEE -> {
+                val passId = command.memberSeasonPassId ?: throw IllegalArgumentException("memberSeasonPassId가 필요합니다.")
+                val pass = passRepository.findById(passId).orElseThrow { ResourceNotFoundException("Season pass not found") }
+                require(pass.membership.crew.id == crewId) { "해당 크루의 이용권이 아닙니다." }
+                chargeRepository.findByMemberSeasonPassId(passId).orElseGet {
+                    StayCharge(
+                        chargeKind = StayChargeKind.PASS_FEE,
+                        memberSeasonPass = pass,
+                        amountKrw = command.amountKrw ?: pass.plan?.passFeeKrw ?: 0
+                    )
+                }
+            }
+            StayChargeKind.STAY_USAGE_FEE -> {
+                val resId = command.reservationId ?: throw IllegalArgumentException("reservationId가 필요합니다.")
+                val booking = bookingRepository.findById(resId).orElseThrow { ResourceNotFoundException("Reservation not found") }
+                require(booking.reservationDay.crew.id == crewId) { "해당 크루의 예약이 아닙니다." }
+                chargeRepository.findByReservationId(resId).orElseGet {
+                    StayCharge(
+                        chargeKind = StayChargeKind.STAY_USAGE_FEE,
+                        reservation = booking,
+                        amountKrw = command.amountKrw
+                            ?: if (booking.guest != null) booking.reservationDay.crew.requirePolicy().guestPerNightFeeKrw
+                            else booking.memberSeasonPass?.perNightFeeKrw ?: 0
+                    )
+                }
+            }
+        }
+
+        charge.updateSettlement(
+            amountKrw = command.amountKrw,
+            paymentStatus = command.paymentStatus,
+            depositorName = command.depositorName,
+            note = command.note,
+            verifier = verifier,
+            now = now
+        )
+        val saved = chargeRepository.save(charge)
+        return ChargeView.from(saved)
+    }
+
+    @Transactional(readOnly = true)
+    fun listMemberNotes(managerId: Long, crewId: Long, membershipId: Long): List<ManagerNoteView> {
+        access.requireManager(managerId, crewId)
+        val membership = membershipRepository.findById(membershipId).orElseThrow { ResourceNotFoundException("Membership not found") }
+        require(membership.crew.id == crewId) { "해당 크루의 멤버십이 아닙니다." }
+        val notes = noteRepository.findAllByMembershipIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(membershipId)
+        val authorIds = notes.mapNotNull { it.author.id }.toSet()
+        val authorNames = if (authorIds.isEmpty()) emptyMap()
+        else profileRepository.findByAccountIdIn(authorIds).associate { it.accountId to it.displayName }
+        return notes.map { ManagerNoteView.from(it, authorNames[it.author.id] ?: "운영진") }
+    }
+
+    @Transactional
+    fun addMemberNote(managerId: Long, crewId: Long, membershipId: Long, command: AddManagerNoteCommand): ManagerNoteView {
+        access.requireManager(managerId, crewId)
+        require(command.content.isNotBlank() && command.content.length <= 1000) { "메모 내용을 1~1000자 이내로 입력해 주세요." }
+        require(command.penaltyDelta in -10..10) { "벌점 증감은 -10~10 사이여야 합니다." }
+        val membership = membershipRepository.findById(membershipId).orElseThrow { ResourceNotFoundException("Membership not found") }
+        require(membership.crew.id == crewId) { "해당 크루의 멤버십이 아닙니다." }
+        val author = accountRepository.findById(managerId).orElseThrow { ResourceNotFoundException("Account not found") }
+        val saved = noteRepository.save(
+            CrewMemberManagerNote(
+                membership = membership,
+                category = command.category,
+                occurredOn = command.occurredOn,
+                penaltyDelta = command.penaltyDelta,
+                content = command.content.trim(),
+                author = author
+            )
+        )
+        val authorName = profileRepository.findByAccount(author).orElse(null)?.displayName ?: "운영진"
+        return ManagerNoteView.from(saved, authorName)
+    }
+
+    @Transactional
+    fun deleteMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long) {
+        access.requireManager(managerId, crewId)
+        val note = noteRepository.findById(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
+        require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
+        note.softDelete(LocalDateTime.now(clock))
+        noteRepository.save(note)
+    }
+
+    private fun toCellView(booking: ReservationBooking, charge: StayCharge?): MatrixCellView {
+        return MatrixCellView(
+            reservationId = booking.id!!,
+            status = booking.status,
+            stayCompleted = booking.stayCompleted,
+            waitlistPosition = booking.waitlistPosition,
+            teachingRequested = booking.teachingRequested,
+            managerMemo = booking.managerMemo,
+            usageCharge = charge?.let { ChargeView.from(it) }
+        )
+    }
+
+    private fun maskPhone(normalized: String): String {
+        val digits = normalized.replace(Regex("\\D"), "")
+        return if (digits.length >= 4) "010-****-${digits.takeLast(4)}" else "****"
+    }
+
+    data class UpdatePolicyCommand(
+        val active: Boolean? = null,
+        val dailyCapacity: Int? = null,
+        val capacityLimited: Boolean? = null,
+        val teachingEnabled: Boolean? = null,
+        val alwaysOpen: Boolean? = null,
+        val openDayOfWeek: DayOfWeek? = null,
+        val openTimeKst: LocalTime? = null,
+        val openOffsetDays: Int? = null,
+        val bookingWindowDays: Int? = null,
+        val cancelCutoffDayOffset: Int? = null,
+        val cancelCutoffTimeKst: LocalTime? = null,
+        val guestEnabled: Boolean? = null,
+        val guestApprovalMode: GuestApprovalMode? = null,
+        val guestDailyCapacity: Int? = null,
+        val clearGuestDailyCapacity: Boolean = false,
+        val guestPerNightFeeKrw: Int? = null
+    )
+
+    data class CreatePassPlanCommand(
+        val name: String,
+        val startsOn: LocalDate,
+        val endsOn: LocalDate,
+        val totalNights: Int?,
+        val passFeeKrw: Int = 0,
+        val perNightFeeKrw: Int = 0
+    )
+
+    data class UpsertChargeCommand(
+        val chargeKind: StayChargeKind,
+        val memberSeasonPassId: Long? = null,
+        val reservationId: Long? = null,
+        val amountKrw: Int? = null,
+        val paymentStatus: StayChargeStatus,
+        val depositorName: String? = null,
+        val note: String? = null
+    )
+
+    data class AddManagerNoteCommand(
+        val category: ManagerNoteCategory = ManagerNoteCategory.GENERAL,
+        val occurredOn: LocalDate? = null,
+        val penaltyDelta: Int = 0,
+        val content: String
+    )
+
+    data class PolicyView(
+        val active: Boolean,
+        val dailyCapacity: Int,
+        val capacityLimited: Boolean,
+        val teachingEnabled: Boolean,
+        val openDayOfWeek: DayOfWeek?,
+        val openTimeKst: LocalTime?,
+        val openOffsetDays: Int,
+        val bookingWindowDays: Int,
+        val cancelCutoffDayOffset: Int,
+        val cancelCutoffTimeKst: LocalTime,
+        val guestEnabled: Boolean,
+        val guestApprovalMode: GuestApprovalMode,
+        val guestDailyCapacity: Int?,
+        val guestPerNightFeeKrw: Int
+    ) {
+        companion object {
+            fun from(p: com.boardbuddy.boardbuddyserver.crew.domain.SeasonHousePolicy) = PolicyView(
+                active = p.active,
+                dailyCapacity = p.dailyCapacity,
+                capacityLimited = p.capacityLimited,
+                teachingEnabled = p.teachingEnabled,
+                openDayOfWeek = p.openDayOfWeek,
+                openTimeKst = p.openTimeKst,
+                openOffsetDays = p.openOffsetDays,
+                bookingWindowDays = p.bookingWindowDays,
+                cancelCutoffDayOffset = p.cancelCutoffDayOffset,
+                cancelCutoffTimeKst = p.cancelCutoffTimeKst,
+                guestEnabled = p.guestEnabled,
+                guestApprovalMode = p.guestApprovalMode,
+                guestDailyCapacity = p.guestDailyCapacity,
+                guestPerNightFeeKrw = p.guestPerNightFeeKrw
+            )
+        }
+    }
+
+    data class PassPlanView(
+        val id: Long,
+        val name: String,
+        val startsOn: LocalDate,
+        val endsOn: LocalDate,
+        val totalNights: Int?,
+        val passFeeKrw: Int,
+        val perNightFeeKrw: Int,
+        val active: Boolean
+    ) {
+        companion object {
+            fun from(p: SeasonPassPlan) = PassPlanView(
+                id = p.id!!,
+                name = p.name,
+                startsOn = p.startsOn,
+                endsOn = p.endsOn,
+                totalNights = p.totalNights,
+                passFeeKrw = p.passFeeKrw,
+                perNightFeeKrw = p.perNightFeeKrw,
+                active = p.active
+            )
+        }
+    }
+
+    data class ChargeView(
+        val id: Long,
+        val chargeKind: StayChargeKind,
+        val memberSeasonPassId: Long?,
+        val reservationId: Long?,
+        val amountKrw: Int,
+        val paymentStatus: StayChargeStatus,
+        val depositorName: String?,
+        val paidAt: LocalDateTime?,
+        val note: String?
+    ) {
+        companion object {
+            fun from(c: StayCharge) = ChargeView(
+                id = c.id!!,
+                chargeKind = c.chargeKind,
+                memberSeasonPassId = c.memberSeasonPass?.id,
+                reservationId = c.reservation?.id,
+                amountKrw = c.amountKrw,
+                paymentStatus = c.paymentStatus,
+                depositorName = c.depositorName,
+                paidAt = c.paidAt,
+                note = c.note
+            )
+        }
+    }
+
+    data class ManagerNoteView(
+        val id: Long,
+        val membershipId: Long,
+        val category: ManagerNoteCategory,
+        val occurredOn: LocalDate?,
+        val penaltyDelta: Int,
+        val content: String,
+        val authorName: String,
+        val createdAt: LocalDateTime?
+    ) {
+        companion object {
+            fun from(n: CrewMemberManagerNote, authorName: String) = ManagerNoteView(
+                id = n.id!!,
+                membershipId = n.membership.id!!,
+                category = n.category,
+                occurredOn = n.occurredOn,
+                penaltyDelta = n.penaltyDelta,
+                content = n.content,
+                authorName = authorName,
+                createdAt = n.createdAt
+            )
+        }
+    }
+
+    data class PassCellSummary(
+        val passId: Long,
+        val planId: Long?,
+        val name: String,
+        val startsOn: LocalDate,
+        val endsOn: LocalDate,
+        val totalNights: Int?,
+        val usedNights: Long,
+        val reservedNights: Long,
+        val remainingNights: Long?,
+        val perNightFeeKrw: Int,
+        val passCharge: ChargeView?
+    )
+
+    data class MatrixCellView(
+        val reservationId: Long,
+        val status: ReservationStatus,
+        val stayCompleted: Boolean,
+        val waitlistPosition: Int?,
+        val teachingRequested: Boolean,
+        val managerMemo: String?,
+        val usageCharge: ChargeView?
+    )
+
+    data class MemberMatrixRow(
+        val membershipId: Long,
+        val accountId: Long,
+        val name: String,
+        val studentNumber: String?,
+        val role: String,
+        val pass: PassCellSummary?,
+        val penaltyPoints: Int,
+        val noteCount: Int,
+        val latestNotePreview: String?,
+        val cells: Map<String, MatrixCellView>
+    )
+
+    data class GuestMatrixRow(
+        val guestId: Long,
+        val guestCode: String,
+        val name: String,
+        val maskedPhone: String,
+        val phoneVerifiedAt: LocalDateTime,
+        val invitedByName: String,
+        val cells: Map<String, MatrixCellView>
+    )
+
+    data class CalendarEventBanner(
+        val eventId: Long,
+        val publicCode: String,
+        val title: String,
+        val activityType: String?,
+        val startsAt: LocalDateTime,
+        val endsAt: LocalDateTime
+    )
+
+    data class MatrixDayColumn(
+        val date: LocalDate,
+        val pastCutoff: Boolean,
+        val cancelCutoffAtKst: LocalDateTime,
+        val confirmedCount: Int,
+        val confirmedGuestCount: Int,
+        val waitingCount: Int,
+        val pendingApprovalCount: Int
+    )
+
+    data class MatrixView(
+        val crewId: Long,
+        val crewName: String,
+        val from: LocalDate,
+        val to: LocalDate,
+        val serverNowKst: LocalDateTime,
+        val policy: PolicyView,
+        val passPlans: List<PassPlanView>,
+        val days: List<MatrixDayColumn>,
+        val internalEvents: List<CalendarEventBanner>,
+        val members: List<MemberMatrixRow>,
+        val guests: List<GuestMatrixRow>
+    )
+}

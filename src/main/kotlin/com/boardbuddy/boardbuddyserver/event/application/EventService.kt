@@ -355,6 +355,8 @@ class EventService(
             joinPolicy = command.joinPolicy,
             createdByUserId = user.id!!,
             organizerGroup = group,
+            hostCrew = organizerGroupService.getCrewSnapshot(group.id!!).singleOrNull()?.crew,
+            showOnSeasonCalendar = command.showOnSeasonCalendar ?: false,
             capacityLimited = command.capacityLimited ?: true
         )
 
@@ -436,6 +438,7 @@ class EventService(
             else participantRepository.countCapacityOccupyingByEventId(eventId)
         require(!limited || command.capacity >= occupied) { "Capacity is below the current participant count" }
         event.capacityLimited = limited
+        command.showOnSeasonCalendar?.let { event.showOnSeasonCalendar = it }
         var group = event.organizerGroup
         if (command.organizerGroupId != null && command.organizerGroupId != group.id) {
             group = organizerGroupService.requireGroup(command.organizerGroupId)
@@ -797,7 +800,8 @@ class EventService(
         val visibilityType: VisibilityType,
         val joinPolicy: JoinPolicy,
         val organizerGroupId: Long,
-        val capacityLimited: Boolean? = null
+        val capacityLimited: Boolean? = null,
+        val showOnSeasonCalendar: Boolean? = null
     )
 
     data class UpdateEventCommand(
@@ -817,7 +821,8 @@ class EventService(
         val joinPolicy: JoinPolicy?,
         val organizerGroupId: Long?,
         val status: EventStatus?,
-        val capacityLimited: Boolean? = null
+        val capacityLimited: Boolean? = null,
+        val showOnSeasonCalendar: Boolean? = null
     ) {
         fun isStatusOnly(): Boolean {
             return status != null &&
@@ -835,7 +840,7 @@ class EventService(
                 kusbfAssociated == null &&
                 visibilityType == null &&
                 joinPolicy == null &&
-                organizerGroupId == null && capacityLimited == null
+                organizerGroupId == null && capacityLimited == null && showOnSeasonCalendar == null
         }
     }
 }

@@ -5,9 +5,15 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 interface NotificationMessageRepository : JpaRepository<NotificationMessage, Long> {
+    fun findByContextCrewIdAndContextDateOrderByIdDesc(
+        contextCrewId: Long,
+        contextDate: LocalDate,
+        pageable: Pageable
+    ): List<NotificationMessage>
     @Query(
         value = """
         select distinct n.* from notification_messages n

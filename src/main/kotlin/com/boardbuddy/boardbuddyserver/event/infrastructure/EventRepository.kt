@@ -56,4 +56,20 @@ interface EventRepository : JpaRepository<Event, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select event from Event event where event.id = :eventId")
     fun findByIdForUpdate(@Param("eventId") eventId: Long): Optional<Event>
+
+    @Query("""
+        select distinct event from Event event
+        where event.showOnSeasonCalendar = true
+          and event.status <> com.boardbuddy.boardbuddyserver.event.domain.EventStatus.CANCELLED
+          and (event.hostCrew.id = :crewId
+               or exists (select allowed.id from EventAllowedCrew allowed where allowed.event = event and allowed.crew.id = :crewId))
+          and event.startsAt <= :toEnd
+          and coalesce(event.endsAt, event.startsAt) >= :fromStart
+        order by event.startsAt asc, event.id asc
+    """)
+    fun findSeasonCalendarEvents(
+        @Param("crewId") crewId: Long,
+        @Param("fromStart") fromStart: java.time.LocalDateTime,
+        @Param("toEnd") toEnd: java.time.LocalDateTime
+    ): List<Event>
 }

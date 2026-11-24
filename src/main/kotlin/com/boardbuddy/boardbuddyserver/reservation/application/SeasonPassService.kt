@@ -42,6 +42,13 @@ class SeasonPassService(
         return pass.totalNights?.let { bookings.countPassCommitted(crewId, accountId, pass.startsOn, pass.endsOn) < it } ?: true
     }
 
+    fun findActivePassForDate(crewId: Long, accountId: Long, date: LocalDate): SeasonPass? {
+        val membership = memberships.findAllByAccountIdAndStatus(accountId, CrewMembershipStatus.ACTIVE)
+            .firstOrNull { it.crew.id == crewId } ?: return null
+        return passes.findAllByMembershipIdOrderByStartsOnDesc(membership.id!!)
+            .firstOrNull { date >= it.startsOn && date <= it.endsOn }
+    }
+
     @Transactional(readOnly = true)
     fun summary(viewerId: Long, crewId: Long, accountId: Long): Summary {
         if (viewerId != accountId) requireManager(viewerId, crewId)
