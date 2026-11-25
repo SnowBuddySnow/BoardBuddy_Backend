@@ -73,7 +73,6 @@ class CrewAutoJoinIntegrationTest {
     @Test
     fun unverifiedStudentFallsBackToReviewAndCanBeManuallyApproved() {
         val (student, crew) = fixture(UniversityVerificationStatus.NOT_VERIFIED, autoJoin = true)
-        crew.schoolVerificationRequired = true
         crews.saveAndFlush(crew)
         apply(student, crew).andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("PENDING"))
         val pending = applications.findAllByAccountOrderByCreatedAtDesc(student).single()
@@ -91,10 +90,8 @@ class CrewAutoJoinIntegrationTest {
     @Test
     fun defaultPauseAllowsUnverifiedApplicationAndApprovalForEverySchoolDespiteSavedRequirements() {
         val (student, crew) = fixture(UniversityVerificationStatus.NOT_VERIFIED, autoJoin = false)
-        crew.schoolVerificationRequired = true
         crews.saveAndFlush(crew)
         val (_, anotherSchoolCrew) = fixture(UniversityVerificationStatus.NOT_VERIFIED, autoJoin = false)
-        anotherSchoolCrew.schoolVerificationRequired = true
         crews.saveAndFlush(anotherSchoolCrew)
         mvc.perform(get("/api/crews/${crew.id}").header("Authorization", bearer(student)))
             .andExpect(status().isForbidden)
@@ -113,12 +110,12 @@ class CrewAutoJoinIntegrationTest {
         assertThat(memberships.findByAccountAndStatus(student, CrewMembershipStatus.ACTIVE)).isPresent()
         assertThat(accounts.findById(student.id!!).orElseThrow().universityVerificationStatus)
             .isEqualTo(UniversityVerificationStatus.NOT_VERIFIED)
-        assertThat(crews.findById(crew.id!!).orElseThrow().schoolVerificationRequired).isTrue()
+        assertThat(crews.findById(crew.id!!).orElseThrow().isSchoolVerificationRequired()).isFalse()
         mvc.perform(get("/api/crews/${crew.id}").header("Authorization", bearer(student)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.schoolVerificationRequired").value(false))
             .andExpect(jsonPath("$.data.schoolVerificationEnforcementEnabled").value(false))
-            .andExpect(jsonPath("$.data.configuredSchoolVerificationRequired").value(true))
+            .andExpect(jsonPath("$.data.configuredSchoolVerificationRequired").value(false))
     }
 
     @Test

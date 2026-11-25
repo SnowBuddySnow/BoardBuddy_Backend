@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationChallenge
+import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationPurpose
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -129,6 +130,82 @@ class PhoneVerificationService(
         )
     }
 
+    @Transactional
+    fun startGuestVerification(phoneNumber: String, guestInvitationId: String? = null): ChallengeStarted {
+        val normalized = normalizeKoreanMobile(phoneNumber)
+        enforceGuestPhoneRequestLimits(normalized)
+
+        val id = UUID.randomUUID().toString()
+        val code = generateCode(secureRandom)
+        val ttl = authProperties.phoneVerification.codeTtlSeconds
+        val challenge = PhoneVerificationChallenge(
+            id = id,
+            purpose = PhoneVerificationPurpose.GUEST_SEASON_BOOKING,
+            requestedAccountId = null,
+            guestInvitationId = guestInvitationId,
+            normalizedPhoneNumber = normalized,
+            codeHash = hash(id, code),
+            expiresAt = LocalDateTime.now().plusSeconds(ttl)
+        )
+        challengeRepository.save(challenge)
+        sender.sendVerificationCode(normalized, code)
+        return ChallengeStarted(
+            id,
+            ttl,
+            authProperties.phoneVerification.minRequestIntervalSeconds
+        )
+    }
+
+    @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
+    fun confirmGuestVerification(challengeId: String, code: String?): GuestPhoneVerified {
+        val challenge = challengeRepository.findById(challengeId)
+            .orElseThrow { IllegalArgumentException("Phone verification challenge not found") }
+        require(challenge.purpose == PhoneVerificationPurpose.GUEST_SEASON_BOOKING) {
+            "Guest verification challenge is required"
+        }
+        val now = LocalDateTime.now()
+        if (challenge.consumedAt != null || challenge.verifiedAt != null) {
+            throw IllegalStateException("Phone verification challenge has already been used")
+        }
+        if (challenge.expiresAt.isBefore(now)) {
+            throw IllegalStateException("Phone verification code has expired")
+        }
+        if (challenge.failedAttempts >= authProperties.phoneVerification.maxAttempts) {
+            throw IllegalStateException("Phone verification attempts exceeded")
+        }
+        if (code == null || !MessageDigest.isEqual(
+                challenge.codeHash.toByteArray(StandardCharsets.US_ASCII),
+                hash(challengeId, code.trim()).toByteArray(StandardCharsets.US_ASCII)
+            )
+        ) {
+            challenge.recordFailedAttempt()
+            throw InvalidPhoneVerificationCodeException()
+        }
+        challenge.markVerified(now)
+        challenge.markConsumed(now)
+        return GuestPhoneVerified(
+            challengeId = challenge.id,
+            normalizedPhoneNumber = challenge.normalizedPhoneNumber,
+            verifiedAt = now,
+            guestInvitationId = challenge.guestInvitationId
+        )
+    }
+
+    private fun enforceGuestPhoneRequestLimits(normalizedPhoneNumber: String) {
+        val properties = authProperties.phoneVerification
+        val now = LocalDateTime.now()
+        val dailyLimit = properties.maxRequestsPerDay
+        if (challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, now.minusDays(1)) >= dailyLimit) {
+            throw IllegalStateException("Phone verification is limited to $dailyLimit requests per day")
+        }
+        val intervalSeconds = properties.minRequestIntervalSeconds
+        if (intervalSeconds > 0 &&
+            challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, now.minusSeconds(intervalSeconds.toLong())) > 0
+        ) {
+            throw IllegalStateException("Wait $intervalSeconds seconds before requesting another verification code")
+        }
+    }
+
     private fun consolidatePendingAccount(source: Account, target: Account): Account {
         if (source.status != AccountStatus.PENDING_PROFILE || accountProfileRepository.existsById(source.id!!)) {
             throw IllegalStateException("Active accounts require a reviewed account merge")
@@ -189,6 +266,13 @@ class PhoneVerificationService(
         val challengeId: String,
         val expiresInSeconds: Long,
         val retryAfterSeconds: Int
+    )
+
+    data class GuestPhoneVerified(
+        val challengeId: String,
+        val normalizedPhoneNumber: String,
+        val verifiedAt: LocalDateTime,
+        val guestInvitationId: String?
     )
 
     companion object {

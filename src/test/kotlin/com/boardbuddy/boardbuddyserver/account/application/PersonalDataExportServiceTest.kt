@@ -31,6 +31,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.StrikeRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationAccountTargetRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationReceiptRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -58,6 +59,7 @@ class PersonalDataExportServiceTest {
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var crewEventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var bookingRepository: ReservationBookingRepository
+    @Mock lateinit var stayChargeRepository: StayChargeRepository
     @Mock lateinit var participantRepository: EventParticipantRepository
     @Mock lateinit var consentRepository: EventParticipantConsentRepository
     @Mock lateinit var consentDraftRepository: EventParticipantConsentDraftRepository
@@ -87,6 +89,7 @@ class PersonalDataExportServiceTest {
             applicationRepository,
             crewEventManagerAssignmentRepository,
             bookingRepository,
+            stayChargeRepository,
             participantRepository,
             consentRepository,
             consentDraftRepository,

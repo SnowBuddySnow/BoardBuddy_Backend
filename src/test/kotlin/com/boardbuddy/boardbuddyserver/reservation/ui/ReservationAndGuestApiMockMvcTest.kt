@@ -7,6 +7,11 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import org.mockito.kotlin.argumentCaptor
+import org.mockito.kotlin.atLeastOnce
+import org.mockito.kotlin.verify
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
@@ -60,6 +65,33 @@ class ReservationAndGuestApiMockMvcTest {
     @Autowired private lateinit var membershipRepository: CrewMembershipRepository
     @Autowired private lateinit var reservationDayRepository: ReservationDayRepository
     @Autowired private lateinit var bookingRepository: ReservationBookingRepository
+    @MockitoBean private lateinit var phoneVerificationSender: PhoneVerificationSender
+
+    private fun verifyAndRegisterGuest(bearerHeader: String, name: String, phone: String): Long {
+        val startResult = mockMvc.perform(
+            post("/api/guests/phone-verifications")
+                .header("Authorization", bearerHeader)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"phoneNumber":"$phone"}""")
+        )
+            .andExpect(status().isAccepted)
+            .andReturn()
+        val challengeId = objectMapper.readTree(startResult.response.contentAsString).path("data").path("challengeId").asText()
+        val phoneCaptor = argumentCaptor<String>()
+        val codeCaptor = argumentCaptor<String>()
+        verify(phoneVerificationSender, atLeastOnce()).sendVerificationCode(phoneCaptor.capture(), codeCaptor.capture())
+        val code = codeCaptor.lastValue
+
+        val confirmResult = mockMvc.perform(
+            post("/api/guests/phone-verifications/$challengeId/confirm")
+                .header("Authorization", bearerHeader)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"name":"$name","code":"$code"}""")
+        )
+            .andExpect(status().isOk)
+            .andReturn()
+        return objectMapper.readTree(confirmResult.response.contentAsString).path("data").path("id").asLong()
+    }
 
     private fun bearer(account: Account): String = "Bearer ${jwtService.generateAccessToken(account.id)}"
 
@@ -70,22 +102,20 @@ class ReservationAndGuestApiMockMvcTest {
     }
 
     @Test
-    fun guestRegistrationNormalizesPhoneAndIsIdempotent() {
+    fun guestRegistrationRequiresPhoneOtpNormalizesPhoneAndIsIdempotent() {
         val member = createAccount("Host")
 
-        val first = mockMvc.perform(
+        // Unverified guest registration without OTP challenge is rejected (1.5)
+        mockMvc.perform(
             post("/api/guests")
                 .header("Authorization", bearer(member))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"name":"  Kim Guest ","phoneNumber":"010-1234-5678"}""")
-        )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.name").value("Kim Guest"))
-            .andExpect(jsonPath("$.data.phoneNumber").value("01012345678"))
-            .andReturn()
+        ).andExpect(status().isBadRequest)
 
-        val guestId = objectMapper.readTree(first.response.contentAsString).path("data").path("id").asLong()
+        val guestId = verifyAndRegisterGuest(bearer(member), "  Kim Guest ", "010-1234-5678")
 
+        // Once phone-verified, repeat lookup/registration with formatting variants is idempotent
         mockMvc.perform(
             post("/api/guests")
                 .header("Authorization", bearer(member))
@@ -94,6 +124,7 @@ class ReservationAndGuestApiMockMvcTest {
         )
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.id").value(guestId))
+            .andExpect(jsonPath("$.data.phoneNumber").value("+821012345678"))
 
         mockMvc.perform(
             post("/api/guests")
@@ -187,13 +218,15 @@ class ReservationAndGuestApiMockMvcTest {
                 .content(memberMemoBody)
         ).andExpect(status().isBadRequest)
 
-        // Changing paymentStatus on a non-guest member reservation is rejected
+        // 1.3: Regular crew members can also record per-reservation actual usage fee (실제 이용금)
         mockMvc.perform(
             patch("/api/crews/${crew.id}/reservations/$bookingOneId/management")
                 .header("Authorization", bearer(captain))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"paymentStatus":"PAID","managerMemo":"Not a guest"}""")
-        ).andExpect(status().isBadRequest)
+                .content("""{"paymentStatus":"PAID","managerMemo":"Actual usage fee paid"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
 
         mockMvc.perform(
             patch("/api/crews/${crew.id}/reservations/$bookingOneId/management")
@@ -263,15 +296,7 @@ class ReservationAndGuestApiMockMvcTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.seasonHouseGuestEnabled").value(true))
 
-        val guestResult = mockMvc.perform(
-            post("/api/guests")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"Toggle Guest","phoneNumber":"010-9999-8888"}""")
-        )
-            .andExpect(status().isCreated)
-            .andReturn()
-        val guestId = objectMapper.readTree(guestResult.response.contentAsString).path("data").path("id").asLong()
+        val guestId = verifyAndRegisterGuest(bearer(member), "Toggle Guest", "010-9999-8888")
 
         // Disable season house guest bookings
         mockMvc.perform(

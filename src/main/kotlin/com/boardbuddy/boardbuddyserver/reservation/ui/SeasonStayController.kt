@@ -50,13 +50,13 @@ class SeasonStayController(private val passes: SeasonPassService, private val an
 
     @PostMapping("/announcements")
     fun send(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @Valid @RequestBody request: AnnouncementRequest) =
-        ApiResponse.success(201, "Stay announcement sent", announcements.send(accountId, crewId, request.date, request.requestKey, request.title, request.body))
+        ApiResponse.success(201, "Stay announcement sent", announcements.send(accountId, crewId, request.date, request.title, request.body))
 
     data class PassRequest(@field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, @field:Min(1) @field:Max(366) val totalNights: Int?)
     data class AssignmentRequest(@field:NotEmpty @field:Size(max = 50) val memberIds: List<Long>,
         @field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null,
         @field:Min(1) @field:Max(366) val totalNights: Int?)
     data class CompletionRequest(val completed: Boolean)
-    data class AnnouncementRequest(val date: LocalDate, @field:Size(min = 16, max = 80) val requestKey: String,
+    data class AnnouncementRequest(val date: LocalDate, val requestKey: String? = null,
         @field:NotBlank @field:Size(max = 120) val title: String, @field:NotBlank @field:Size(max = 1000) val body: String)
 }

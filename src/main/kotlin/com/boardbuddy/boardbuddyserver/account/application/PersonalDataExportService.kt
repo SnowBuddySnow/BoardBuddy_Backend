@@ -23,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.StrikeRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationAccountTargetRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationReceiptRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -40,6 +41,7 @@ class PersonalDataExportService(
     private val applicationRepository: MembershipApplicationRepository,
     private val crewEventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val bookingRepository: ReservationBookingRepository,
+    private val stayChargeRepository: StayChargeRepository,
     private val participantRepository: EventParticipantRepository,
     private val consentRepository: EventParticipantConsentRepository,
     private val consentDraftRepository: EventParticipantConsentDraftRepository,
@@ -156,24 +158,33 @@ class PersonalDataExportService(
                     it.createdAt
                 )
             },
-            reservations = bookingRepository.findAllPersonalBookings(accountId).map {
-                ReservationData(
-                    it.publicCode ?: "",
-                    it.reservationDay.crew.publicCode ?: "",
-                    it.reservationDay.crew.name,
-                    it.reservationDay.reservationDate.toString(),
-                    it.status.name,
-                    it.paymentStatus?.name,
-                    it.managerMemo,
-                    it.teachingRequested,
-                    it.waitlistPosition,
-                    it.confirmedAt,
-                    it.waitingAt,
-                    it.promotedAt,
-                    it.canceledAt,
-                    it.createdAt,
-                    it.updatedAt
-                )
+            reservations = run {
+                val personalBookings = bookingRepository.findAllPersonalBookings(accountId)
+                val chargesByReservation = if (personalBookings.isEmpty()) {
+                    emptyMap()
+                } else {
+                    stayChargeRepository.findAllByReservationIdIn(personalBookings.mapNotNull { it.id })
+                        .associateBy { it.reservation?.id }
+                }
+                personalBookings.map {
+                    ReservationData(
+                        it.publicCode ?: "",
+                        it.reservationDay.crew.publicCode ?: "",
+                        it.reservationDay.crew.name,
+                        it.reservationDay.reservationDate.toString(),
+                        it.status.name,
+                        chargesByReservation[it.id]?.paymentStatus?.name,
+                        it.managerMemo,
+                        it.teachingRequested,
+                        it.waitlistPosition,
+                        it.confirmedAt,
+                        it.waitingAt,
+                        it.promotedAt,
+                        it.canceledAt,
+                        it.createdAt,
+                        it.updatedAt
+                    )
+                }
             },
             eventParticipations = participants.map { participant ->
                 val consents = consentRepository.findByParticipantIdOrderByConsentItemDisplayOrderAsc(participant.id!!)

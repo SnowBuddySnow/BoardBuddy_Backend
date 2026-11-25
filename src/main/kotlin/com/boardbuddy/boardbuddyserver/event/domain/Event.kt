@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.domain
 
 import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -119,6 +120,13 @@ class Event(
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "organizer_group_id", nullable = false)
     var organizerGroup: EventOrganizerGroup,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "host_crew_id")
+    var hostCrew: CoreCrew? = null,
+
+    @Column(name = "show_on_season_calendar", nullable = false)
+    var showOnSeasonCalendar: Boolean = false,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_event_id")

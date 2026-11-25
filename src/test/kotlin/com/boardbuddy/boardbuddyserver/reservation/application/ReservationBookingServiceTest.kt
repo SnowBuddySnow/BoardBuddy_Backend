@@ -353,14 +353,20 @@ class ReservationBookingServiceTest {
         val member = saveMember(crew)
         val manager = saveMember(crew, CrewRole.CREW_MANAGER)
         val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
-        val guest = reservationGuestRepository.save(ReservationGuest(name = "테스트 게스트", phoneNumber = "010-0000-0000"))
+        val guest = reservationGuestRepository.save(
+            ReservationGuest(
+                name = "테스트 게스트",
+                normalizedPhoneNumber = "+821000000000",
+                phoneVerifiedAt = LocalDateTime.now(FIXED_CLOCK)
+            )
+        )
         val result = reservationBookingService.reserveGuest(member.id!!, crew.id!!, reservationDate, guest.id!!, stayPolicyVersion = 1)
 
-        val updated = reservationBookingService.updateReservationManagementDetails(
+        val (updated, updatedPayment) = reservationBookingService.updateReservationManagementDetails(
             manager.id!!, crew.id!!, result.reservationId!!, PaymentStatus.PAID, "입금 확인"
         )
 
-        assertThat(updated.paymentStatus).isEqualTo(PaymentStatus.PAID)
+        assertThat(updatedPayment).isEqualTo(PaymentStatus.PAID)
         assertThat(updated.managerMemo).isEqualTo("입금 확인")
         val managerView = reservationBookingService.getReservationDay(manager.id!!, crew.id!!, reservationDate)
         assertThat(managerView.canManageReservations).isTrue()
@@ -382,12 +388,11 @@ class ReservationBookingServiceTest {
 
         reservationBookingService.updateReservationManagementDetails(manager.id!!, crew.id!!, result.reservationId!!, null, null)
         val cleared = reservationBookingRepository.findById(result.reservationId!!).orElseThrow()
-        assertThat(cleared.paymentStatus).isNull()
         assertThat(cleared.managerMemo).isNull()
+        // 1.3: Regular crew members can also track per-reservation actual usage fee (실제 이용금)
         val own = reservationBookingService.reserveMember(member.id!!, crew.id!!, reservationDate.plusDays(1), stayPolicyVersion = 1)
-        assertThatThrownBy { reservationBookingService.updateReservationManagementDetails(manager.id!!,crew.id!!,own.reservationId!!,PaymentStatus.PAID,null) }
-            .isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("게스트")
-        reservationBookingService.updateReservationManagementDetails(manager.id!!,crew.id!!,own.reservationId!!,null,"부원 메모")
+        val (_, ownPayment) = reservationBookingService.updateReservationManagementDetails(manager.id!!, crew.id!!, own.reservationId!!, PaymentStatus.PAID, "부원 실제 이용금 확인")
+        assertThat(ownPayment).isEqualTo(PaymentStatus.PAID)
     }
 
     @Test
@@ -491,10 +496,13 @@ class ReservationBookingServiceTest {
     }
 
     private fun saveGuest(name: String, phoneNumber: String): ReservationGuest {
+        val seq = SEQUENCE.incrementAndGet()
+        val suffix = String.format("%04d", seq % 10000)
         return reservationGuestRepository.saveAndFlush(
             ReservationGuest(
-                name = "$name " + SEQUENCE.incrementAndGet(),
-                phoneNumber = phoneNumber
+                name = "$name $seq",
+                normalizedPhoneNumber = "+8210${suffix}${suffix}",
+                phoneVerifiedAt = LocalDateTime.now(FIXED_CLOCK)
             )
         )
     }

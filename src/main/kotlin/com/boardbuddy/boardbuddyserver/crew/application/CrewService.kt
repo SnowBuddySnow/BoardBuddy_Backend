@@ -301,7 +301,6 @@ class CrewService(
             command.reservationPeriodLimitDays,
             command.dailyCapacity,
             command.capacityLimited,
-            if (schoolVerificationEnforcementEnabled) command.schoolVerificationRequired else null,
             command.verifiedSchoolAutoJoinEnabled
         )
     }

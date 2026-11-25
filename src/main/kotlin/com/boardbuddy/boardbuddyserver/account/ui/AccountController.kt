@@ -68,7 +68,7 @@ class AccountController(
             )
         )
 
-        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF) {
+        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF && !profile.email.isNullOrBlank()) {
             tryStartSchoolEmailVerification(accountId)
         } else {
             Optional.empty()
@@ -102,7 +102,7 @@ class AccountController(
                 request.studentNumber
             )
         )
-        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF) {
+        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF && !profile.email.isNullOrBlank()) {
             tryStartSchoolEmailVerification(accountId)
         } else {
             Optional.empty()

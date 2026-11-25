@@ -52,7 +52,7 @@ class SeasonStayIntegrationTest {
     private val today = LocalDate.of(2026,11,15)
 
     private fun crew(capacity: Int = 2) = crews.saveAndFlush(CoreCrew(name = "Stay ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
-        dailyCapacity = capacity, capacityLimited = true, reservationPeriodLimitDays = 0, reservationWindowDays = 0, crewPin = "1234", crewPinHash = "test"))
+        dailyCapacity = capacity, capacityLimited = true, reservationPeriodLimitDays = 0, crewPin = "1234", crewPinHash = "test"))
     private fun member(crew: CoreCrew, manager: Boolean = false): Account {
         val account = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
         profiles.saveAndFlush(AccountProfile(account = account, displayName = "버디${account.id}", gender = ProfileGender.FEMALE))
@@ -224,9 +224,12 @@ class SeasonStayIntegrationTest {
     }
 
     @Test fun stayReminderRunsAfterTenKstAndCancelledBookingGetsNoReminder() {
-        val crew = crew(); val member = member(crew); val canceled = member(crew)
+        val crew = crew(); val manager = member(crew, true); val member = member(crew); val canceled = member(crew)
         val confirmed = reserve(member,crew,today); val removed = reserve(canceled,crew,today)
-        service.cancelReservation(canceled.id!!,crew.id!!,removed.reservationId!!)
+        assertThatThrownBy { service.cancelReservation(canceled.id!!,crew.id!!,removed.reservationId!!) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("취소 마감 시간")
+        service.managerCancelReservation(manager.id!!,crew.id!!,removed.reservationId!!,"당일 일정 변경")
         val testJobs = jobs.findAll().filter { it.reservation.id in listOf(confirmed.reservationId,removed.reservationId) }
         assertThat(testJobs).hasSize(2)
         testJobs.forEach { assertThat(it.dueAt).isEqualTo(today.atTime(10,0)); delivery.deliver(it.id!!) }
@@ -269,22 +272,12 @@ class SeasonStayIntegrationTest {
         assertThat(passes.summary(owner.id!!,crew.id!!,owner.id!!).remainingNights).isNull()
     }
 
-    @Test fun announcementsSnapshotConfirmedRecipientsAreIdempotentPrivateAndTrackReads() {
+    @Test fun announcementsSnapshotConfirmedRecipientsPrivateAndTrackReads() {
         val crew = crew(1); val manager = member(crew,true); val confirmed = member(crew); val waiting = member(crew)
         val result = reserve(confirmed,crew); reserve(waiting,crew)
-        val key = UUID.randomUUID().toString()
-        val pool = Executors.newFixedThreadPool(5)
-        val gate = CountDownLatch(1)
-        val sent = try {
-            val futures = (1..5).map { pool.submit<StayAnnouncementService.View> { gate.await(); notices.send(manager.id!!,crew.id!!,today.plusDays(1),key,"숙박 안내","청소 담당을 확인해 주세요.") } }
-            gate.countDown()
-            val results = futures.map { it.get(30, TimeUnit.SECONDS) }
-            assertThat(results.map { it.id }.distinct()).hasSize(1)
-            results.first()
-        } finally { pool.shutdownNow() }
+        val sent = notices.send(manager.id!!,crew.id!!,today.plusDays(1),"숙박 안내","청소 담당을 확인해 주세요.")
         assertThat(sent.recipients.map { it.accountId }).containsExactly(confirmed.id!!)
-        assertThat(notices.send(manager.id!!,crew.id!!,today.plusDays(1),key,"숙박 안내","청소 담당을 확인해 주세요.").id).isEqualTo(sent.id)
-        assertThatThrownBy { notices.send(waiting.id!!,crew.id!!,today.plusDays(1),UUID.randomUUID().toString(),"경고","private") }.isInstanceOf(RuntimeException::class.java)
+        assertThatThrownBy { notices.send(waiting.id!!,crew.id!!,today.plusDays(1),"경고","private") }.isInstanceOf(RuntimeException::class.java)
         assertThatThrownBy { notices.list(waiting.id!!,crew.id!!,today.plusDays(1)) }.isInstanceOf(RuntimeException::class.java)
         val notification = notifications.feed(confirmed.id!!,100).items.single()
         assertThat(notifications.feed(waiting.id!!,100).items).isEmpty()

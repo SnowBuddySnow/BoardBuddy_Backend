@@ -131,7 +131,7 @@ class UserAdminCrewApplicationIntegrationTest {
     }
     private fun application(user: Account): MembershipApplication {
         val crew = crews.saveAndFlush(CoreCrew(name = "Developer-${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
-            schoolVerificationRequired = true, dailyCapacity = 1, capacityLimited = false,
+            dailyCapacity = 1, capacityLimited = false,
             reservationPeriodLimitDays = 0, crewPin = "0123", crewPinHash = "unused-for-existing-application"))
         return applications.saveAndFlush(MembershipApplication(account = user, crew = crew, status = MembershipApplicationStatus.PENDING))
     }

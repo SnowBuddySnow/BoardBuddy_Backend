@@ -16,7 +16,7 @@ class IntegrationMySql(
     private var container: MySQLContainer<*>? = null
     private class Configuration(val url: String, val username: String, val password: String)
     private val scripts = listOf("10_identity.sql", "20_organization.sql", "30_events.sql",
-        "40_reservations.sql", "50_notifications.sql", "60_stay_announcements.sql").map { "db/schema/$it" }
+        "40_reservations.sql", "50_notifications.sql").map { "db/schema/$it" }
 
     private val configuration by lazy {
         val portText = environment("BOARD_BUDDY_TEST_MYSQL_PORT")

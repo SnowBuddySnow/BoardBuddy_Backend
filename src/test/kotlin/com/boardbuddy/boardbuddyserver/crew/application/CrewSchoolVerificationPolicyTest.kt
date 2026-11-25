@@ -16,22 +16,18 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.BeforeEach
-import org.springframework.test.util.ReflectionTestUtils
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.InjectMocks
 import org.mockito.Mock
 import org.mockito.Mockito.any
-import org.mockito.Mockito.never
-import java.time.LocalDateTime
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Optional
 
@@ -48,27 +44,10 @@ class CrewSchoolVerificationPolicyTest {
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @InjectMocks lateinit var service: CrewService
 
-    @BeforeEach
-    fun enableEnforcementForLegacyPolicyCoverage() {
-        ReflectionTestUtils.setField(service, "schoolVerificationEnforcementEnabled", true)
-    }
-
     @Test
-    fun unverifiedAccountCannotApplyWhenCrewRequiresSchoolVerification() {
+    fun unverifiedAccountCanApplyBecauseEmailVerificationIsOptional() {
         val applicant = account(1L, UniversityVerificationStatus.NOT_VERIFIED)
-        val crew = crew(true)
-        prepareApplicationLookup(applicant, crew)
-
-        assertThatThrownBy { service.apply(applicant.id!!, crew.id!!, "1234") }
-            .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("School verification is required")
-        verify(applicationRepository, never()).save(any())
-    }
-
-    @Test
-    fun verifiedAccountCanApplyWhenCrewRequiresSchoolVerification() {
-        val applicant = account(1L, UniversityVerificationStatus.VERIFIED)
-        val crew = crew(true)
+        val crew = crew()
         prepareApplicationLookup(applicant, crew)
         `when`(membershipRepository.findForCrewJoin(applicant, CrewMembershipStatus.ACTIVE))
             .thenReturn(Optional.empty())
@@ -80,16 +59,17 @@ class CrewSchoolVerificationPolicyTest {
             )
         ).thenReturn(false)
 
-        service.apply(applicant.id!!, crew.id!!, "1234")
+        val result = service.apply(applicant.id!!, crew.id!!, "1234")
 
+        assertThat(result.status).isEqualTo(CrewService.JoinStatus.PENDING)
         verify(applicationRepository).save(any(MembershipApplication::class.java))
     }
 
     @Test
-    fun pendingUnverifiedApplicationCannotBeApprovedAfterPolicyIsEnabled() {
+    fun managerCanApprovePendingUnverifiedApplicationWithoutSchoolEmail() {
         val manager = account(9L, UniversityVerificationStatus.NOT_VERIFIED)
         val applicant = account(1L, UniversityVerificationStatus.NOT_VERIFIED)
-        val crew = crew(true)
+        val crew = crew()
         val managerMembership = managerMembership(manager, crew)
         val application = MembershipApplication(
             id = 55L,
@@ -103,21 +83,16 @@ class CrewSchoolVerificationPolicyTest {
         `when`(accountRepository.findForCrewJoin(applicant.id!!)).thenReturn(Optional.of(applicant))
         prepareClock()
 
-        assertThatThrownBy {
-            service.processApplication(
-                manager.id!!, crew.id!!, application.id!!, true
-            )
-        }.isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("School verification is required")
+        service.processApplication(manager.id!!, crew.id!!, application.id!!, true)
 
-        assertThat(application.status).isEqualTo(MembershipApplicationStatus.PENDING)
-        verify(membershipRepository, never()).save(any())
+        assertThat(application.status).isEqualTo(MembershipApplicationStatus.APPROVED)
+        verify(membershipRepository).save(any(CrewMembership::class.java))
     }
 
     @Test
-    fun enablingPolicyDoesNotRevokeExistingMemberships() {
+    fun legacySchoolVerificationFlagCannotBlockCrewJoining() {
         val manager = account(9L, UniversityVerificationStatus.NOT_VERIFIED)
-        val crew = crew(false)
+        val crew = crew()
         val existingMembership = managerMembership(manager, crew)
         prepareManagerLookup(manager, crew, existingMembership)
 
@@ -127,7 +102,7 @@ class CrewSchoolVerificationPolicyTest {
             )
         )
 
-        assertThat(crew.isSchoolVerificationRequired()).isTrue()
+        assertThat(crew.isSchoolVerificationRequired()).isFalse()
         assertThat(existingMembership.status).isEqualTo(CrewMembershipStatus.ACTIVE)
     }
 
@@ -165,12 +140,11 @@ class CrewSchoolVerificationPolicyTest {
         )
     }
 
-    private fun crew(schoolVerificationRequired: Boolean): CoreCrew {
+    private fun crew(): CoreCrew {
         return CoreCrew(
             id = 11L,
             name = "Verification Crew",
             status = CrewStatus.ACTIVE,
-            schoolVerificationRequired = schoolVerificationRequired,
             dailyCapacity = 1,
             capacityLimited = false,
             reservationPeriodLimitDays = 0,

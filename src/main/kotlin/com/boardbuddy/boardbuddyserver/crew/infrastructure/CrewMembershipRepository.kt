@@ -68,6 +68,8 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
 
     fun findAllByCrewAndStatus(crew: CoreCrew, status: CrewMembershipStatus): List<CrewMembership>
 
+    fun findAllByCrewIdAndStatus(crewId: Long, status: CrewMembershipStatus): List<CrewMembership>
+
     @Query(
         """
             SELECT DISTINCT membership

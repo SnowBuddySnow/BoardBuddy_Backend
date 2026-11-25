@@ -133,12 +133,9 @@ class CrewInvitationIntegrationTest {
         accept(account(), active.token).andExpect(status().isNotFound)
     }
 
-    @Test fun `invitation acceptance retains configured school verification and explicit operator approval`() {
+    @Test fun `invitation acceptance retains explicit operator approval even when verified school auto-join is enabled`() {
         val s = setup(); val user = account()
-        jdbc.update("UPDATE crews SET school_verification_required=1 WHERE id=?", s.crew)
         val invitation = service.create(s.captain, s.crew, 24, 2)
-        accept(user, invitation.token).andExpect(status().isForbidden)
-        assertThat(count(s)).isZero()
         TransactionTemplate(tx).executeWithoutResult {
             val school = schools.saveAndFlush(School(name = "Fixture school ${UUID.randomUUID().toString().take(8)}"))
             val crew = crews.findById(s.crew).orElseThrow(); crew.affiliatedSchool = school; crew.verifiedSchoolAutoJoinEnabled = true

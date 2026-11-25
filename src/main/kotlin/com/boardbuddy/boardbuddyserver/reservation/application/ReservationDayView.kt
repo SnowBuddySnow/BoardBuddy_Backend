@@ -21,7 +21,11 @@ data class ReservationDayView(
     val unavailableReason: String? = null
 ) {
     companion object {
-        fun from(reservationDay: ReservationDay, canManageReservations: Boolean): ReservationDayView {
+        fun from(
+            reservationDay: ReservationDay,
+            canManageReservations: Boolean,
+            chargePayments: Map<Long, PaymentStatus> = emptyMap()
+        ): ReservationDayView {
             return ReservationDayView(
                 reservationDayId = reservationDay.id,
                 crewId = reservationDay.crew.id,
@@ -38,7 +42,13 @@ data class ReservationDayView(
                             .thenBy(nullsLast()) { it.createdAt }
                             .thenBy(nullsLast()) { it.id }
                     )
-                    .map { booking -> ReservationBookingView.from(booking, canManageReservations) }
+                    .map { booking ->
+                        ReservationBookingView.from(
+                            booking,
+                            canManageReservations,
+                            booking.id?.let { chargePayments[it] }
+                        )
+                    }
             )
         }
     }
@@ -59,7 +69,11 @@ data class ReservationDayView(
         val stayCompleted: Boolean = false
     ) {
         companion object {
-            fun from(booking: ReservationBooking, includeManagementDetails: Boolean): ReservationBookingView {
+            fun from(
+                booking: ReservationBooking,
+                includeManagementDetails: Boolean,
+                paymentStatus: PaymentStatus? = null
+            ): ReservationBookingView {
                 return ReservationBookingView(
                     reservationId = booking.id,
                     reservationCode = booking.publicCode,
@@ -68,7 +82,7 @@ data class ReservationDayView(
                     requestedByAccountId = booking.requestedByAccount.id,
                     status = booking.status,
                     waitlistPosition = booking.waitlistPosition,
-                    paymentStatus = if (includeManagementDetails) booking.paymentStatus else null,
+                    paymentStatus = if (includeManagementDetails) paymentStatus else null,
                     managerMemo = if (includeManagementDetails) booking.managerMemo else null,
                     teachingRequested = booking.teachingRequested,
                     participantName = booking.guest?.name,

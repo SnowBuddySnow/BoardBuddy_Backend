@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.crew.domain
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.School
 import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
+import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -13,7 +14,9 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
+import jakarta.persistence.OneToOne
 import jakarta.persistence.Table
+import jakarta.persistence.Transient
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
@@ -65,42 +68,8 @@ class CoreCrew(
     @Column(name = "approval_note", length = 500)
     var approvalNote: String? = null,
 
-    @Column(name = "season_house_active", nullable = false)
-    var seasonHouseActive: Boolean = true,
-
-    @Column(name = "season_house_guest_enabled", nullable = false)
-    var seasonHouseGuestEnabled: Boolean = true,
-
-    @Column(name = "teaching_enabled", nullable = false)
-    var teachingEnabled: Boolean = false,
-
-    @Column(name = "reservation_window_days")
-    var reservationWindowDays: Int? = null,
-
-    @Column(name = "school_verification_required", nullable = false)
-    var schoolVerificationRequired: Boolean = false,
-
     @Column(name = "verified_school_auto_join_enabled", nullable = false)
     var verifiedSchoolAutoJoinEnabled: Boolean = false,
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "reservation_open_day", length = 10)
-    var reservationOpenDay: DayOfWeek? = null,
-
-    @Column(name = "reservation_open_time")
-    var reservationOpenTime: LocalTime? = null,
-
-    @Column(name = "reservation_open_offset_days")
-    var reservationOpenOffsetDays: Int? = null,
-
-    @Column(name = "daily_capacity", nullable = false)
-    var dailyCapacity: Int,
-
-    @Column(name = "capacity_limited", nullable = false)
-    var capacityLimited: Boolean,
-
-    @Column(name = "reservation_period_limit_days", nullable = false)
-    var reservationPeriodLimitDays: Int,
 
     @Column(name = "crew_pin_hash", nullable = false, length = 120)
     var crewPinHash: String,
@@ -111,14 +80,106 @@ class CoreCrew(
     @Column(name = "profile_image_url", length = 500)
     var profileImageUrl: String? = null,
 
+    @OneToOne(mappedBy = "crew", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
+    var seasonHousePolicy: SeasonHousePolicy? = null,
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     var createdAt: LocalDateTime? = null,
 
     @UpdateTimestamp
     @Column(nullable = false)
-    var updatedAt: LocalDateTime? = null
+    var updatedAt: LocalDateTime? = null,
+
+    // Non-persisted constructor conveniences that initialize the 1:1 SeasonHousePolicy
+    seasonHouseActive: Boolean = true,
+    seasonHouseGuestEnabled: Boolean = true,
+    teachingEnabled: Boolean = false,
+    reservationOpenDay: DayOfWeek? = null,
+    reservationOpenTime: LocalTime? = null,
+    reservationOpenOffsetDays: Int? = null,
+    dailyCapacity: Int = 12,
+    capacityLimited: Boolean = true,
+    reservationPeriodLimitDays: Int = 7
 ) : PublicCodeEntity() {
+
+    init {
+        if (this.seasonHousePolicy == null) {
+            this.seasonHousePolicy = SeasonHousePolicy(
+                crew = this,
+                active = seasonHouseActive,
+                dailyCapacity = dailyCapacity,
+                capacityLimited = capacityLimited,
+                teachingEnabled = teachingEnabled,
+                openDayOfWeek = reservationOpenDay,
+                openTimeKst = reservationOpenTime,
+                openOffsetDays = reservationOpenOffsetDays ?: 0,
+                bookingWindowDays = reservationPeriodLimitDays,
+                guestEnabled = seasonHouseGuestEnabled
+            )
+        }
+    }
+
+    fun requirePolicy(): SeasonHousePolicy {
+        val existing = this.seasonHousePolicy
+        if (existing != null) return existing
+        val created = SeasonHousePolicy(crew = this)
+        this.seasonHousePolicy = created
+        return created
+    }
+
+    @get:Transient
+    var seasonHouseActive: Boolean
+        get() = requirePolicy().active
+        set(value) { requirePolicy().active = value }
+
+    @get:Transient
+    var seasonHouseGuestEnabled: Boolean
+        get() = requirePolicy().guestEnabled
+        set(value) { requirePolicy().guestEnabled = value }
+
+    @get:Transient
+    var teachingEnabled: Boolean
+        get() = requirePolicy().teachingEnabled
+        set(value) { requirePolicy().teachingEnabled = value }
+
+    @get:Transient
+    var reservationOpenDay: DayOfWeek?
+        get() = requirePolicy().openDayOfWeek
+        set(value) { requirePolicy().openDayOfWeek = value }
+
+    @get:Transient
+    var reservationOpenTime: LocalTime?
+        get() = requirePolicy().openTimeKst
+        set(value) { requirePolicy().openTimeKst = value }
+
+    @get:Transient
+    var reservationOpenOffsetDays: Int?
+        get() {
+            val p = requirePolicy()
+            return if (p.openDayOfWeek == null && p.openOffsetDays == 0) null else p.openOffsetDays
+        }
+        set(value) { requirePolicy().openOffsetDays = value ?: 0 }
+
+    @get:Transient
+    var dailyCapacity: Int
+        get() = requirePolicy().dailyCapacity
+        set(value) { requirePolicy().dailyCapacity = value }
+
+    @get:Transient
+    var capacityLimited: Boolean
+        get() = requirePolicy().capacityLimited
+        set(value) { requirePolicy().capacityLimited = value }
+
+    @get:Transient
+    var reservationPeriodLimitDays: Int
+        get() = requirePolicy().bookingWindowDays
+        set(value) { requirePolicy().bookingWindowDays = value }
+
+    @get:Transient
+    var reservationWindowDays: Int?
+        get() = requirePolicy().bookingWindowDays
+        set(value) { if (value != null) requirePolicy().bookingWindowDays = value }
 
     fun isActive(): Boolean {
         return this.status == CrewStatus.ACTIVE
@@ -132,8 +193,9 @@ class CoreCrew(
         return this.seasonHouseActive
     }
 
+    // A.1 Option A: School email verification is never a mandatory join blocker.
     fun isSchoolVerificationRequired(): Boolean {
-        return this.schoolVerificationRequired
+        return false
     }
 
     fun affiliateWith(school: School) {
@@ -172,19 +234,18 @@ class CoreCrew(
         reservationPeriodLimitDays: Int?,
         dailyCapacity: Int?,
         capacityLimited: Boolean?,
-        schoolVerificationRequired: Boolean?,
         verifiedSchoolAutoJoinEnabled: Boolean? = null
     ) {
         if (!name.isNullOrBlank()) {
             this.name = name.trim()
         }
-        if (reservationOpenDay != null) this.reservationOpenDay = reservationOpenDay
-        if (reservationOpenTime != null) this.reservationOpenTime = reservationOpenTime
-        if (reservationOpenOffsetDays != null) this.reservationOpenOffsetDays = reservationOpenOffsetDays
-        if (reservationPeriodLimitDays != null) this.reservationPeriodLimitDays = reservationPeriodLimitDays
-        if (dailyCapacity != null) this.dailyCapacity = dailyCapacity
-        if (capacityLimited != null) this.capacityLimited = capacityLimited
-        if (schoolVerificationRequired != null) this.schoolVerificationRequired = schoolVerificationRequired
+        val policy = requirePolicy()
+        if (reservationOpenDay != null) policy.openDayOfWeek = reservationOpenDay
+        if (reservationOpenTime != null) policy.openTimeKst = reservationOpenTime
+        if (reservationOpenOffsetDays != null) policy.openOffsetDays = reservationOpenOffsetDays
+        if (reservationPeriodLimitDays != null) policy.bookingWindowDays = reservationPeriodLimitDays
+        if (dailyCapacity != null) policy.dailyCapacity = dailyCapacity
+        if (capacityLimited != null) policy.capacityLimited = capacityLimited
         if (verifiedSchoolAutoJoinEnabled != null) this.verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled
     }
 

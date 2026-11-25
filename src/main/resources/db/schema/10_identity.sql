@@ -77,8 +77,10 @@ CREATE TABLE verified_phone_identities (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE phone_verification_challenges (
     id CHAR(36) NOT NULL,
-    -- Intentionally retained as an audit identifier after an empty pending account is consolidated/deleted.
-    requested_account_id BIGINT NOT NULL,
+    purpose VARCHAR(30) NOT NULL DEFAULT 'ACCOUNT_SIGNUP',
+    -- Nullable for unauthenticated external guests; intentionally retained as an audit identifier after account consolidation.
+    requested_account_id BIGINT NULL,
+    guest_invitation_id VARCHAR(36) NULL,
     normalized_phone_number VARCHAR(20) NOT NULL,
     code_hash CHAR(64) NOT NULL,
     failed_attempts INT NOT NULL DEFAULT 0,
@@ -90,5 +92,11 @@ CREATE TABLE phone_verification_challenges (
     version BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     INDEX idx_phone_challenge_account_created (requested_account_id, created_at),
-    INDEX idx_phone_challenge_number_created (normalized_phone_number, created_at)
+    INDEX idx_phone_challenge_number_created (normalized_phone_number, created_at),
+    INDEX idx_phone_challenge_guest_invite (guest_invitation_id),
+    CONSTRAINT chk_phone_challenge_purpose CHECK (purpose IN ('ACCOUNT_SIGNUP', 'GUEST_SEASON_BOOKING')),
+    CONSTRAINT chk_phone_challenge_actor CHECK (
+        (purpose = 'ACCOUNT_SIGNUP' AND requested_account_id IS NOT NULL)
+        OR purpose = 'GUEST_SEASON_BOOKING'
+    )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

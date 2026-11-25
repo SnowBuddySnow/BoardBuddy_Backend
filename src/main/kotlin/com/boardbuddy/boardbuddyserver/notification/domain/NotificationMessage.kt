@@ -16,6 +16,7 @@ import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import org.hibernate.annotations.CreationTimestamp
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.LinkedHashSet
 
@@ -36,6 +37,12 @@ class NotificationMessage(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sender_account_id")
     var senderAccount: Account? = null,
+
+    @Column(name = "context_crew_id")
+    var contextCrewId: Long? = null,
+
+    @Column(name = "context_date")
+    var contextDate: LocalDate? = null,
 
     @Column(nullable = false, length = 120)
     var title: String,
