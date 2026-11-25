@@ -43,12 +43,12 @@ class UserController(
     fun me(@CurrentAccount accountId: Long): ApiResponse<UserResponse> {
         val account = requireAccount(accountId)
         val profile = profileRepository.findByAccount(account).orElse(null)
-        val identity = socialIdentityRepository.findAllByAccountId(accountId).firstOrNull()
+        val identities = socialIdentityRepository.findAllByAccountId(accountId)
         val phone = phoneIdentityRepository.findByAccountId(accountId).orElse(null)
         val membership = membershipRepository
             .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
             .orElse(null)
-        return ApiResponse.success(200, "Current user", UserResponse.from(account, profile, identity, phone, membership))
+        return ApiResponse.success(200, "Current user", UserResponse.from(account, profile, identities, phone, membership))
     }
 
     @GetMapping("/me/reservations")
@@ -100,6 +100,7 @@ class UserController(
         val profileImageUrl: String,
         val socialId: String,
         val socialProvider: String,
+        val socialProviders: List<String>,
         val isRegistered: Boolean,
         val createdAt: LocalDateTime?,
         val updatedAt: LocalDateTime?,
@@ -109,10 +110,11 @@ class UserController(
             fun from(
                 account: Account,
                 profile: AccountProfile?,
-                identity: SocialIdentity?,
+                identities: List<SocialIdentity>,
                 phone: VerifiedPhoneIdentity?,
                 membership: CrewMembership?
             ): UserResponse {
+                val primaryIdentity = identities.firstOrNull()
                 return UserResponse(
                     account.id,
                     account.publicCode ?: "",
@@ -126,9 +128,10 @@ class UserController(
                     profile?.studentNumber ?: "",
                     profile?.gender?.name ?: "",
                     phone?.normalizedPhoneNumber ?: "",
-                    identity?.profileImageUrl ?: "",
-                    identity?.providerUserId ?: "",
-                    identity?.provider?.name ?: "",
+                    primaryIdentity?.profileImageUrl ?: "",
+                    primaryIdentity?.providerUserId ?: "",
+                    primaryIdentity?.provider?.name ?: "",
+                    identities.map { it.provider.name }.distinct().sorted(),
                     account.isActive(),
                     account.createdAt,
                     account.updatedAt,

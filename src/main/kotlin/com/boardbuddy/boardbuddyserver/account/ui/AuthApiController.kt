@@ -8,12 +8,15 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
@@ -25,8 +28,28 @@ class AuthApiController(
     private val oauthAccountService: OAuthAccountService,
     private val jwtService: FoundationJwtService,
     private val accountRepository: AccountRepository,
-    private val refreshTokenService: RefreshTokenService
+    private val refreshTokenService: RefreshTokenService,
+    private val authProperties: FoundationAuthProperties
 ) {
+
+    @GetMapping("/social/{provider}/config")
+    fun getProviderConfig(
+        @PathVariable provider: String
+    ): ResponseEntity<ApiResponse<OAuthProviderConfigResponse>> {
+        val parsedProvider = parseProvider(provider)
+        val clientId = authProperties.oauth[parsedProvider]?.clientId?.trim()?.takeIf(::isConfiguredClientId)
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(
+            ApiResponse.success(
+                200,
+                "OAuth provider config",
+                OAuthProviderConfigResponse(
+                    provider = parsedProvider,
+                    enabled = clientId != null,
+                    clientId = clientId
+                )
+            )
+        )
+    }
 
     @PostMapping("/social/{provider}")
     fun loginWithProvider(
@@ -34,17 +57,25 @@ class AuthApiController(
         @RequestHeader("Authorization") authorization: String
     ): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
         val result = oauthAccountService.login(parseProvider(provider), extractBearerToken(authorization))
-        val accountCode = accountRepository.findById(result.accountId!!)
-            .orElseThrow { IllegalArgumentException("Authenticated account not found") }
-            .publicCode ?: ""
+        return buildLoginResponse(result)
+    }
 
-        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(
-            ApiResponse.success(
-                201,
-                "OAuth login resolved",
-                OAuthLoginResponse.from(result, accountCode)
-            )
+    @PostMapping("/social/{provider}/code")
+    fun loginWithAuthorizationCode(
+        @PathVariable provider: String,
+        @RequestBody request: OAuthCodeLoginRequest
+    ): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
+        val code = request.code?.trim().orEmpty()
+        if (code.isEmpty()) {
+            throw IllegalArgumentException("OAuth authorization code is required")
+        }
+        val result = oauthAccountService.loginWithAuthorizationCode(
+            parseProvider(provider),
+            code,
+            request.state?.trim()?.takeIf { it.isNotEmpty() },
+            request.redirectUri?.trim()?.takeIf { it.isNotEmpty() }
         )
+        return buildLoginResponse(result)
     }
 
     @PostMapping("/refresh")
@@ -70,6 +101,30 @@ class AuthApiController(
         return ResponseEntity.noContent().build()
     }
 
+    private fun buildLoginResponse(result: OAuthLoginResult): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
+        val accountCode = accountRepository.findById(result.accountId!!)
+            .orElseThrow { IllegalArgumentException("Authenticated account not found") }
+            .publicCode ?: ""
+
+        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(
+            ApiResponse.success(
+                201,
+                "OAuth login resolved",
+                OAuthLoginResponse.from(result, accountCode)
+            )
+        )
+    }
+
+    private fun isConfiguredClientId(value: String): Boolean {
+        if (value.isBlank()) return false
+        val normalized = value.lowercase(Locale.ROOT)
+        return !normalized.startsWith("local-") &&
+            !normalized.contains("change-this") &&
+            !normalized.contains("placeholder") &&
+            !normalized.contains("your-") &&
+            !normalized.contains("development-only")
+    }
+
     private fun parseProvider(provider: String): SocialLoginProvider {
         return try {
             SocialLoginProvider.valueOf(provider.uppercase(Locale.ROOT))
@@ -84,6 +139,18 @@ class AuthApiController(
         }
         return authorization.substring(7)
     }
+
+    data class OAuthCodeLoginRequest(
+        val code: String? = null,
+        val state: String? = null,
+        val redirectUri: String? = null
+    )
+
+    data class OAuthProviderConfigResponse(
+        val provider: SocialLoginProvider,
+        val enabled: Boolean,
+        val clientId: String?
+    )
 
     data class OAuthLoginResponse(
         val accountId: Long?,

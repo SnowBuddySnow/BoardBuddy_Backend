@@ -22,8 +22,20 @@ class NaverUserInfo(
         @JsonProperty("nickname")
         var nickname: String? = null,
 
+        @JsonProperty("name")
+        var name: String? = null,
+
         @JsonProperty("email")
         var email: String? = null,
+
+        @JsonProperty("gender")
+        var gender: String? = null,
+
+        @JsonProperty("mobile")
+        var mobile: String? = null,
+
+        @JsonProperty("mobile_e164")
+        var mobileE164: String? = null,
 
         @JsonProperty("profile_image")
         var profileImage: String? = null

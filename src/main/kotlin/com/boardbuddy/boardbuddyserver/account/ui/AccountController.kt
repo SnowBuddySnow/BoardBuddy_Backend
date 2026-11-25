@@ -11,6 +11,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -282,7 +283,8 @@ class AccountController(
         val status: AccountStatus,
         val userType: AccountType,
         val accessToken: String,
-        val refreshToken: String
+        val refreshToken: String,
+        val linkedProviders: List<SocialLoginProvider> = emptyList()
     ) {
         companion object {
             fun from(result: PhoneVerificationResult): PhoneVerificationResponse {
@@ -292,7 +294,8 @@ class AccountController(
                     result.status,
                     result.userType,
                     result.accessToken,
-                    result.refreshToken
+                    result.refreshToken,
+                    result.linkedProviders
                 )
             }
         }

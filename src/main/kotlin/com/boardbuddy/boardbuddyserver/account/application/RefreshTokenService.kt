@@ -63,6 +63,16 @@ class RefreshTokenService(
         sessions.findForUpdate(id).ifPresent { if (it.revokedAt == null) it.revokedAt = LocalDateTime.now(clock) }
     }
 
+    @Transactional
+    fun deleteAllForAccount(accountId: Long) {
+        val accountSessions = sessions.findAllByAccountId(accountId)
+        if (accountSessions.isEmpty()) return
+        tokens.deleteAllBySessionIdIn(accountSessions.map { it.id })
+        tokens.flush()
+        sessions.deleteAll(accountSessions)
+        sessions.flush()
+    }
+
     private fun issueFor(session: RefreshSession): String {
         val value = jwt.generateRefreshToken(session.account.id)
         val expires = LocalDateTime.ofInstant(jwt.getExpiration(value), clock.zone)
