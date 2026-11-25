@@ -10,7 +10,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupInviteLink
@@ -44,7 +43,6 @@ class OrganizerGroupInviteLinkServiceTest {
 
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var crewMembershipRepository: CrewMembershipRepository
-    @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var membershipRepository: EventOrganizerGroupMembershipRepository
     @Mock lateinit var groupCrewRepository: EventOrganizerGroupCrewRepository
     @Mock lateinit var inviteLinkRepository: EventOrganizerGroupInviteLinkRepository
@@ -60,7 +58,6 @@ class OrganizerGroupInviteLinkServiceTest {
             fixedClock,
             accountRepository,
             crewMembershipRepository,
-            eventManagerAssignmentRepository,
             membershipRepository,
             groupCrewRepository,
             inviteLinkRepository,
@@ -128,13 +125,12 @@ class OrganizerGroupInviteLinkServiceTest {
             id = 5L,
             crew = crew,
             account = manager,
-            role = CrewRole.CREW_MANAGER,
-            managerAccess = true,
+            role = CrewRole.CREW_MEMBER,
             status = CrewMembershipStatus.ACTIVE,
             joinedAt = now.minusDays(3)
         )
 
-        val assignedOnlyLink = EventOrganizerGroupInviteLink(
+        val inviteLink = EventOrganizerGroupInviteLink(
             id = 100L,
             eventOrganizerGroup = group,
             createdByAccount = owner,
@@ -146,17 +142,16 @@ class OrganizerGroupInviteLinkServiceTest {
         )
 
         whenever(accountRepository.findById(2L)).thenReturn(Optional.of(manager))
-        whenever(inviteLinkRepository.findByTokenHashForUpdate(hash(rawToken))).thenReturn(Optional.of(assignedOnlyLink))
+        whenever(inviteLinkRepository.findByTokenHashForUpdate(hash(rawToken))).thenReturn(Optional.of(inviteLink))
         whenever(membershipRepository.existsByEventOrganizerGroupIdAndAccountId(10L, 2L)).thenReturn(false)
         whenever(crewMembershipRepository.findByAccountAndStatus(manager, CrewMembershipStatus.ACTIVE))
             .thenReturn(Optional.of(managerCrewMembership))
-        whenever(eventManagerAssignmentRepository.existsByCrewAndAccount(crew, manager)).thenReturn(false)
 
         assertThatThrownBy { service.accept(2L, rawToken) }
             .isInstanceOf(ForbiddenException::class.java)
-            .hasMessageContaining("assigned event manager")
+            .hasMessageContaining("crew manager")
 
-        assignedOnlyLink.eligibilityPolicy = OrganizerInviteEligibilityPolicy.CREW_LEADERS_OR_EVENT_MANAGERS
+        managerCrewMembership.changeRole(CrewRole.CREW_MANAGER)
         whenever(membershipRepository.save(any())).thenAnswer { it.getArgument<EventOrganizerGroupMembership>(0) }
         whenever(groupCrewRepository.existsByEventOrganizerGroupIdAndCrewId(10L, 20L)).thenReturn(false)
 
@@ -164,8 +159,8 @@ class OrganizerGroupInviteLinkServiceTest {
 
         assertThat(membership.account).isEqualTo(manager)
         assertThat(membership.role).isEqualTo(EventOrganizerGroupRole.EVENT_GROUP_MANAGER)
-        assertThat(assignedOnlyLink.usedCount).isEqualTo(1)
-        assertThat(service.statusOf(assignedOnlyLink)).isEqualTo("EXHAUSTED")
+        assertThat(inviteLink.usedCount).isEqualTo(1)
+        assertThat(service.statusOf(inviteLink)).isEqualTo("EXHAUSTED")
         verify(groupCrewRepository).save(any())
     }
 

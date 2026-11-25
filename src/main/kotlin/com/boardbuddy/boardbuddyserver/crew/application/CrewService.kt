@@ -316,32 +316,23 @@ class CrewService(
 
     @Transactional
     fun promote(accountId: Long, crewId: Long, targetAccountId: Long) {
-        requireCaptain(accountId, crewId)
-        val target = membershipRepository.findByAccountAndCrewAndStatus(
-            requireAccount(targetAccountId),
-            requireCrew(crewId),
-            CrewMembershipStatus.ACTIVE
-        ).orElseThrow { ResourceNotFoundException("Crew member not found") }
-        target.updateManagerAccess(true)
-        if (target.role != CrewRole.CREW_CAPTAIN) {
-            target.changeRole(CrewRole.CREW_MANAGER)
-        }
+        updateManagerRole(accountId, crewId, targetAccountId, CrewRole.CREW_MANAGER)
     }
 
     @Transactional
     fun demote(accountId: Long, crewId: Long, targetAccountId: Long) {
-        requireCaptain(accountId, crewId)
-        val target = membershipRepository.findByAccountAndCrewAndStatus(
-            requireAccount(targetAccountId),
-            requireCrew(crewId),
-            CrewMembershipStatus.ACTIVE
-        ).orElseThrow { ResourceNotFoundException("Crew manager not found") }
-        if (target.role == CrewRole.CREW_CAPTAIN) {
-            target.updateManagerAccess(false)
-            return
+        updateManagerRole(accountId, crewId, targetAccountId, CrewRole.CREW_MEMBER)
+    }
+
+    private fun updateManagerRole(accountId: Long, crewId: Long, targetAccountId: Long, role: CrewRole) {
+        if (!requireAccount(accountId).isPlatformAdmin) {
+            requireCaptain(accountId, crewId)
         }
-        target.updateManagerAccess(false)
-        target.changeRole(CrewRole.CREW_MEMBER)
+        val target = membershipRepository.lockActiveMember(crewId, targetAccountId)
+            .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
+        if (target.role != CrewRole.CREW_CAPTAIN) {
+            target.changeRole(role)
+        }
     }
 
     @Transactional(readOnly = true)

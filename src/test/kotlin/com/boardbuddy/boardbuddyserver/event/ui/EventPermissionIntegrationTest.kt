@@ -12,13 +12,11 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.application.OrganizerGroupService
 import com.boardbuddy.boardbuddyserver.event.domain.Event
@@ -96,7 +94,6 @@ class EventPermissionIntegrationTest {
     @Autowired private lateinit var schoolRepository: SchoolRepository
     @Autowired private lateinit var crewRepository: CoreCrewRepository
     @Autowired private lateinit var crewMembershipRepository: CrewMembershipRepository
-    @Autowired private lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Autowired private lateinit var organizerGroupService: OrganizerGroupService
     @MockitoBean private lateinit var developerAccess: SchoolManagementDeveloperAccess
     @Autowired private lateinit var organizerGroupRepository: EventOrganizerGroupRepository
@@ -171,42 +168,11 @@ class EventPermissionIntegrationTest {
         }!!
     }
 
-    private fun makeCrewAdmin(account: Account, crew: CoreCrew) {
-        transactionTemplate.executeWithoutResult {
-            crewMembershipRepository.saveAndFlush(
-                CrewMembership(
-                    account = account,
-                    crew = crew,
-                    role = CrewRole.CREW_MANAGER,
-                    status = CrewMembershipStatus.ACTIVE,
-                    joinedAt = nowKst()
-                )
-            )
-            eventManagerAssignmentRepository.saveAndFlush(
-                CrewEventManagerAssignment(
-                    crew = crew,
-                    account = account,
-                    grantedByAccount = account
-                )
-            )
-        }
-    }
+    private fun makeCrewAdmin(account: Account, crew: CoreCrew) = makeCrewRole(account, crew, CrewRole.CREW_MANAGER)
 
-    private fun makeCrewMember(account: Account, crew: CoreCrew) {
-        transactionTemplate.executeWithoutResult {
-            crewMembershipRepository.saveAndFlush(
-                CrewMembership(
-                    account = account,
-                    crew = crew,
-                    role = CrewRole.CREW_MEMBER,
-                    status = CrewMembershipStatus.ACTIVE,
-                    joinedAt = nowKst()
-                )
-            )
-        }
-    }
+    private fun makeCrewMember(account: Account, crew: CoreCrew) = makeCrewRole(account, crew, CrewRole.CREW_MEMBER)
 
-    private fun makeCrewRoleWithoutEventManagerAssignment(account: Account, crew: CoreCrew, role: CrewRole) {
+    private fun makeCrewRole(account: Account, crew: CoreCrew, role: CrewRole) {
         transactionTemplate.executeWithoutResult {
             crewMembershipRepository.saveAndFlush(
                 CrewMembership(
@@ -859,10 +825,10 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
-    fun captainInheritsManagerAndEventManagerAccessWithoutStoredFlagsOrAssignments() {
+    fun captainInheritsManagerAccessFromRole() {
         val crew = saveCrew(saveSchool())
         val captain = saveAccount()
-        makeCrewRoleWithoutEventManagerAssignment(captain, crew, CrewRole.CREW_CAPTAIN)
+        makeCrewRole(captain, crew, CrewRole.CREW_CAPTAIN)
 
         mockMvc.perform(
             get("/api/operations/context")
@@ -877,7 +843,6 @@ class EventPermissionIntegrationTest {
                 .header("Authorization", bearer(captain))
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].crewRole").value("CREW_CAPTAIN"))
-            .andExpect(jsonPath("$.data[0].eventManager").value(true))
 
         val groupResponse = mockMvc.perform(
             post("/api/dashboard/organizer-groups")
@@ -1055,62 +1020,44 @@ class EventPermissionIntegrationTest {
     }
 
     @Test
-    fun captainCanGrantGeneralAdminAndEventManagerIndependently() {
+    fun captainGrantsAndRevokesCrewAndEventAccessWithOneRole() {
         val crew = saveCrew(saveSchool())
         val captain = saveAccount()
         val member = saveAccount()
-        makeCrewRoleWithoutEventManagerAssignment(captain, crew, CrewRole.CREW_CAPTAIN)
-        makeCrewRoleWithoutEventManagerAssignment(member, crew, CrewRole.CREW_MEMBER)
+        val outsider = saveAccount()
+        makeCrewRole(captain, crew, CrewRole.CREW_CAPTAIN)
+        makeCrewMember(member, crew)
 
+        mockMvc.perform(
+            post("/api/crews/{crewId}/managers/{accountId}", crew.id, outsider.id)
+                .header("Authorization", bearer(captain))
+        ).andExpect(status().isNotFound)
         mockMvc.perform(
             post("/api/crews/{crewId}/managers/{accountId}", crew.id, member.id)
                 .header("Authorization", bearer(captain))
         ).andExpect(status().isOk)
         mockMvc.perform(
-            post("/api/operations/crews/{crewId}/event-managers", crew.id)
-                .header("Authorization", bearer(captain))
+            post("/api/crews/{crewId}/managers/{accountId}", crew.id, member.id)
+                .header("Authorization", bearer(member))
+        ).andExpect(status().isForbidden)
+        mockMvc.perform(
+            get("/api/operations/context").header("Authorization", bearer(member))
+        ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.permissions").value(hasItem("RESERVATIONS_MANAGE")))
+            .andExpect(jsonPath("$.data.permissions").value(hasItem("CREW_MEMBERS_MANAGE")))
+            .andExpect(jsonPath("$.data.permissions").value(hasItem("EVENT_GROUPS_CREATE")))
+            .andExpect(jsonPath("$.data.permissions[?(@ == 'CREW_MANAGERS_ASSIGN')]").isEmpty)
+
+        val groupResponse = mockMvc.perform(
+            post("/api/dashboard/organizer-groups")
+                .header("Authorization", bearer(member))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(mapOf("accountId" to member.id)))
-        ).andExpect(status().isOk)
+                .content(objectMapper.writeValueAsString(mapOf("name" to "Unified Manager Group")))
+        ).andExpect(status().isCreated)
+            .andReturn().response.contentAsString
+        val groupId = objectMapper.readTree(groupResponse).path("data").path("id").asLong()
+        assertThat(organizerGroupService.canManageParties(member, groupId)).isTrue()
 
-        mockMvc.perform(
-            get("/api/operations/crews/{crewId}/members", crew.id)
-                .header("Authorization", bearer(captain))
-        ).andExpect(status().isOk)
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].crewRole")
-                    .value(hasItem("CREW_MANAGER"))
-            )
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].eventManager")
-                    .value(hasItem(true))
-            )
-
-        mockMvc.perform(
-            delete(
-                "/api/operations/crews/{crewId}/event-managers/{accountId}",
-                crew.id, member.id
-            ).header("Authorization", bearer(captain))
-        ).andExpect(status().isOk)
-        mockMvc.perform(
-            get("/api/operations/crews/{crewId}/members", crew.id)
-                .header("Authorization", bearer(captain))
-        ).andExpect(status().isOk)
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].crewRole")
-                    .value(hasItem("CREW_MANAGER"))
-            )
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].eventManager")
-                    .value(hasItem(false))
-            )
-
-        mockMvc.perform(
-            post("/api/operations/crews/{crewId}/event-managers", crew.id)
-                .header("Authorization", bearer(captain))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(mapOf("accountId" to member.id)))
-        ).andExpect(status().isOk)
         mockMvc.perform(
             delete("/api/crews/{crewId}/managers/{accountId}", crew.id, member.id)
                 .header("Authorization", bearer(captain))
@@ -1119,18 +1066,17 @@ class EventPermissionIntegrationTest {
             get("/api/operations/crews/{crewId}/members", crew.id)
                 .header("Authorization", bearer(captain))
         ).andExpect(status().isOk)
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].crewRole")
-                    .value(hasItem("CREW_MEMBER"))
-            )
-            .andExpect(
-                jsonPath("$.data[?(@.accountId == ${member.id})].eventManager")
-                    .value(hasItem(true))
-            )
+            .andExpect(jsonPath("$.data[?(@.accountId == ${member.id})].crewRole").value(hasItem("CREW_MEMBER")))
+        mockMvc.perform(
+            get("/api/operations/context").header("Authorization", bearer(member))
+        ).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.permissions[0]").value("EVENT_GROUPS_VIEW"))
+            .andExpect(jsonPath("$.data.permissions[1]").doesNotExist())
+        assertThat(organizerGroupService.canManageParties(member, groupId)).isFalse()
     }
 
     @Test
-    fun inviteLinkAppliesItsOwnCrewLeaderEligibilityPolicy() {
+    fun bothStoredInvitePoliciesAcceptCrewManagersAndCaptains() {
         val ownerCrew = saveCrew(saveSchool())
         val invitedCrew = saveCrew(saveSchool())
         val captainCrew = saveCrew(saveSchool())
@@ -1138,19 +1084,12 @@ class EventPermissionIntegrationTest {
         val invitedManager = saveAccount()
         val captain = saveAccount()
         makeCrewAdmin(owner, ownerCrew)
-        makeCrewRoleWithoutEventManagerAssignment(
+        makeCrewRole(
             invitedManager,
             invitedCrew,
             CrewRole.CREW_MANAGER
         )
-        makeCrewRoleWithoutEventManagerAssignment(captain, captainCrew, CrewRole.CREW_CAPTAIN)
-        eventManagerAssignmentRepository.saveAndFlush(
-            CrewEventManagerAssignment(
-                crew = captainCrew,
-                account = captain,
-                grantedByAccount = captain
-            )
-        )
+        makeCrewRole(captain, captainCrew, CrewRole.CREW_CAPTAIN)
 
         val groupResponse = mockMvc.perform(
             post("/api/dashboard/organizer-groups")
@@ -1186,18 +1125,7 @@ class EventPermissionIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(mapOf("token" to strictToken)))
         ).andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.eligible").value(false))
-            .andExpect(
-                jsonPath("$.data.eligibilityReason")
-                    .value("This link requires an assigned event manager")
-            )
-
-        mockMvc.perform(
-            post("/api/organizer-group-invite-links/accept")
-                .header("Authorization", bearer(invitedManager))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(mapOf("token" to strictToken)))
-        ).andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.data.eligible").value(true))
 
         mockMvc.perform(
             get("/api/operations/context")
@@ -1211,7 +1139,6 @@ class EventPermissionIntegrationTest {
                 .header("Authorization", bearer(captain))
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].crewRole").value("CREW_CAPTAIN"))
-            .andExpect(jsonPath("$.data[0].eventManager").value(true))
 
         mockMvc.perform(
             post("/api/dashboard/organizer-groups")
@@ -1227,7 +1154,7 @@ class EventPermissionIntegrationTest {
                 .content(objectMapper.writeValueAsString(mapOf("token" to strictToken)))
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.eligible").value(true))
-            .andExpect(jsonPath("$.data.eligibilityReason").value("Eligible as an assigned event manager"))
+            .andExpect(jsonPath("$.data.eligibilityReason").value("Eligible as a crew manager"))
 
         mockMvc.perform(
             post("/api/organizer-group-invite-links/accept")

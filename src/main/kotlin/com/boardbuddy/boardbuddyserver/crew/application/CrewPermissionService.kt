@@ -6,13 +6,11 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.OperationPermission
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
@@ -27,7 +25,6 @@ class CrewPermissionService(
     private val accountProfileRepository: AccountProfileRepository,
     private val crewRepository: CoreCrewRepository,
     private val membershipRepository: CrewMembershipRepository,
-    private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val organizerGroupMembershipRepository: EventOrganizerGroupMembershipRepository
 ) {
 
@@ -36,62 +33,6 @@ class CrewPermissionService(
         return account.isPlatformAdmin || activeMembership(account, crew)
             .map { it.hasManagerAccess() }
             .orElse(false)
-    }
-
-    @Transactional(readOnly = true)
-    fun isEventManager(account: Account, crew: CoreCrew): Boolean {
-        if (account.isPlatformAdmin) {
-            return true
-        }
-        return crew.isActive() && activeMembership(account, crew)
-            .map { membership ->
-                membership.role == CrewRole.CREW_CAPTAIN ||
-                    eventManagerAssignmentRepository.existsByCrewAndAccount(crew, account)
-            }
-            .orElse(false)
-    }
-
-    @Transactional(readOnly = true)
-    fun canAssignEventManagers(account: Account, crew: CoreCrew): Boolean {
-        return account.isPlatformAdmin || activeMembership(account, crew)
-            .map { it.role == CrewRole.CREW_CAPTAIN }
-            .orElse(false)
-    }
-
-    @Transactional
-    fun grantEventManager(actorId: Long, crewId: Long, targetAccountId: Long): CrewEventManagerAssignment {
-        val actor = requireAccount(actorId)
-        val crew = crewRepository.findById(crewId)
-            .orElseThrow { ResourceNotFoundException("Crew not found") }
-        if (!canAssignEventManagers(actor, crew)) {
-            throw ForbiddenException("Only the crew captain can assign event managers")
-        }
-        val target = requireAccount(targetAccountId)
-        if (activeMembership(target, crew).isEmpty) {
-            throw IllegalArgumentException("Event manager must be an active crew member")
-        }
-        return eventManagerAssignmentRepository.findByCrewAndAccount(crew, target)
-            .orElseGet {
-                eventManagerAssignmentRepository.save(
-                    CrewEventManagerAssignment(
-                        crew = crew,
-                        account = target,
-                        grantedByAccount = actor
-                    )
-                )
-            }
-    }
-
-    @Transactional
-    fun revokeEventManager(actorId: Long, crewId: Long, targetAccountId: Long) {
-        val actor = requireAccount(actorId)
-        val crew = crewRepository.findById(crewId)
-            .orElseThrow { ResourceNotFoundException("Crew not found") }
-        if (!canAssignEventManagers(actor, crew)) {
-            throw ForbiddenException("Only the crew captain can remove event managers")
-        }
-        eventManagerAssignmentRepository.findByCrewAndAccount(crew, requireAccount(targetAccountId))
-            .ifPresent { eventManagerAssignmentRepository.delete(it) }
     }
 
     @Transactional(readOnly = true)
@@ -108,9 +49,7 @@ class CrewPermissionService(
                 accountProfileRepository.findByAccount(membership.account)
                     .map { it.displayName }
                     .orElse(null),
-                membership.role,
-                membership.role == CrewRole.CREW_CAPTAIN ||
-                    eventManagerAssignmentRepository.existsByCrewAndAccount(crew, membership.account)
+                membership.role
             )
         }
     }
@@ -127,18 +66,12 @@ class CrewPermissionService(
             if (!membership.crew.isActive()) continue
             if (membership.hasManagerAccess()) {
                 permissions.add(OperationPermission.RESERVATIONS_MANAGE)
+                permissions.add(OperationPermission.CREW_MEMBERS_MANAGE)
+                permissions.add(OperationPermission.PARTIES_CREATE)
+                permissions.add(OperationPermission.EVENT_GROUPS_CREATE)
             }
             if (membership.role == CrewRole.CREW_CAPTAIN) {
-                permissions.add(OperationPermission.CREW_MEMBERS_MANAGE)
-                permissions.add(OperationPermission.CREW_EVENT_MANAGERS_ASSIGN)
-                permissions.add(OperationPermission.PARTIES_CREATE)
-                permissions.add(OperationPermission.EVENT_GROUPS_CREATE)
-            }
-        }
-        for (assignment in eventManagerAssignmentRepository.findByAccountId(accountId)) {
-            if (assignment.crew.isActive() && activeMembership(account, assignment.crew).isPresent) {
-                permissions.add(OperationPermission.PARTIES_CREATE)
-                permissions.add(OperationPermission.EVENT_GROUPS_CREATE)
+                permissions.add(OperationPermission.CREW_MANAGERS_ASSIGN)
             }
         }
         organizerGroupMembershipRepository.findByAccountId(accountId).forEach { membership ->
@@ -147,9 +80,7 @@ class CrewPermissionService(
             val activeCrewMembership = membershipCrew?.let { activeMembership(account, it).orElse(null) }
             val hasCurrentRepresentativeAccess = activeCrewMembership != null &&
                 activeCrewMembership.crew.isActive() &&
-                (activeCrewMembership.hasManagerAccess() ||
-                    activeCrewMembership.role == CrewRole.CREW_CAPTAIN ||
-                    eventManagerAssignmentRepository.existsByCrewAndAccount(activeCrewMembership.crew, account))
+                activeCrewMembership.hasManagerAccess()
             if (hasCurrentRepresentativeAccess &&
                 (membership.role == EventOrganizerGroupRole.EVENT_GROUP_OWNER ||
                     membership.role == EventOrganizerGroupRole.EVENT_GROUP_MANAGER)
@@ -174,7 +105,6 @@ class CrewPermissionService(
     data class CrewMemberAccess(
         val accountId: Long?,
         val displayName: String?,
-        val crewRole: CrewRole,
-        val eventManager: Boolean
+        val crewRole: CrewRole
     )
 }

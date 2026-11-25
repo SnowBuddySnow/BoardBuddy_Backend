@@ -6,8 +6,6 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
@@ -34,7 +32,6 @@ class OrganizerGroupInviteLinkService(
     private val clock: Clock,
     private val accountRepository: AccountRepository,
     private val crewMembershipRepository: CrewMembershipRepository,
-    private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val membershipRepository: EventOrganizerGroupMembershipRepository,
     private val groupCrewRepository: EventOrganizerGroupCrewRepository,
     private val inviteLinkRepository: EventOrganizerGroupInviteLinkRepository,
@@ -162,25 +159,11 @@ class OrganizerGroupInviteLinkService(
             return Eligibility(false, "The crew is not active")
         }
 
-        if (membership.role == CrewRole.CREW_CAPTAIN ||
-            eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)
-        ) {
-            return Eligibility(true, "Eligible as an assigned event manager")
+        return if (membership.hasManagerAccess()) {
+            Eligibility(true, "Eligible as a crew manager")
+        } else {
+            Eligibility(false, "This link requires a crew manager")
         }
-        val crewLeader = membership.hasManagerAccess()
-        if (link.eligibilityPolicy == OrganizerInviteEligibilityPolicy.CREW_LEADERS_OR_EVENT_MANAGERS &&
-            crewLeader
-        ) {
-            return Eligibility(true, "Eligible as a crew manager")
-        }
-        return Eligibility(
-            false,
-            if (link.eligibilityPolicy == OrganizerInviteEligibilityPolicy.ASSIGNED_EVENT_MANAGER_ONLY) {
-                "This link requires an assigned event manager"
-            } else {
-                "This link requires a crew manager or assigned event manager"
-            }
-        )
     }
 
     private fun validateConfiguration(
