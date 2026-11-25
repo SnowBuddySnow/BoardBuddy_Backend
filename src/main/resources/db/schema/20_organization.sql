@@ -86,6 +86,7 @@ CREATE TABLE `crews` (
   `reviewed_at` datetime(6) DEFAULT NULL,
   `approval_note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `verified_school_auto_join_enabled` tinyint(1) NOT NULL DEFAULT '0',
+  `invite_link_auto_join_enabled` tinyint(1) NOT NULL DEFAULT '0',
   `crew_pin` char(4) COLLATE utf8mb4_unicode_ci NOT NULL,
   `crew_pin_hash` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
   `profile_image_url` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,

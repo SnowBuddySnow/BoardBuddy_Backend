@@ -118,6 +118,42 @@ class CrewInvitationIntegrationTest {
         assertThat(count(s)).isEqualTo(1)
     }
 
+    @Test fun `crew settings enable instant joining for valid invitation links only`() {
+        val s = setup()
+        val applicant = account()
+        val invitation = service.create(s.captain, s.crew, 24, 1)
+        fun setAutoJoin(actor: Long, enabled: Boolean) = mvc.perform(patch("/api/crews/${s.crew}/info")
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(actor)}")
+            .contentType(MediaType.APPLICATION_JSON).content("""{"inviteLinkAutoJoinEnabled":$enabled}"""))
+
+        setAutoJoin(applicant, true).andExpect(status().isForbidden)
+        setAutoJoin(s.captain, true).andExpect(status().isOk)
+        mvc.perform(get("/api/crews/${s.crew}").header("Authorization", "Bearer ${jwt.generateAccessToken(s.captain)}"))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.inviteLinkAutoJoinEnabled").value(true))
+        preview(invitation.token).andExpect(status().isOk).andExpect(jsonPath("$.data.approvalRequired").value(false))
+
+        mvc.perform(post("/api/crews/${s.crew}/applications").header("Authorization", "Bearer ${jwt.generateAccessToken(applicant)}")
+            .contentType(MediaType.APPLICATION_JSON).content("""{"crewPIN":"1234"}"""))
+            .andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("PENDING"))
+        accept(account(AccountStatus.PENDING_PROFILE), invitation.token).andExpect(status().isForbidden)
+        accept(setup().captain, invitation.token).andExpect(status().isForbidden)
+
+        repeat(2) {
+            accept(applicant, invitation.token).andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("JOINED"))
+        }
+        assertThat(count(s)).isEqualTo(1)
+        assertThat(jdbc.queryForList("SELECT status FROM membership_applications WHERE account_id=? AND crew_id=?",
+            String::class.java, applicant, s.crew)).containsExactly("APPROVED")
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships WHERE account_id=? AND crew_id=? AND status='ACTIVE' AND role='CREW_MEMBER' AND manager_access=0",
+            Int::class.java, applicant, s.crew)).isEqualTo(1)
+        accept(account(), invitation.token).andExpect(status().isNotFound)
+
+        setAutoJoin(s.captain, false).andExpect(status().isOk)
+        val next = service.create(s.captain, s.crew, 24, 1)
+        preview(next.token).andExpect(status().isOk).andExpect(jsonPath("$.data.approvalRequired").value(true))
+        accept(account(), next.token).andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("PENDING"))
+    }
+
     @Test fun `expired revoked unknown and inactive invitations expose the same unavailable result`() {
         val s = setup(); val expired = service.create(s.captain, s.crew, 1, 2)
         jdbc.update("UPDATE crew_invitations SET expires_at=? WHERE id=?", LocalDateTime.now().minusMinutes(1), expired.invitation.id)

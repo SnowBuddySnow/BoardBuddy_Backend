@@ -50,8 +50,12 @@ class CrewInvitationService(
         val invitation = byToken(token)
         requireAvailable(invitation)
         if (invitation.useCount >= invitation.maxUses) unavailable()
-        // Deliberately excludes roster, PINs, inviter identity, contacts and operational settings.
-        return Preview(invitation.crew.name, invitation.crew.affiliatedSchool?.name, invitation.expiresAt)
+        return Preview(
+            crewName = invitation.crew.name,
+            schoolName = invitation.crew.affiliatedSchool?.name,
+            expiresAt = invitation.expiresAt,
+            approvalRequired = !invitation.crew.inviteLinkAutoJoinEnabled
+        )
     }
 
     @Transactional(readOnly = true)
@@ -83,7 +87,9 @@ class CrewInvitationService(
             if (activeMembership.crew.id != crew.id) throw ForbiddenException("Account already belongs to another crew")
             return Receipt(crew.id!!, "JOINED")
         }
-        if (schoolVerificationEnforced && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() && account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
+        val autoJoin = crew.inviteLinkAutoJoinEnabled
+        if (!autoJoin && schoolVerificationEnforced && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
+            account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
             throw ForbiddenException("School verification is required to join this crew")
         }
         val previous = redemptions.findByInvitationIdAndAccountId(invitation.id, accountId).orElse(null)
@@ -92,12 +98,23 @@ class CrewInvitationService(
             return Receipt(crew.id!!, "PENDING")
         }
         if (invitation.useCount >= invitation.maxUses) unavailable()
+        val now = LocalDateTime.now(clock)
         val application = applications.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING).firstOrNull()
-            ?: applications.save(MembershipApplication(account = account, crew = crew, status = MembershipApplicationStatus.PENDING, requiresOperatorApproval = true))
-        application.requiresOperatorApproval = true
-        redemptions.save(CrewInvitationRedemption(invitation = invitation, account = account, application = application, createdAt = LocalDateTime.now(clock)))
+            ?: MembershipApplication(account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
+        application.requiresOperatorApproval = !autoJoin
+        if (autoJoin) {
+            application.approveAutomatically(now)
+            memberships.save(CrewMembership(
+                account = account,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = now
+            ))
+        }
+        redemptions.save(CrewInvitationRedemption(invitation = invitation, account = account, application = applications.save(application), createdAt = now))
         invitation.useCount += 1
-        return Receipt(crew.id!!, "PENDING")
+        return Receipt(crew.id!!, if (autoJoin) "JOINED" else "PENDING")
     }
 
     private fun managedCrew(accountId: Long, crewId: Long, lock: Boolean = true): CoreCrew {
@@ -119,7 +136,7 @@ class CrewInvitationService(
     private fun unavailable(): Nothing = throw ResourceNotFoundException("Invitation is unavailable")
     private fun hash(token: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8)))
 
-    data class Preview(val crewName: String, val schoolName: String?, val expiresAt: LocalDateTime, val approvalRequired: Boolean = true)
+    data class Preview(val crewName: String, val schoolName: String?, val expiresAt: LocalDateTime, val approvalRequired: Boolean)
     data class Created(val invitation: InvitationView, val token: String)
     data class Receipt(val crewId: Long, val status: String)
     data class InvitationView(val id: String, val expiresAt: LocalDateTime, val maxUses: Int, val useCount: Int, val revokedAt: LocalDateTime?, val createdAt: LocalDateTime) {
