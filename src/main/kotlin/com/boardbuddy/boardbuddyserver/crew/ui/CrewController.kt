@@ -207,7 +207,8 @@ class CrewController(
         val seasonHouseGuestEnabled: Boolean? = null,
         val teachingEnabled: Boolean? = null,
         val reservationWindowDays: Int? = null,
-        val reservationAlwaysOpen: Boolean? = null
+        val reservationAlwaysOpen: Boolean? = null,
+        val inviteLinkAutoJoinEnabled: Boolean? = null
     ) {
         fun toCommand(): CrewService.UpdateCrewCommand {
             return CrewService.UpdateCrewCommand(
@@ -224,7 +225,8 @@ class CrewController(
                 seasonHouseGuestEnabled = seasonHouseGuestEnabled,
                 teachingEnabled = teachingEnabled,
                 reservationWindowDays = reservationWindowDays,
-                reservationAlwaysOpen = reservationAlwaysOpen
+                reservationAlwaysOpen = reservationAlwaysOpen,
+                inviteLinkAutoJoinEnabled = inviteLinkAutoJoinEnabled
             )
         }
     }

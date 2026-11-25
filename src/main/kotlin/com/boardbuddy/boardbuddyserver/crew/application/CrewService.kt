@@ -293,6 +293,7 @@ class CrewService(
         if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
         command.seasonHouseGuestEnabled?.let { crew.seasonHouseGuestEnabled = it }
         command.teachingEnabled?.let { crew.teachingEnabled = it }
+        command.inviteLinkAutoJoinEnabled?.let { crew.inviteLinkAutoJoinEnabled = it }
         crew.updateSettings(
             updatedName,
             command.reservationOpenDay,
@@ -494,7 +495,8 @@ class CrewService(
         val seasonHouseGuestEnabled: Boolean? = null,
         val teachingEnabled: Boolean? = null,
         val reservationWindowDays: Int? = null,
-        val reservationAlwaysOpen: Boolean? = null
+        val reservationAlwaysOpen: Boolean? = null,
+        val inviteLinkAutoJoinEnabled: Boolean? = null
     )
 
     data class CrewView(
@@ -529,7 +531,8 @@ class CrewService(
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
-        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
+        val inviteLinkAutoJoinEnabled: Boolean = false
     ) {
         companion object {
             fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int,
@@ -566,7 +569,8 @@ class CrewService(
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
-                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
+                    inviteLinkAutoJoinEnabled = crew.inviteLinkAutoJoinEnabled
                 )
             }
         }

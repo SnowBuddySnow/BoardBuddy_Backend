@@ -1,7 +1,8 @@
 # Crew invitations and onboarding
 
-Crew invitations reduce discovery and PIN entry. They create a **pending application**, never a
-membership or an operator role. Existing PIN entry remains available.
+Crew invitations let applicants skip crew discovery and PIN entry. By default, accepting a link
+creates a pending application. Crew managers can enable instant joining for valid invitation links
+in Crew Settings → Danger Zone.
 
 ## Invitation lifecycle
 
@@ -18,10 +19,12 @@ membership or an operator role. Existing PIN entry remains available.
 - Acceptance locks the active applicant, crew and invitation in that order. Scalar lookup avoids
   attaching a stale invitation before its pessimistic lock. It atomically enforces use limits and
   deduplicates invitation/account redemption and pending account/crew applications.
-- The invitation never changes the person's school or profile. Configured school verification still
-  applies. `requires_operator_approval` prevents the school-verification listener **and** legacy PIN
-  auto-join path from promoting an invitation application. Managers approve through the existing
-  authorization path. Pending profiles and inactive applicants/crews cannot be promoted.
+- With instant joining enabled, a new redemption immediately approves the application and creates
+  an active `CREW_MEMBER` membership. An active account with a completed profile is required.
+  School email verification is optional. Changes apply to existing links on their next new
+  redemption. Enabling the setting alone leaves already submitted applications pending.
+- When a link creates a pending application, `requires_operator_approval` keeps it in the existing
+  manager review flow. PIN applications use the crew's separate PIN and school verification policy.
 - Crew detail, member/manager lists and calendars require active membership (or explicit platform
   administration). A pending applicant cannot fetch a private roster by calling a legacy endpoint.
 - Approval/rejection adds an account-targeted IN_APP notification in the same transaction. It does
@@ -51,7 +54,7 @@ that identity server-side. A failed recovery request leaves ordinary verificatio
 ## Rollout and review
 
 Both repositories branch from develop and open PRs for maintainer review. Deploy this backend before
-its matching web PR. Atlas applies two additive tables and one default-false application flag using
+its matching web PR. Atlas applies the invitation tables and default-false policy flags using
 ADR 0001's backup → dry-run → apply → convergence → Hibernate validation sequence. No numbered
 migrations, database views, destructive transition or production promotion is introduced.
 

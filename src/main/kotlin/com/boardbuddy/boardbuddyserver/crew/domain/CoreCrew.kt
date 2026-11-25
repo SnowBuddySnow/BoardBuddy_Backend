@@ -19,12 +19,14 @@ import jakarta.persistence.Table
 import jakarta.persistence.Transient
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.CreationTimestamp
+import org.hibernate.annotations.DynamicUpdate
 import org.hibernate.annotations.UpdateTimestamp
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
 
 @Entity
+@DynamicUpdate
 @Table(
     name = "crews",
     uniqueConstraints = [
@@ -70,6 +72,9 @@ class CoreCrew(
 
     @Column(name = "verified_school_auto_join_enabled", nullable = false)
     var verifiedSchoolAutoJoinEnabled: Boolean = false,
+
+    @Column(name = "invite_link_auto_join_enabled", nullable = false)
+    var inviteLinkAutoJoinEnabled: Boolean = false,
 
     @Column(name = "crew_pin_hash", nullable = false, length = 120)
     var crewPinHash: String,
