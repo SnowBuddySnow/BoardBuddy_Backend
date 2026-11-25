@@ -408,7 +408,7 @@ class ReservationBookingService(
             val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
             val cutoffKst = crew.requirePolicy().cancelCutoffDateTimeKst(reservationDay.reservationDate)
             require(nowKst.isBefore(cutoffKst)) {
-                "취소 마감 시간(${cutoffKst.toLocalTime()} KST)이 지난 숙박 예약은 운영진에게 문의해 주세요."
+                "취소 마감 시간(${cutoffKst.toLocalTime()})이 지난 숙박 예약은 운영진에게 문의해 주세요."
             }
         }
 

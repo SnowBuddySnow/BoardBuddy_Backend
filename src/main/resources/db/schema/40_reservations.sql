@@ -144,7 +144,6 @@ CREATE TABLE `reservations` (
   CONSTRAINT `fk_reservations_season_pass` FOREIGN KEY (`member_season_pass_id`) REFERENCES `member_season_passes` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_reservations_approved_by` FOREIGN KEY (`approved_by_account_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL,
   CONSTRAINT `chk_reservations_participant` CHECK ((((`participant_account_id` is not null) and (`guest_id` is null)) or ((`participant_account_id` is null) and (`guest_id` is not null)))),
-  CONSTRAINT `chk_reservations_pass_member_only` CHECK (`member_season_pass_id` IS NULL OR `participant_account_id` IS NOT NULL),
   CONSTRAINT `chk_reservations_status` CHECK ((`status` in (_utf8mb4'PENDING_APPROVAL',_utf8mb4'CONFIRMED',_utf8mb4'WAITING',_utf8mb4'CANCELED',_utf8mb4'REJECTED')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

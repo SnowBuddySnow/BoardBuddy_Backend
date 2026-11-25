@@ -224,9 +224,12 @@ class SeasonStayIntegrationTest {
     }
 
     @Test fun stayReminderRunsAfterTenKstAndCancelledBookingGetsNoReminder() {
-        val crew = crew(); val member = member(crew); val canceled = member(crew)
+        val crew = crew(); val manager = member(crew, true); val member = member(crew); val canceled = member(crew)
         val confirmed = reserve(member,crew,today); val removed = reserve(canceled,crew,today)
-        service.cancelReservation(canceled.id!!,crew.id!!,removed.reservationId!!)
+        assertThatThrownBy { service.cancelReservation(canceled.id!!,crew.id!!,removed.reservationId!!) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("취소 마감 시간")
+        service.managerCancelReservation(manager.id!!,crew.id!!,removed.reservationId!!,"당일 일정 변경")
         val testJobs = jobs.findAll().filter { it.reservation.id in listOf(confirmed.reservationId,removed.reservationId) }
         assertThat(testJobs).hasSize(2)
         testJobs.forEach { assertThat(it.dueAt).isEqualTo(today.atTime(10,0)); delivery.deliver(it.id!!) }
