@@ -10,7 +10,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
@@ -32,7 +31,6 @@ class OrganizerGroupService(
     private val accountRepository: AccountRepository,
     private val accountProfileRepository: AccountProfileRepository,
     private val crewMembershipRepository: CrewMembershipRepository,
-    private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val groupRepository: EventOrganizerGroupRepository,
     private val membershipRepository: EventOrganizerGroupMembershipRepository,
     private val groupCrewRepository: EventOrganizerGroupCrewRepository,
@@ -50,7 +48,7 @@ class OrganizerGroupService(
     @Transactional
     fun create(accountId: Long, name: String): EventOrganizerGroup {
         val creator = requireAccount(accountId)
-        val crewMembership = requireActiveEventManagerCrew(creator)
+        val crewMembership = requireActiveManagerCrew(creator)
         val group = groupRepository.save(
             EventOrganizerGroup(
                 name = name.trim()
@@ -160,7 +158,7 @@ class OrganizerGroupService(
         }
 
         val target = requireAccount(targetAccountId)
-        val targetCrewMembership = requireActiveEventManagerCrew(target)
+        val targetCrewMembership = requireActiveManagerCrew(target)
         val membership = membershipRepository.save(
             EventOrganizerGroupMembership(
                 eventOrganizerGroup = requireGroup(groupId),
@@ -204,7 +202,7 @@ class OrganizerGroupService(
         val target = accountRepository.findByPublicCode(targetAccountCode.trim().uppercase())
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val targetAccountId = target.id!!
-        val targetCrewMembership = requireActiveEventManagerCrew(target)
+        val targetCrewMembership = requireActiveManagerCrew(target)
         if (membershipRepository.existsByEventOrganizerGroupIdAndAccountId(groupId, targetAccountId)) {
             throw IllegalStateException("Manager already belongs to this organizer group")
         }
@@ -246,7 +244,7 @@ class OrganizerGroupService(
         val account = requireAccount(accountId)
         val invitation = invitationRepository.findByIdAndInvitedAccountId(invitationId, accountId)
             .orElseThrow { ResourceNotFoundException("Invitation not found") }
-        val currentCrewMembership = requireActiveEventManagerCrew(account)
+        val currentCrewMembership = requireActiveManagerCrew(account)
         if (currentCrewMembership.crew.id != invitation.invitedCrew.id) {
             throw IllegalStateException("Invitation crew no longer matches the manager's active crew")
         }
@@ -429,30 +427,21 @@ class OrganizerGroupService(
             .orElse(null) ?: return false
         if (activeCrewMembership.crew.id != organizerMembership.crew!!.id ||
             !activeCrewMembership.crew.isActive() ||
-            !isEligibleOrganizerRepresentative(activeCrewMembership, account)
+            !activeCrewMembership.hasManagerAccess()
         ) {
             return false
         }
         return roles.contains(organizerMembership.role)
     }
 
-    private fun requireActiveEventManagerCrew(account: Account): CrewMembership {
+    private fun requireActiveManagerCrew(account: Account): CrewMembership {
         val membership = crewMembershipRepository
             .findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE)
-            .orElseThrow { ForbiddenException("An active event manager crew membership is required") }
-        if (!membership.crew.isActive() || !hasEventManagerAccess(membership, account)) {
-            throw ForbiddenException("Active event-manager access is required")
+            .orElseThrow { ForbiddenException("An active crew manager membership is required") }
+        if (!membership.crew.isActive() || !membership.hasManagerAccess()) {
+            throw ForbiddenException("Active crew manager access is required")
         }
         return membership
-    }
-
-    private fun isEligibleOrganizerRepresentative(membership: CrewMembership, account: Account): Boolean {
-        return membership.hasManagerAccess() || hasEventManagerAccess(membership, account)
-    }
-
-    private fun hasEventManagerAccess(membership: CrewMembership, account: Account): Boolean {
-        return membership.role == CrewRole.CREW_CAPTAIN ||
-            eventManagerAssignmentRepository.existsByCrewAndAccount(membership.crew, account)
     }
 
     private fun requireAccount(accountId: Long): Account {

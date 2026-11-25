@@ -10,11 +10,9 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -40,7 +38,6 @@ class UserAdminServiceTest {
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var profileRepository: AccountProfileRepository
     @Mock lateinit var membershipRepository: CrewMembershipRepository
-    @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
     @Mock lateinit var schoolRepository: SchoolRepository
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
@@ -137,6 +134,7 @@ class UserAdminServiceTest {
         val membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER)
         whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
         whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
+        whenever(membershipRepository.lockActiveMember(5L, 12L)).thenReturn(Optional.of(membership))
         whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(membership))
         whenever(profileRepository.findByAccount(user)).thenReturn(Optional.empty())
@@ -159,6 +157,7 @@ class UserAdminServiceTest {
         currentCaptain.updateManagerAccess(true)
         whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
         whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
+        whenever(membershipRepository.lockActiveMember(5L, 12L)).thenReturn(Optional.of(membership))
         whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(membership))
         whenever(
@@ -185,6 +184,7 @@ class UserAdminServiceTest {
         membership.updateManagerAccess(true)
         whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
         whenever(accountRepository.findById(12L)).thenReturn(Optional.of(creator))
+        whenever(membershipRepository.lockActiveMember(5L, 12L)).thenReturn(Optional.of(membership))
         whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(membership))
         whenever(
@@ -211,8 +211,7 @@ class UserAdminServiceTest {
         val membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN)
         whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
         whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
-        whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
-            .thenReturn(listOf(membership))
+        whenever(membershipRepository.lockActiveMember(5L, 12L)).thenReturn(Optional.of(membership))
 
         assertThatThrownBy { service.updateCrewRole(99L, 12L, 5L, CrewRole.CREW_MEMBER) }
             .isInstanceOf(IllegalStateException::class.java)
@@ -221,44 +220,14 @@ class UserAdminServiceTest {
     }
 
     @Test
-    fun eventManagerAccessIsIndependentFromCrewManagerRole() {
-        val developer = activeAccount(99L)
-        val user = activeAccount(12L)
-        val crew = testCrew(id = 5L, name = "Flexible Crew")
-        val membership = activeMembership(100L, user, crew, CrewRole.CREW_MEMBER)
-        val assignment = CrewEventManagerAssignment(
-            id = 200L,
-            crew = crew,
-            account = user,
-            grantedByAccount = developer
-        )
-        whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
-        whenever(accountRepository.findById(99L)).thenReturn(Optional.of(developer))
-        whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
-        whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
-            .thenReturn(listOf(membership))
-        whenever(eventManagerAssignmentRepository.findByCrewAndAccount(crew, user)).thenReturn(Optional.empty())
-        whenever(eventManagerAssignmentRepository.save(any<CrewEventManagerAssignment>())).thenReturn(assignment)
-        whenever(eventManagerAssignmentRepository.findByAccountId(12L)).thenReturn(listOf(assignment))
-        whenever(profileRepository.findByAccount(user)).thenReturn(Optional.empty())
-
-        val updated = service.updateEventManager(99L, 12L, 5L, true)
-
-        assertThat(membership.role).isEqualTo(CrewRole.CREW_MEMBER)
-        val summary = updated.crewMemberships.single()
-        assertThat(summary.role).isEqualTo(CrewRole.CREW_MEMBER)
-        assertThat(summary.isEventManager).isTrue()
-        verify(eventManagerAssignmentRepository).save(any<CrewEventManagerAssignment>())
-    }
-
-    @Test
-    fun captainRetainsInheritedManagerAccessWhenStoredFlagIsCleared() {
+    fun captainRetainsManagerAccessWhenManagerToggleIsTurnedOff() {
         val user = activeAccount(12L)
         val crew = testCrew(id = 5L, name = "Flexible Crew")
         val membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN)
         membership.updateManagerAccess(true)
         whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
         whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
+        whenever(membershipRepository.lockActiveMember(5L, 12L)).thenReturn(Optional.of(membership))
         whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(membership))
         whenever(profileRepository.findByAccount(user)).thenReturn(Optional.empty())
@@ -269,37 +238,6 @@ class UserAdminServiceTest {
         val summary = updated.crewMemberships.single()
         assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         assertThat(summary.isCrewManager).isTrue()
-    }
-
-    @Test
-    fun captainRetainsInheritedEventManagerAccessWhenAssignmentIsRemoved() {
-        val developer = activeAccount(99L)
-        val user = activeAccount(12L)
-        val crew = testCrew(id = 5L, name = "Flexible Crew")
-        val membership = activeMembership(100L, user, crew, CrewRole.CREW_CAPTAIN)
-        val assignment = CrewEventManagerAssignment(
-            id = 200L,
-            crew = crew,
-            account = user,
-            grantedByAccount = developer
-        )
-        whenever(developerAccess.isDeveloper(99L)).thenReturn(true)
-        whenever(accountRepository.findById(99L)).thenReturn(Optional.of(developer))
-        whenever(accountRepository.findById(12L)).thenReturn(Optional.of(user))
-        whenever(membershipRepository.findAllByAccountIdAndStatus(12L, CrewMembershipStatus.ACTIVE))
-            .thenReturn(listOf(membership))
-        whenever(eventManagerAssignmentRepository.findByCrewAndAccount(crew, user))
-            .thenReturn(Optional.of(assignment))
-        whenever(eventManagerAssignmentRepository.findByAccountId(12L)).thenReturn(listOf())
-        whenever(profileRepository.findByAccount(user)).thenReturn(Optional.empty())
-
-        val updated = service.updateEventManager(99L, 12L, 5L, false)
-
-        assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        val summary = updated.crewMemberships.single()
-        assertThat(summary.role).isEqualTo(CrewRole.CREW_CAPTAIN)
-        assertThat(summary.isEventManager).isTrue()
-        verify(eventManagerAssignmentRepository).delete(assignment)
     }
 
     private fun testCrew(id: Long, name: String): CoreCrew {

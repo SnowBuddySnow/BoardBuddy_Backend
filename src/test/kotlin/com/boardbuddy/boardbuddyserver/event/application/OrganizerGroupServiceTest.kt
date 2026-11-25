@@ -11,7 +11,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
@@ -42,7 +41,6 @@ class OrganizerGroupServiceTest {
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var accountProfileRepository: AccountProfileRepository
     @Mock lateinit var crewMembershipRepository: CrewMembershipRepository
-    @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var groupRepository: EventOrganizerGroupRepository
     @Mock lateinit var membershipRepository: EventOrganizerGroupMembershipRepository
     @Mock lateinit var groupCrewRepository: EventOrganizerGroupCrewRepository
@@ -79,7 +77,6 @@ class OrganizerGroupServiceTest {
             accountRepository,
             accountProfileRepository,
             crewMembershipRepository,
-            eventManagerAssignmentRepository,
             groupRepository,
             membershipRepository,
             groupCrewRepository,

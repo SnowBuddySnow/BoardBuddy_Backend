@@ -16,7 +16,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -43,7 +42,6 @@ class UserAdminStudentProfileTest {
     @Mock lateinit var profileRepository: AccountProfileRepository
     @Mock lateinit var schoolRepository: SchoolRepository
     @Mock lateinit var membershipRepository: CrewMembershipRepository
-    @Mock lateinit var eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var clock: Clock
