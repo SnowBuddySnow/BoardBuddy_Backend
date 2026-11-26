@@ -97,11 +97,10 @@ class EventService(
             return true
         }
         if (event.visibilityType == VisibilityType.CREW_LIMITED) {
-            val allowedCrews = allowedCrewRepository.findByEventId(event.id!!)
-            for (allowed in allowedCrews) {
+            for (crew in eventRepository.findEligibleCrews(event.id!!)) {
                 if (crewMembershipRepository.existsByAccountAndCrewAndStatus(
                         user,
-                        allowed.crew,
+                        crew,
                         CrewMembershipStatus.ACTIVE
                     )
                 ) {
@@ -356,7 +355,7 @@ class EventService(
             visibilityType = command.visibilityType,
             joinPolicy = command.joinPolicy,
             createdByUserId = user.id!!,
-            organizerGroup = group ?: organizerGroupService.createCrewEventGroup(checkNotNull(host).name),
+            organizerGroup = group ?: organizerGroupService.crewHostReference(),
             hostCrew = host,
             showOnSeasonCalendar = command.showOnSeasonCalendar ?: false,
             capacityLimited = command.capacityLimited ?: true
@@ -371,18 +370,15 @@ class EventService(
         if (event.visibilityType != VisibilityType.CREW_LIMITED) return
 
         val organizer = event.legacyOrganizerGroup
-        val hosts = if (organizer != null) {
-            organizerGroupService.getCrewSnapshot(organizer.id!!).map { it.crew }
-        } else {
-            listOf(checkNotNull(event.hostCrew))
-        }
+        val hosts = organizer?.let { organizerGroupService.getCrewSnapshot(it.id!!).map { snapshot -> snapshot.crew } }
+            ?: listOf(checkNotNull(event.resolvedHostCrew))
         check(hosts.isNotEmpty()) { "Crew-limited parties require at least one organizer crew" }
         require(!event.isKusbfAssociated() || hosts.all { it.isKusbfAssociated() }) {
             "KUSBF parties can only allow KUSBF crews"
         }
-        val collaborator = if (organizer == null) collaboration.acceptedCrew(event) else null
-        (hosts + listOfNotNull(collaborator?.takeIf { !event.isKusbfAssociated() || it.isKusbfAssociated() }))
-            .forEach { allowedCrewRepository.save(EventAllowedCrew(event = event, crew = it)) }
+        if (organizer != null) {
+            hosts.forEach { allowedCrewRepository.save(EventAllowedCrew(event = event, crew = it)) }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -493,7 +489,6 @@ class EventService(
         }
 
         eventRepository.delete(event)
-        if (event.organizerGroup.crewHosted) organizerGroupService.deleteCrewEventGroup(event.organizerGroup)
     }
 
     @Transactional(readOnly = true)

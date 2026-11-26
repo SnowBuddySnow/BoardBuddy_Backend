@@ -6,7 +6,6 @@ CREATE TABLE `event_organizer_groups` (
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-  `crew_hosted` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_event_organizer_groups_public_code` (`public_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -156,8 +155,10 @@ CREATE TABLE event_crew_invitations (
     event_id BIGINT NOT NULL,
     crew_id BIGINT NOT NULL,
     status VARCHAR(20) NOT NULL,
+    active_slot TINYINT GENERATED ALWAYS AS (CASE WHEN status IN ('PENDING', 'ACCEPTED') THEN 1 ELSE NULL END) VIRTUAL,
     PRIMARY KEY (id),
     UNIQUE KEY uq_event_crew_invitation (event_id, crew_id),
+    UNIQUE KEY uq_event_crew_invitation_active (event_id, active_slot),
     KEY idx_event_crew_invitation_incoming (crew_id, status, id),
     CONSTRAINT fk_event_crew_invitation_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
     CONSTRAINT fk_event_crew_invitation_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE,

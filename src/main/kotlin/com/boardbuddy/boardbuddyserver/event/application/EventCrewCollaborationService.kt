@@ -9,7 +9,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.Event
-import com.boardbuddy.boardbuddyserver.event.domain.EventAllowedCrew
 import com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitation
 import com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus
 import com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus.ACCEPTED
@@ -17,8 +16,6 @@ import com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus.DE
 import com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus.PENDING
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
-import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
-import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventCrewInvitationRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
@@ -33,7 +30,6 @@ class EventCrewCollaborationService(
     private val memberships: CrewMembershipRepository,
     private val events: EventRepository,
     private val invitations: EventCrewInvitationRepository,
-    private val allowedCrews: EventAllowedCrewRepository,
     private val actionLogs: ManagerActionLogRepository
 ) {
     fun managesCrew(account: Account, crew: CoreCrew): Boolean =
@@ -103,7 +99,7 @@ class EventCrewCollaborationService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun respond(accountId: Long, eventId: Long, invitationId: Long, accept: Boolean): InvitationView {
         val actor = account(accountId)
-        val event = lockDirectEvent(eventId)
+        lockDirectEvent(eventId)
         val invitation = invitations.findById(invitationId).filter { it.event.id == eventId }
             .orElseThrow { ResourceNotFoundException("Event crew invitation not found") }
         if (!managesCrew(actor, invitation.crew)) {
@@ -113,15 +109,6 @@ class EventCrewCollaborationService(
         if (invitation.status == target) return view(invitation)
         check(invitation.status == PENDING) { "This invitation has already been answered" }
         invitation.status = target
-        if (accept) {
-            (listOf(event) + events.findByParentEventIdOrderByIdAsc(eventId)).forEach { memberEvent ->
-                val crew = invitation.crew
-                if (memberEvent.visibilityType == VisibilityType.CREW_LIMITED &&
-                    (!memberEvent.isKusbfAssociated() || crew.isKusbfAssociated())) {
-                    allowedCrews.save(EventAllowedCrew(event = memberEvent, crew = crew))
-                }
-            }
-        }
         audit(actor, invitation)
         return view(invitation)
     }

@@ -27,11 +27,16 @@ class EventOrganizerGroup(
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: LocalDateTime? = null,
-
-    @Column(name = "crew_hosted", nullable = false)
-    val crewHosted: Boolean = false
+    var updatedAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
+
+    val crewHosted: Boolean
+        get() = publicCode == CREW_HOSTED_CODE
+
+    companion object {
+        // Contains characters excluded from generated organizer group codes.
+        const val CREW_HOSTED_CODE = "OG-CREWLINK"
+    }
 
     override fun publicCodePrefix(): String {
         return "OG"

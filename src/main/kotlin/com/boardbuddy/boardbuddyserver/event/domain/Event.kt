@@ -157,6 +157,9 @@ class Event(
     val legacyOrganizerGroup: EventOrganizerGroup?
         get() = organizerGroup.takeUnless { it.crewHosted }
 
+    val resolvedHostCrew: CoreCrew?
+        get() = if (organizerGroup.crewHosted && parentEvent != null) parentEvent?.hostCrew else hostCrew
+
     fun update(
         title: String,
         description: String?,

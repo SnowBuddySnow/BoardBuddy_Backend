@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup.Companion.CREW_HOSTED_CODE
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupInvitation
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
@@ -75,7 +76,7 @@ class OrganizerGroupService(
     fun listForAccount(accountId: Long): List<EventOrganizerGroup> {
         val account = requireAccount(accountId)
         if (account.isPlatformAdmin) {
-            return groupRepository.findAllByCrewHostedFalse()
+            return groupRepository.findAllByPublicCodeNot(CREW_HOSTED_CODE)
         }
         return membershipRepository.findByAccountId(accountId).map { it.eventOrganizerGroup }
     }
@@ -365,14 +366,11 @@ class OrganizerGroupService(
             .orElseThrow { ResourceNotFoundException("Organizer group not found") }
     }
 
-    // The existing non-null event FK is retained for additive deployment. The backing group has
-    // no members, is private to the event family, and never grants event management permissions.
-    fun createCrewEventGroup(crewName: String): EventOrganizerGroup =
-        groupRepository.save(EventOrganizerGroup(name = crewName.take(100), crewHosted = true))
-
-    fun deleteCrewEventGroup(group: EventOrganizerGroup) {
-        check(group.crewHosted)
-        groupRepository.delete(group)
+    // The existing non-null event FK needs one shared reference for crew-hosted events.
+    fun crewHostReference(): EventOrganizerGroup {
+        groupRepository.findByPublicCode(CREW_HOSTED_CODE)?.let { return it }
+        groupRepository.ensureCrewHostReference(CREW_HOSTED_CODE)
+        return groupRepository.findCurrentByPublicCode(CREW_HOSTED_CODE)
     }
 
     @Transactional(readOnly = true)

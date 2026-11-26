@@ -82,8 +82,7 @@ class GroupizeService(
                 refundPolicy = parent.refundPolicy, kusbfAssociated = parent.kusbfAssociated,
                 status = if (parent.status == EventStatus.CLOSED) EventStatus.DRAFT else parent.status,
                 visibilityType = parent.visibilityType, joinPolicy = parent.joinPolicy,
-                createdByUserId = actorId, organizerGroup = parent.organizerGroup,
-                hostCrew = parent.hostCrew.takeIf { parent.organizerGroup.crewHosted }, parentEvent = parent
+                createdByUserId = actorId, organizerGroup = parent.organizerGroup, parentEvent = parent
             ))
             contacts.findByEvent(parent).ifPresent { contact ->
                 contacts.save(EventContact(event = child, type = contact.type, value = contact.value, note = contact.note))
@@ -249,7 +248,9 @@ class GroupizeService(
         }
         val crewIds = memberCrews.mapValues { it.value?.id }
         val affiliated = memberCrews.filterValues { it?.isKusbfAssociated() == true && it.isActive() }.keys
-        val allowed = children.associate { child -> child.id!! to allowedCrews.findByEventId(child.id!!).map { it.crew.id!! }.toSet() }
+        val allowed = children.associate { child ->
+            child.id!! to events.findEligibleCrews(child.id!!).map { it.id!! }.toSet()
+        }
         val documents = (listOf(parent) + children).flatMap { event ->
             consents.findByEventIdOrderByDisplayOrderAscIdAsc(event.id!!).map { "${it.id}:${it.documentVersion}:${it.contentHash}" }
         }

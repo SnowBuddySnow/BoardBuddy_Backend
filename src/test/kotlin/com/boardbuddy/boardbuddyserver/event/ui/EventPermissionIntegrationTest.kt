@@ -53,6 +53,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delet
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.transaction.support.TransactionTemplate
@@ -294,6 +295,22 @@ class EventPermissionIntegrationTest {
             .andExpect(jsonPath("$.data.hostCrewId").value(host.id!!.toInt())).andReturn()
         val eventId = objectMapper.readTree(created.response.contentAsString).path("data").path("id").asLong()
         val console = "/api/dashboard/events/$eventId"
+        val groupizePath = "$console/groupize"
+        fun groupizeToken(response: String): String =
+            objectMapper.readTree(response).path("data").path("revisionToken").asString()
+        val initial = mockMvc.perform(get(groupizePath).header("Authorization", bearer(hostManager)))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        val configured = mockMvc.perform(put("$groupizePath/configuration").header("Authorization", bearer(hostManager))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(mapOf("revisionToken" to groupizeToken(initial)))))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        val children = mockMvc.perform(post("$groupizePath/children").header("Authorization", bearer(hostManager))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(mapOf("revisionToken" to groupizeToken(configured),
+                "children" to listOf(mapOf("title" to "Crew collaboration session"))))))
+            .andExpect(status().isOk).andExpect(jsonPath("$.code").value(201))
+            .andReturn().response.contentAsString
+        val childId = objectMapper.readTree(children).path("data").path("children").path(0).path("id").asLong()
         val invitePath = "$console/crew-invitations"
         val payload = objectMapper.writeValueAsString(mapOf("crewId" to partner.id))
         val invitation = mockMvc.perform(post(invitePath).header("Authorization", bearer(hostColleague))
@@ -308,6 +325,8 @@ class EventPermissionIntegrationTest {
         mockMvc.perform(get("/api/events/$eventId").header("Authorization", bearer(partnerMember)))
             .andExpect(status().isNotFound)
         val incoming = "/api/dashboard/event-crew-invitations/incoming"
+        mockMvc.perform(get("/api/events/$childId").header("Authorization", bearer(partnerMember)))
+            .andExpect(status().isNotFound)
         mockMvc.perform(get(incoming).header("Authorization", bearer(partnerColleague))).andExpect(status().isOk)
             .andExpect(jsonPath("$.data[*].id", hasItem(invitationId.toInt())))
         mockMvc.perform(get(incoming).header("Authorization", bearer(partnerMember))).andExpect(status().isOk)
@@ -325,6 +344,19 @@ class EventPermissionIntegrationTest {
 
         mockMvc.perform(get("/api/dashboard/events/page").header("Authorization", bearer(partnerColleague)))
             .andExpect(status().isOk).andExpect(jsonPath("$.data.items[*].id", hasItem(eventId.toInt())))
+        mockMvc.perform(get("/api/events/page").header("Authorization", bearer(partnerMember)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.items[*].id", hasItem(eventId.toInt())))
+            .andExpect(jsonPath("$.data.items[*].id", hasItem(childId.toInt())))
+        mockMvc.perform(get("/api/events/$childId").header("Authorization", bearer(partnerMember)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.hostCrewId").value(host.id!!.toInt()))
+        mockMvc.perform(get("/api/dashboard/events/$childId").header("Authorization", bearer(partnerColleague)))
+            .andExpect(status().isOk)
+        transactionTemplate.executeWithoutResult {
+            assertThat(allowedCrewRepository.findByEventId(eventId)).isEmpty()
+            assertThat(allowedCrewRepository.findByEventId(childId)).isEmpty()
+            assertThat(eventRepository.findById(childId).orElseThrow().hostCrew).isNull()
+        }
         mockMvc.perform(get("$console/participants").header("Authorization", bearer(partnerColleague)))
             .andExpect(status().isOk)
         mockMvc.perform(get("$console/payment-policy").header("Authorization", bearer(partnerColleague)))
