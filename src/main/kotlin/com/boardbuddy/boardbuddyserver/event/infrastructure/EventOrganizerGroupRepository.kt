@@ -5,4 +5,6 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.stereotype.Repository
 
 @Repository
-interface EventOrganizerGroupRepository : JpaRepository<EventOrganizerGroup, Long>
+interface EventOrganizerGroupRepository : JpaRepository<EventOrganizerGroup, Long> {
+    fun findAllByCrewHostedFalse(): List<EventOrganizerGroup>
+}

@@ -82,7 +82,8 @@ class GroupizeService(
                 refundPolicy = parent.refundPolicy, kusbfAssociated = parent.kusbfAssociated,
                 status = if (parent.status == EventStatus.CLOSED) EventStatus.DRAFT else parent.status,
                 visibilityType = parent.visibilityType, joinPolicy = parent.joinPolicy,
-                createdByUserId = actorId, organizerGroup = parent.organizerGroup, parentEvent = parent
+                createdByUserId = actorId, organizerGroup = parent.organizerGroup,
+                hostCrew = parent.hostCrew.takeIf { parent.organizerGroup.crewHosted }, parentEvent = parent
             ))
             contacts.findByEvent(parent).ifPresent { contact ->
                 contacts.save(EventContact(event = child, type = contact.type, value = contact.value, note = contact.note))

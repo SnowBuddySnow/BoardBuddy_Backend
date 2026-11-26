@@ -68,7 +68,7 @@ class EventsController(
     // --- User-facing APIs ---
 
     private fun listResponse(entry: EventListingService.Entry) = EventResponse.from(entry.event,
-        entry.joinedCount, entry.event.organizerGroup.name, entry.currentUserStatus, entry.groupizeAdmissionAllowed)
+        entry.joinedCount, entry.event.legacyOrganizerGroup?.name, entry.currentUserStatus, entry.groupizeAdmissionAllowed)
 
     data class EventPage(val items: List<EventResponse>, val page: Int, val size: Int, val hasNext: Boolean)
 
@@ -100,7 +100,7 @@ class EventsController(
         val response = EventResponse.from(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.organizerGroup.name,
+            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -231,7 +231,7 @@ class EventsController(
         val event = eventConfigurationService.create(accountId, request.event.toCommand(),
             request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(201, "Event configuration saved",
-            EventResponse.from(event, 0, event.organizerGroup.name, null, null)))
+            EventResponse.from(event, 0, event.legacyOrganizerGroup?.name, null, null)))
     }
 
     @PutMapping("/api/dashboard/events/{eventId}/configuration")
@@ -240,7 +240,7 @@ class EventsController(
         val event = eventConfigurationService.update(accountId, eventId, request.event.toCommand(),
             request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
         return ResponseEntity.ok(ApiResponse.success(200, "Event configuration saved",
-            EventResponse.from(event, eventService.getJoinedCount(eventId), event.organizerGroup.name,
+            EventResponse.from(event, eventService.getJoinedCount(eventId), event.legacyOrganizerGroup?.name,
                 eventService.getCurrentUserStatus(eventId, accountId), eventService.getGroupizeAdmissionAllowed(event, accountId))))
     }
 
@@ -261,7 +261,7 @@ class EventsController(
         val response = EventResponse.from(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.organizerGroup.name,
+            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -278,7 +278,7 @@ class EventsController(
         val response = EventResponse.from(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.organizerGroup.name,
+            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -385,7 +385,7 @@ class EventsController(
         val response = EventResponse.from(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.organizerGroup.name,
+            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -531,16 +531,16 @@ class EventsController(
         val visibilityType: VisibilityType,
         @field:NotNull
         val joinPolicy: JoinPolicy,
-        @field:NotNull
-        val organizerGroupId: Long,
+        val organizerGroupId: Long?,
         val capacityLimited: Boolean? = null,
-        val showOnSeasonCalendar: Boolean? = null
+        val showOnSeasonCalendar: Boolean? = null,
+        val hostCrewId: Long? = null
     ) {
         fun toCommand(): EventService.CreateEventCommand {
             return EventService.CreateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, capacityLimited, showOnSeasonCalendar
+                organizerGroupId, capacityLimited, showOnSeasonCalendar, hostCrewId
             )
         }
     }
@@ -744,8 +744,8 @@ class EventsController(
         val visibilityType: VisibilityType,
         val joinPolicy: JoinPolicy,
         val createdByUserId: Long,
-        val organizerGroupId: Long,
-        val organizerGroupName: String,
+        val organizerGroupId: Long?,
+        val organizerGroupName: String?,
         val joinedCount: Long,
         val currentUserStatus: ParticipantStatus?,
         val capacityLimited: Boolean = true,
@@ -753,13 +753,15 @@ class EventsController(
         val parentEventId: Long? = null,
         val parentEventTitle: String? = null,
         val groupizeAdmissionAllowed: Boolean? = null,
-        val showOnSeasonCalendar: Boolean = false
+        val showOnSeasonCalendar: Boolean = false,
+        val hostCrewId: Long? = null,
+        val hostCrewName: String? = null
     ) {
         companion object {
             fun from(
                 event: Event,
                 joinedCount: Long,
-                organizerGroupName: String,
+                organizerGroupName: String?,
                 currentUserStatus: ParticipantStatus?,
                 groupizeAdmissionAllowed: Boolean?
             ): EventResponse {
@@ -787,7 +789,9 @@ class EventsController(
                     visibilityType = event.visibilityType,
                     joinPolicy = event.joinPolicy,
                     createdByUserId = event.createdByUserId,
-                    organizerGroupId = event.organizerGroup.id!!,
+                    organizerGroupId = event.legacyOrganizerGroup?.id,
+                    hostCrewId = event.hostCrew?.id,
+                    hostCrewName = event.hostCrew?.name,
                     organizerGroupName = organizerGroupName,
                     joinedCount = joinedCount,
                     currentUserStatus = currentUserStatus,

@@ -154,6 +154,9 @@ class Event(
     var updatedAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
 
+    val legacyOrganizerGroup: EventOrganizerGroup?
+        get() = organizerGroup.takeUnless { it.crewHosted }
+
     fun update(
         title: String,
         description: String?,

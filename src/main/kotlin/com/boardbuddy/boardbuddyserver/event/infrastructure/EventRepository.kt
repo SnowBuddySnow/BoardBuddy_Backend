@@ -16,13 +16,25 @@ import java.util.Optional
 @Repository
 interface EventRepository : JpaRepository<Event, Long> {
     /** Filter before pagination; EXISTS prevents duplicates from memberships and allowed crews. */
-    @EntityGraph(attributePaths = ["organizerGroup", "parentEvent"])
+    @EntityGraph(attributePaths = ["organizerGroup", "hostCrew", "parentEvent"])
     @Query("""
-        select event from Event event
+        select event from Event event left join event.parentEvent parent
         where :admin = true
-           or exists (select membership.id from EventOrganizerGroupMembership membership
-                      where membership.eventOrganizerGroup = event.organizerGroup
-                        and membership.account.id = :accountId)
+           or (event.organizerGroup.crewHosted = false and exists (
+               select membership.id from EventOrganizerGroupMembership membership
+               where membership.eventOrganizerGroup = event.organizerGroup and membership.account.id = :accountId))
+           or (event.organizerGroup.crewHosted = true and exists (
+               select member.id from CrewMembership member
+               where member.account.id = :accountId
+                 and member.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
+                 and member.crew.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus.ACTIVE
+                 and member.role in (com.boardbuddy.boardbuddyserver.crew.domain.CrewRole.CREW_CAPTAIN,
+                                     com.boardbuddy.boardbuddyserver.crew.domain.CrewRole.CREW_MANAGER)
+                 and (member.crew = event.hostCrew or exists (
+                     select invitation.id from EventCrewInvitation invitation
+                     where invitation.event.id = coalesce(parent.id, event.id)
+                       and invitation.crew = member.crew
+                       and invitation.status = com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus.ACCEPTED))))
            or (:dashboard = false and (
                event.visibilityType in (com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.PUBLIC,
                                         com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.LINK_ONLY)

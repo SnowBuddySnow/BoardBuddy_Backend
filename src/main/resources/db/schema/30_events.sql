@@ -6,6 +6,7 @@ CREATE TABLE `event_organizer_groups` (
   `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `crew_hosted` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_event_organizer_groups_public_code` (`public_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -150,6 +151,19 @@ CREATE TABLE events (
     ),
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE event_crew_invitations (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    crew_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_event_crew_invitation (event_id, crew_id),
+    KEY idx_event_crew_invitation_incoming (crew_id, status, id),
+    CONSTRAINT fk_event_crew_invitation_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_event_crew_invitation_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE,
+    CONSTRAINT chk_event_crew_invitation_status CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE event_allowed_crews (
     id BIGINT NOT NULL AUTO_INCREMENT,
     event_id BIGINT NOT NULL,

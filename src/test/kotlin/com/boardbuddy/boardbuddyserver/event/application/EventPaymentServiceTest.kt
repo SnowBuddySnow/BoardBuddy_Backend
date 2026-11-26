@@ -23,6 +23,7 @@ import java.util.Optional
 @ExtendWith(MockitoExtension::class)
 class EventPaymentServiceTest {
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var eventRepository: EventRepository
     @Mock lateinit var participantRepository: EventParticipantRepository
@@ -36,7 +37,8 @@ class EventPaymentServiceTest {
             accountRepository,
             eventRepository,
             participantRepository,
-            organizerGroupService
+            organizerGroupService,
+            collaboration
         )
     }
 

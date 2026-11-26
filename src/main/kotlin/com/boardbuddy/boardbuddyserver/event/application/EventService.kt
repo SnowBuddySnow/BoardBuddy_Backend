@@ -12,8 +12,6 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventAllowedCrew
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
-import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
-import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant
 import com.boardbuddy.boardbuddyserver.event.domain.EventPlanningMode
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
@@ -42,7 +40,8 @@ class EventService(
     private val participantRepository: EventParticipantRepository,
     private val allowedCrewRepository: EventAllowedCrewRepository,
     private val participantConsentRepository: EventParticipantConsentRepository,
-    private val consentService: EventConsentService
+    private val consentService: EventConsentService,
+    private val collaboration: EventCrewCollaborationService
 ) {
 
     // --- Permission Check Helpers ---
@@ -55,28 +54,27 @@ class EventService(
         if (user.isPlatformAdmin) {
             return true
         }
-        return organizerGroupService.canManageParties(user, event.organizerGroup.id!!)
+        return event.legacyOrganizerGroup?.id?.let { organizerGroupService.canManageParties(user, it) }
+            ?: collaboration.managesEvent(user, event)
     }
 
     fun canDeleteEvent(user: Account, event: Event): Boolean {
-        if (user.isPlatformAdmin) {
-            return true
-        }
-        return organizerGroupService.canManageParties(user, event.organizerGroup.id!!)
+        return canEditEvent(user, event)
     }
 
     fun canViewEventDashboard(user: Account, event: Event): Boolean {
         if (user.isPlatformAdmin) {
             return true
         }
-        return organizerGroupService.isMember(user, event.organizerGroup.id!!)
+        return event.legacyOrganizerGroup?.id?.let { organizerGroupService.isMember(user, it) }
+            ?: collaboration.managesEvent(user, event)
     }
 
     fun canViewEvent(user: Account, event: Event): Boolean {
         if (user.isPlatformAdmin) {
             return true
         }
-        if (organizerGroupService.isMember(user, event.organizerGroup.id!!)) {
+        if (canViewEventDashboard(user, event)) {
             return true
         }
         if (participantRepository.existsByEventIdAndAccountIdAndStatusIn(
@@ -331,11 +329,15 @@ class EventService(
     @Transactional
     fun createEvent(accountId: Long, command: CreateEventCommand): Event {
         val user = getAccount(accountId)
-        val group = organizerGroupService.requireGroup(command.organizerGroupId)
-
-        if (!canCreateEvent(user, group)) {
+        require((command.organizerGroupId == null) != (command.hostCrewId == null)) {
+            "Specify either a host crew or an organizer group"
+        }
+        val group = command.organizerGroupId?.let { organizerGroupService.requireGroup(it) }
+        if (group != null && !canCreateEvent(user, group)) {
             throw ForbiddenException("You do not have permission to create parties for this group")
         }
+        val host = command.hostCrewId?.let { collaboration.requireHostCrew(user, it) }
+            ?: group?.let { organizerGroupService.getCrewSnapshot(it.id!!).singleOrNull()?.crew }
 
         val event = Event(
             title = command.title,
@@ -354,42 +356,33 @@ class EventService(
             visibilityType = command.visibilityType,
             joinPolicy = command.joinPolicy,
             createdByUserId = user.id!!,
-            organizerGroup = group,
-            hostCrew = organizerGroupService.getCrewSnapshot(group.id!!).singleOrNull()?.crew,
+            organizerGroup = group ?: organizerGroupService.createCrewEventGroup(checkNotNull(host).name),
+            hostCrew = host,
             showOnSeasonCalendar = command.showOnSeasonCalendar ?: false,
             capacityLimited = command.capacityLimited ?: true
         )
 
         val saved = eventRepository.save(event)
-        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType, normalizeKusbfAssociated(command.kusbfAssociated))
+        saveAllowedCrews(saved)
         return saved
     }
 
-    private fun saveOrganizerGroupCrewSnapshot(
-        event: Event,
-        group: EventOrganizerGroup,
-        visibilityType: VisibilityType,
-        kusbfAssociated: Boolean?
-    ) {
-        if (visibilityType != VisibilityType.CREW_LIMITED) {
-            return
+    private fun saveAllowedCrews(event: Event) {
+        if (event.visibilityType != VisibilityType.CREW_LIMITED) return
+
+        val organizer = event.legacyOrganizerGroup
+        val hosts = if (organizer != null) {
+            organizerGroupService.getCrewSnapshot(organizer.id!!).map { it.crew }
+        } else {
+            listOf(checkNotNull(event.hostCrew))
         }
-        val groupCrews = organizerGroupService.getCrewSnapshot(group.id!!)
-        if (groupCrews.isEmpty()) {
-            throw IllegalStateException("Crew-limited parties require at least one organizer group crew")
+        check(hosts.isNotEmpty()) { "Crew-limited parties require at least one organizer crew" }
+        require(!event.isKusbfAssociated() || hosts.all { it.isKusbfAssociated() }) {
+            "KUSBF parties can only allow KUSBF crews"
         }
-        for (groupCrew in groupCrews) {
-            val crew = groupCrew.crew
-            if (java.lang.Boolean.TRUE == kusbfAssociated && !crew.isKusbfAssociated()) {
-                throw IllegalArgumentException("KUSBF parties can only allow KUSBF crews")
-            }
-            allowedCrewRepository.save(
-                EventAllowedCrew(
-                    event = event,
-                    crew = crew
-                )
-            )
-        }
+        val collaborator = if (organizer == null) collaboration.acceptedCrew(event) else null
+        (hosts + listOfNotNull(collaborator?.takeIf { !event.isKusbfAssociated() || it.isKusbfAssociated() }))
+            .forEach { allowedCrewRepository.save(EventAllowedCrew(event = event, crew = it)) }
     }
 
     @Transactional(readOnly = true)
@@ -429,6 +422,9 @@ class EventService(
             )
         }
 
+        require(event.legacyOrganizerGroup != null || command.organizerGroupId == null) {
+            "Crew-hosted events cannot be transferred to an organizer group"
+        }
         if (command.organizerGroupId != null && command.organizerGroupId != event.organizerGroup.id &&
             (event.parentEvent != null || eventRepository.existsByParentEventId(eventId))) {
             throw IllegalStateException("Grouped events must retain their organizer group")
@@ -473,7 +469,7 @@ class EventService(
 
         // Update allowed crews
         allowedCrewRepository.deleteByEventId(event.id!!)
-        saveOrganizerGroupCrewSnapshot(saved, group, command.visibilityType, normalizeKusbfAssociated(command.kusbfAssociated))
+        saveAllowedCrews(saved)
 
         return saved
     }
@@ -497,6 +493,7 @@ class EventService(
         }
 
         eventRepository.delete(event)
+        if (event.organizerGroup.crewHosted) organizerGroupService.deleteCrewEventGroup(event.organizerGroup)
     }
 
     @Transactional(readOnly = true)
@@ -799,9 +796,10 @@ class EventService(
         val kusbfAssociated: Boolean?,
         val visibilityType: VisibilityType,
         val joinPolicy: JoinPolicy,
-        val organizerGroupId: Long,
+        val organizerGroupId: Long?,
         val capacityLimited: Boolean? = null,
-        val showOnSeasonCalendar: Boolean? = null
+        val showOnSeasonCalendar: Boolean? = null,
+        val hostCrewId: Long? = null
     )
 
     data class UpdateEventCommand(

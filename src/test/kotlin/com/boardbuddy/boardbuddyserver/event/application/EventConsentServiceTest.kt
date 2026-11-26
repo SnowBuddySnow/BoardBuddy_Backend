@@ -52,6 +52,7 @@ class EventConsentServiceTest {
         private val NOW = LocalDateTime.of(2026, 7, 23, 21, 0)
     }
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var accountProfileRepository: AccountProfileRepository
     @Mock lateinit var eventRepository: EventRepository
@@ -78,6 +79,7 @@ class EventConsentServiceTest {
             participantConsentDraftRepository,
             managerActionLogRepository,
             organizerGroupService,
+            collaboration,
             xlsxWriter
         )
     }

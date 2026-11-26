@@ -27,7 +27,10 @@ class EventOrganizerGroup(
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
-    var updatedAt: LocalDateTime? = null
+    var updatedAt: LocalDateTime? = null,
+
+    @Column(name = "crew_hosted", nullable = false)
+    val crewHosted: Boolean = false
 ) : PublicCodeEntity() {
 
     override fun publicCodePrefix(): String {

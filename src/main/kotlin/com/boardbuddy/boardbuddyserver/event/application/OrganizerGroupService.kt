@@ -75,7 +75,7 @@ class OrganizerGroupService(
     fun listForAccount(accountId: Long): List<EventOrganizerGroup> {
         val account = requireAccount(accountId)
         if (account.isPlatformAdmin) {
-            return groupRepository.findAll()
+            return groupRepository.findAllByCrewHostedFalse()
         }
         return membershipRepository.findByAccountId(accountId).map { it.eventOrganizerGroup }
     }
@@ -361,8 +361,18 @@ class OrganizerGroupService(
 
     @Transactional(readOnly = true)
     fun requireGroup(groupId: Long): EventOrganizerGroup {
-        return groupRepository.findById(groupId)
+        return groupRepository.findById(groupId).filter { !it.crewHosted }
             .orElseThrow { ResourceNotFoundException("Organizer group not found") }
+    }
+
+    // The existing non-null event FK is retained for additive deployment. The backing group has
+    // no members, is private to the event family, and never grants event management permissions.
+    fun createCrewEventGroup(crewName: String): EventOrganizerGroup =
+        groupRepository.save(EventOrganizerGroup(name = crewName.take(100), crewHosted = true))
+
+    fun deleteCrewEventGroup(group: EventOrganizerGroup) {
+        check(group.crewHosted)
+        groupRepository.delete(group)
     }
 
     @Transactional(readOnly = true)

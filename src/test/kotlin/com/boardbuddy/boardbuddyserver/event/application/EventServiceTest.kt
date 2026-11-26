@@ -43,6 +43,7 @@ import java.util.Optional
 /** Fast retry/state-transition scenarios. Database locking is tested separately, not by these mocks. */
 @ExtendWith(MockitoExtension::class)
 class EventServiceTest {
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accounts: AccountRepository
     @Mock lateinit var crewMemberships: CrewMembershipRepository
     @Mock lateinit var organizers: OrganizerGroupService
@@ -71,7 +72,7 @@ class EventServiceTest {
         )
         existing = null
         occupied = 0L
-        service = EventService(clock, accounts, crewMemberships, organizers, events, participants, allowedCrews, consents, consentService)
+        service = EventService(clock, accounts, crewMemberships, organizers, events, participants, allowedCrews, consents, consentService, collaboration)
         whenever(accounts.findById(1L)).thenReturn(Optional.of(account))
         whenever(events.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         // A fixture models different branches; not every scenario needs every repository operation.

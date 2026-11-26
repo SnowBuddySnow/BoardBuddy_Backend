@@ -50,6 +50,7 @@ class EventConsentService(
     private val participantConsentDraftRepository: EventParticipantConsentDraftRepository,
     private val managerActionLogRepository: ManagerActionLogRepository,
     private val organizerGroupService: OrganizerGroupService,
+    private val collaboration: EventCrewCollaborationService,
     private val xlsxWriter: SimpleXlsxWriter
 ) {
 
@@ -634,13 +635,14 @@ class EventConsentService(
     private fun canManageSensitiveData(account: Account, event: Event): Boolean {
         return account.isPlatformAdmin ||
             event.createdByUserId == account.id ||
-            organizerGroupService.canManageSensitiveResponses(account, event.organizerGroup.id!!)
+            (event.legacyOrganizerGroup?.id?.let { organizerGroupService.canManageSensitiveResponses(account, it) }
+                ?: collaboration.managesEvent(account, event))
     }
 
     private fun requireSensitiveDataManager(account: Account, event: Event) {
         requireEventManager(account, event)
         if (!canManageSensitiveData(account, event)) {
-            throw ForbiddenException("Only the event creator or organizer group owner can reveal or export private responses")
+            throw ForbiddenException("You do not have permission to reveal or export private responses")
         }
     }
 
@@ -656,7 +658,8 @@ class EventConsentService(
 
     private fun requireEventManager(account: Account, event: Event) {
         if (!account.isPlatformAdmin &&
-            !organizerGroupService.canManageParties(account, event.organizerGroup.id!!)
+            !(event.legacyOrganizerGroup?.id?.let { organizerGroupService.canManageParties(account, it) }
+                ?: collaboration.managesEvent(account, event))
         ) {
             throw ForbiddenException("You do not have permission to configure event consents")
         }
@@ -664,7 +667,8 @@ class EventConsentService(
 
     private fun requireDashboardViewer(account: Account, event: Event) {
         if (!account.isPlatformAdmin &&
-            !organizerGroupService.isMember(account, event.organizerGroup.id!!)
+            !(event.legacyOrganizerGroup?.id?.let { organizerGroupService.isMember(account, it) }
+                ?: collaboration.managesEvent(account, event))
         ) {
             throw ForbiddenException("You do not have permission to view event consents")
         }
