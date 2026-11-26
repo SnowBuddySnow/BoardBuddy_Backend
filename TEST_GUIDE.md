@@ -31,13 +31,15 @@ Focused examples:
 
 Find HTML test reports under `build/reports/tests/`, JUnit XML under `build/test-results/`, and
 JaCoCo line and branch coverage under `build/reports/jacoco/`. CI uploads those reports per suite.
+Run `./gradlew check` to enforce the unit and integration coverage floors in `build.gradle`.
 
 ## Full-stack browser test
 
 Backend CI checks out the pinned compatible Web revision and builds it against a loopback Spring
-server with disposable MySQL. Chromium registers for an event, verifies participation after
-reload, cancels, and verifies the cancellation after another reload. The test seeds a local
-account and session to start the browser journey.
+server with disposable MySQL. Chromium covers event registration and cancellation, crew joining
+with session recovery, and reservation waitlist promotion across two isolated user sessions.
+The tests seed local accounts and verify the persisted outcomes. Failure traces are in
+`build/browser-e2e/`.
 
 For a local run, install the Web dependencies and run `pnpm exec playwright install chromium`
 in the Web checkout. From the backend repository, use Node 22 and run:

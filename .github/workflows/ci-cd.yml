@@ -38,7 +38,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - run: ./gradlew --no-daemon test
+      - run: ./gradlew --no-daemon jacocoTestCoverageVerification
       - name: Upload unit test results and coverage
         if: always()
         uses: actions/upload-artifact@v4
@@ -60,7 +60,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - run: ./gradlew --no-daemon integrationTest
+      - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification
       - name: Upload integration test results and coverage
         if: always()
         uses: actions/upload-artifact@v4
@@ -81,7 +81,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: SnowBuddySnow/BoardBuddy_Web
-          ref: 12a9989a7dd9c04b9832a4d1784b16107b4d954f
+          ref: 30509bd10febda3bcf8f7853761fca7e73161dc4
           path: .ci-web
           persist-credentials: false
       - uses: actions/setup-java@v5
@@ -99,7 +99,7 @@ jobs:
           corepack prepare pnpm@11.9.0 --activate
           pnpm install --frozen-lockfile
           pnpm exec playwright install --with-deps chromium
-      - name: Verify event registration and cancellation against MySQL
+      - name: Verify event, crew invitation, and reservation journeys against MySQL
         env:
           BOARD_BUDDY_E2E_WEB_DIR: ${{ github.workspace }}/.ci-web
         run: ./gradlew --no-daemon integrationTest -PbrowserE2e
