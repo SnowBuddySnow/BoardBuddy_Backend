@@ -23,6 +23,8 @@ interface EventGuestPhoneChallengeRepository : JpaRepository<EventGuestPhoneChal
     @Query(value = "DELETE FROM event_guest_phone_request_locks WHERE touched_at < :cutoff", nativeQuery = true)
     fun deleteInactivePhoneLocks(cutoff: LocalDateTime): Int
 
+    fun findByProofHash(proofHash: String): EventGuestPhoneChallenge?
+
     fun countByPhoneHashAndCreatedAtAfter(phoneHash: String, since: LocalDateTime): Long
 
     fun countByEventIdAndCreatedAtAfter(eventId: Long, since: LocalDateTime): Long

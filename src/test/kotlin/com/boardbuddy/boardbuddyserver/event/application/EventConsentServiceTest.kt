@@ -28,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.mock
 import org.mockito.ArgumentCaptor
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -78,7 +79,7 @@ class EventConsentServiceTest {
             participantConsentDraftRepository,
             managerActionLogRepository,
             organizerGroupService,
-            xlsxWriter
+            xlsxWriter, mock()
         )
     }
 

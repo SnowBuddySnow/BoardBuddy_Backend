@@ -17,5 +17,8 @@ class EventGuestAccess(
     var linkHash: String,
 
     @Column(name = "expires_at", nullable = false)
-    var expiresAt: LocalDateTime
+    var expiresAt: LocalDateTime,
+
+    @Column(name = "optional_question", length = 160)
+    var optionalQuestion: String? = null
 )

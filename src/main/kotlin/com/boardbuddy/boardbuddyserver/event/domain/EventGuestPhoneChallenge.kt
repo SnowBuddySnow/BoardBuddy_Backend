@@ -22,6 +22,9 @@ class EventGuestPhoneChallenge(
     @Column(name = "phone_hash", nullable = false, length = 64)
     val phoneHash: String,
 
+    @Column(name = "receipt_code", length = 11)
+    val receiptCode: String? = null,
+
     @Column(name = "code_hash", length = 64)
     var codeHash: String?,
 

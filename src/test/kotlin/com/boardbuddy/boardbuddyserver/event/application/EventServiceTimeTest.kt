@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.kotlin.mock
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import java.time.Clock
@@ -69,7 +70,7 @@ class EventServiceTimeTest {
             participantRepository,
             allowedCrewRepository,
             participantConsentRepository,
-            consentService
+            consentService, mock(), mock(), mock()
         )
     }
 

@@ -57,7 +57,10 @@ class FoundationSecurityConfig(
                     .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
                         "/api/public/event-guest-verification/preview",
                         "/api/public/event-guest-verification/phone",
-                        "/api/public/event-guest-verification/phone/confirm"
+                        "/api/public/event-guest-verification/phone/confirm",
+                        "/api/public/event-guest-applications",
+                        "/api/public/event-guest-applications/lookup",
+                        "/api/public/event-guest-applications/cancel"
                     ).permitAll()
                     .requestMatchers(
                         "/api/auth/**",

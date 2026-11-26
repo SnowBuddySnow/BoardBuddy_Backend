@@ -17,6 +17,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentDraftRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
@@ -50,7 +51,8 @@ class EventConsentService(
     private val participantConsentDraftRepository: EventParticipantConsentDraftRepository,
     private val managerActionLogRepository: ManagerActionLogRepository,
     private val organizerGroupService: OrganizerGroupService,
-    private val xlsxWriter: SimpleXlsxWriter
+    private val xlsxWriter: SimpleXlsxWriter,
+    private val guests: EventGuestApplicationRepository
 ) {
 
     companion object {
@@ -179,7 +181,7 @@ class EventConsentService(
     }
 
     private fun configurationLocked(eventId: Long): Boolean =
-        participantRepository.existsByEventId(eventId) ||
+        participantRepository.existsByEventId(eventId) || guests.existsByEventId(eventId) ||
             participantConsentRepository.existsByConsentItemEventId(eventId)
 
     @Transactional(readOnly = true)

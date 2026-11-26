@@ -3,9 +3,12 @@ package com.boardbuddy.boardbuddyserver.event.ui
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import com.boardbuddy.boardbuddyserver.event.application.EventGuestVerificationService
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
@@ -34,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActions
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -64,6 +68,8 @@ class EventGuestVerificationIntegrationTest {
     @Autowired private lateinit var accounts: AccountRepository
     @Autowired private lateinit var groups: EventOrganizerGroupRepository
     @Autowired private lateinit var events: EventRepository
+    @Autowired private lateinit var phones: VerifiedPhoneIdentityRepository
+    @Autowired private lateinit var verification: EventGuestVerificationService
     @Autowired private lateinit var challenges: EventGuestPhoneChallengeRepository
     @Autowired private lateinit var jwt: FoundationJwtService
     @Autowired private lateinit var clock: EventApiIntegrationTest.ScenarioClock
@@ -165,6 +171,18 @@ class EventGuestVerificationIntegrationTest {
     }
 
     @Test
+    fun eventsWithCrewQuotasDoNotIssueGuestLinks() {
+        val admin = account(admin = true)
+        val event = event(admin)
+        event.crewMemberLimit = 2
+        events.saveAndFlush(event)
+        mvc.perform(get(dashboard(event)).header("Authorization", bearer(admin)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.canIssue").value(false))
+        mvc.perform(post("${dashboard(event)}/link").header("Authorization", bearer(admin)))
+            .andExpect(status().isBadRequest)
+    }
+
+    @Test
     fun failedProviderRequestStillCountsAgainstTheCooldown() {
         val admin = account(admin = true)
         val link = issue(admin, event(admin))
@@ -173,6 +191,137 @@ class EventGuestVerificationIntegrationTest {
         start(link, "010-0000-0005").andExpect(status().isServiceUnavailable)
         start(link, "010-0000-0005").andExpect(status().isTooManyRequests)
     }
+
+    @Test
+    fun signedOutApplicationIsIdempotentAndReceiptWorksAfterLinkRevocation() {
+        val admin = account(admin = true)
+        val other = account()
+        val event = event(admin)
+        val link = field(mvc.perform(post("${dashboard(event)}/link").header("Authorization", bearer(admin))
+            .contentType(MediaType.APPLICATION_JSON).content("""{"optionalQuestion":"What game?"}"""))
+            .andExpect(status().isOk), "linkToken")
+        preview(link).andExpect(jsonPath("$.data.optionalQuestion").value("What game?"))
+        val sent = captureSms()
+        val phone = "010-0000-0010"
+        val proof = applicationProof(link, phone, sent)
+        apply(link, proof, "010-0000-0011").andExpect(status().isForbidden)
+        apply(link, proof, phone, privacyVersion = 0).andExpect(status().isBadRequest)
+        val receipt = field(apply(link, proof, phone, answer = "Co-op").andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("JOINED"))
+            .andExpect(jsonPath("$.data.answer").value("Co-op")), "receiptCode")
+        apply(link, proof, phone, name = "Unintended retry").andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.receiptCode").value(receipt))
+            .andExpect(jsonPath("$.data.name").value("Guest Test"))
+        val roster = "/api/dashboard/events/${event.id}/guest-applications"
+        mvc.perform(get(roster).header("Authorization", bearer(other))).andExpect(status().isForbidden)
+        mvc.perform(get(roster).header("Authorization", bearer(admin))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.length()").value(1))
+            .andExpect(jsonPath("$.data[0].maskedPhone").value("010-****-0010"))
+            .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist())
+        event.status = EventStatus.CLOSED
+        events.saveAndFlush(event)
+        mvc.perform(delete("${dashboard(event)}/link").header("Authorization", bearer(admin))).andExpect(status().isNoContent)
+        preview(link).andExpect(status().isNotFound)
+        clock.advance(Duration.ofMinutes(1))
+        receiptStart(receipt, "010-0000-0011").andExpect(status().isNotFound)
+        val receiptProof = receiptProof(receipt, phone, sent)
+        applicationAccess("lookup", receipt, receiptProof).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.name").value("Guest Test"))
+        applicationAccess("cancel", receipt, receiptProof).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+        applicationAccess("cancel", receipt, receiptProof).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+
+        clock.advance(Duration.ofDays(32))
+        verification.removeOldChallenges()
+        receiptStart(receipt, phone).andExpect(status().isNotFound)
+        mvc.perform(get(roster).header("Authorization", bearer(admin))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].receiptCode").value(receipt))
+            .andExpect(jsonPath("$.data[0].name").doesNotExist())
+            .andExpect(jsonPath("$.data[0].maskedPhone").doesNotExist())
+            .andExpect(jsonPath("$.data[0].answer").doesNotExist())
+    }
+
+    @Test
+    fun memberAndGuestCannotBothTakeTheLastSeat() {
+        val admin = account(admin = true)
+        val member = account()
+        val event = event(admin, capacity = 1)
+        val link = issue(admin, event)
+        val phone = "010-0000-0012"
+        val proof = applicationProof(link, phone, captureSms())
+        val ready = CountDownLatch(1)
+        Executors.newFixedThreadPool(2).use { executor ->
+            val guestAttempt = executor.submit<Int> {
+                check(ready.await(5, TimeUnit.SECONDS))
+                apply(link, proof, phone).andReturn().response.status
+            }
+            val memberAttempt = executor.submit<Int> {
+                check(ready.await(5, TimeUnit.SECONDS))
+                mvc.perform(post("/api/events/${event.id}/join").header("Authorization", bearer(member))).andReturn().response.status
+            }
+            ready.countDown()
+            val guest = guestAttempt.get(10, TimeUnit.SECONDS)
+            val loggedIn = memberAttempt.get(10, TimeUnit.SECONDS)
+            assertThat(guest to loggedIn).isIn(200 to 400, 409 to 201)
+        }
+        mvc.perform(get("/api/dashboard/events/${event.id}").header("Authorization", bearer(admin)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.joinedCount").value(1))
+        mvc.perform(get("/api/dashboard/events/page").header("Authorization", bearer(admin)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.items[?(@.id == ${event.id})].joinedCount").value(org.hamcrest.Matchers.hasItem(1)))
+    }
+
+    @Test
+    fun managersApprovePendingGuestsWithSharedCapacityAndDenyDuplicateMemberApplications() {
+        val admin = account(admin = true)
+        val member = account()
+        val event = event(admin, approval = true, capacity = 1)
+        val link = issue(admin, event)
+        val sent = captureSms()
+        val firstPhone = "010-0000-0013"
+        val secondPhone = "010-0000-0014"
+        phones.saveAndFlush(VerifiedPhoneIdentity(account = member,
+            normalizedPhoneNumber = "+821000000013", verifiedAt = LocalDateTime.now(clock)))
+        val first = field(apply(link, applicationProof(link, firstPhone, sent), firstPhone)
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("PENDING")), "receiptCode")
+        val second = field(apply(link, applicationProof(link, secondPhone, sent), secondPhone)
+            .andExpect(status().isOk), "receiptCode")
+        mvc.perform(post("/api/events/${event.id}/join").header("Authorization", bearer(member)))
+            .andExpect(status().isBadRequest)
+        fun update(id: String, target: String) = mvc.perform(patch("/api/dashboard/events/${event.id}/guest-applications/$id")
+            .header("Authorization", bearer(admin)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("status" to target))))
+        update(first, "JOINED").andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("JOINED"))
+        update(second, "JOINED").andExpect(status().isConflict)
+        update(first, "REMOVED").andExpect(status().isOk)
+        update(second, "JOINED").andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("JOINED"))
+    }
+
+    private fun applicationProof(link: String, phone: String, sent: MutableList<Pair<String, String>>): String {
+        val id = field(start(link, phone).andExpect(status().isOk), "challengeId")
+        return field(confirm(link, id, sent.last().second).andExpect(status().isOk), "proofToken")
+    }
+
+    private fun receiptStart(code: String, phone: String) =
+        publicPost("phone", mapOf("receiptCode" to code, "phoneNumber" to phone))
+
+    private fun receiptProof(code: String, phone: String, sent: MutableList<Pair<String, String>>): String {
+        val id = field(receiptStart(code, phone).andExpect(status().isOk), "challengeId")
+        return field(publicPost("phone/confirm", mapOf("receiptCode" to code, "challengeId" to id, "code" to sent.last().second))
+            .andExpect(status().isOk), "proofToken")
+    }
+
+    private fun apply(link: String, proof: String, phone: String, name: String = "Guest Test",
+                      answer: String? = null, privacyVersion: Int = 1) =
+        mvc.perform(post("/api/public/event-guest-applications").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("linkToken" to link, "proofToken" to proof, "phoneNumber" to phone,
+                "name" to name, "school" to "External school", "crew" to "External crew", "answer" to answer,
+                "privacyVersion" to privacyVersion))))
+
+    private fun applicationAccess(action: String, receipt: String, proof: String) =
+        mvc.perform(post("/api/public/event-guest-applications/$action").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("receiptCode" to receipt, "proofToken" to proof))))
 
     private fun captureSms(): MutableList<Pair<String, String>> {
         val sent = mutableListOf<Pair<String, String>>()
@@ -184,9 +333,9 @@ class EventGuestVerificationIntegrationTest {
     private fun account(admin: Boolean = false): Account =
         accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE, isPlatformAdmin = admin))
 
-    private fun event(admin: Account, approval: Boolean = false, applicationStartsAt: LocalDateTime? = null): Event =
+    private fun event(admin: Account, approval: Boolean = false, applicationStartsAt: LocalDateTime? = null, capacity: Int = 30): Event =
         events.saveAndFlush(Event(title = "Guest verification fixture", startsAt = LocalDateTime.now(clock).plusDays(1),
-            applicationStartsAt = applicationStartsAt, capacity = 30, createdByUserId = admin.id!!,
+            applicationStartsAt = applicationStartsAt, capacity = capacity, createdByUserId = admin.id!!,
             organizerGroup = groups.saveAndFlush(EventOrganizerGroup(name = "Guest verification hosts")),
             status = EventStatus.OPEN, visibilityType = VisibilityType.LINK_ONLY, kusbfAssociated = false,
             joinPolicy = if (approval) JoinPolicy.APPROVAL_REQUIRED else JoinPolicy.INSTANT))

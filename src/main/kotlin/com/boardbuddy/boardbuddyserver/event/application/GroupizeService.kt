@@ -24,6 +24,7 @@ import kotlin.random.Random
 class GroupizeService(
     private val events: EventRepository,
     private val participants: EventParticipantRepository,
+    private val guests: EventGuestApplicationRepository,
     private val assignments: EventGroupAssignmentRepository,
     private val accounts: AccountRepository,
     private val profiles: AccountProfileRepository,
@@ -44,6 +45,9 @@ class GroupizeService(
         val parent = managed(actorId, parentId, true)
         if (token != null) requireCurrent(lockedSnapshot(parent), token)
         require(maximum == null || maximum > 0) { "Applicant maximum must be positive or unlimited" }
+        check(!guests.existsByEventIdAndStatusIn(parentId, EventGuestApplication.ACTIVE_STATUSES)) {
+            "Groupize cannot be enabled while guest applications are active"
+        }
         val active = participants.countByEventIdAndStatusIn(parentId, ACTIVE_POOL)
         require(maximum == null || maximum >= active) { "Applicant maximum is below the current applicant count" }
         parent.groupizeEnabled = true

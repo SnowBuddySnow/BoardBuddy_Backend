@@ -176,6 +176,7 @@ CREATE TABLE event_guest_access (
     event_id BIGINT NOT NULL,
     link_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     expires_at DATETIME(6) NOT NULL,
+    optional_question VARCHAR(160) NULL,
     PRIMARY KEY (event_id),
     UNIQUE KEY uq_event_guest_link_hash (link_hash),
     CONSTRAINT fk_event_guest_access_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
@@ -193,6 +194,7 @@ CREATE TABLE event_guest_phone_challenges (
     event_id BIGINT NOT NULL,
     link_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
     phone_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    receipt_code VARCHAR(11) NULL,
     code_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     created_at DATETIME(6) NOT NULL,
     expires_at DATETIME(6) NOT NULL,
@@ -200,10 +202,33 @@ CREATE TABLE event_guest_phone_challenges (
     proof_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
     proof_expires_at DATETIME(6) NULL,
     PRIMARY KEY (id),
+    UNIQUE KEY uq_event_guest_proof_hash (proof_hash),
     KEY idx_event_guest_phone_created (phone_hash, created_at),
     KEY idx_event_guest_event_created (event_id, created_at),
     KEY idx_event_guest_challenge_created (created_at),
     CONSTRAINT fk_event_guest_challenge_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_guest_applications (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code VARCHAR(11) NOT NULL,
+    event_id BIGINT NOT NULL,
+    phone_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    phone_last_digits VARCHAR(4) NULL,
+    name VARCHAR(100) NULL,
+    school VARCHAR(120) NULL,
+    crew VARCHAR(120) NULL,
+    question VARCHAR(160) NULL,
+    answer VARCHAR(500) NULL,
+    privacy_version INT NOT NULL,
+    applied_at DATETIME(6) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_event_guest_application_code (public_code),
+    UNIQUE KEY uq_event_guest_application_phone (event_id, phone_hash),
+    KEY idx_event_guest_application_status (event_id, status),
+    CONSTRAINT fk_event_guest_application_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT chk_event_guest_application_status CHECK (status IN ('JOINED','PENDING','CANCELLED','REMOVED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE event_consent_items (
