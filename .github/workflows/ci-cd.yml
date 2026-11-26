@@ -25,26 +25,100 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  verify:
-    name: Verify & Test
+  unit:
+    name: Backend Unit Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v5
-
-      - name: Set up Java 25
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
           cache: gradle
+      - run: ./gradlew --no-daemon test
+      - name: Upload unit test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-unit-results
+          path: |
+            build/test-results/test/TEST-*.xml
+            build/reports/tests/test/
+            build/reports/jacoco/test/
 
-      - name: Run Unit & Integration Tests
-        run: ./gradlew clean test integrationTest
+  integration:
+    name: Backend Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - run: ./gradlew --no-daemon integrationTest
+      - name: Upload integration test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-results
+          path: |
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/tests/integrationTest/
+            build/reports/jacoco/jacocoIntegrationTestReport/
 
+  browser:
+    name: BoardBuddy Full-Stack Browser Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check out the compatible Web revision
+        uses: actions/checkout@v5
+        with:
+          repository: SnowBuddySnow/BoardBuddy_Web
+          ref: 12a9989a7dd9c04b9832a4d1784b16107b4d954f
+          path: .ci-web
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Web and Chromium dependencies
+        working-directory: .ci-web
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.9.0 --activate
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Verify event registration and cancellation against MySQL
+        env:
+          BOARD_BUDDY_E2E_WEB_DIR: ${{ github.workspace }}/.ci-web
+        run: ./gradlew --no-daemon integrationTest -PbrowserE2e
+      - name: Upload browser test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-browser-results
+          path: |
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/tests/integrationTest/
+            build/browser-e2e/
+
+  verify:
+    name: Backend Schema and Operations
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
       - name: Set up Atlas OSS
         uses: ariga/setup-atlas@v0
         with:
@@ -93,7 +167,10 @@ jobs:
 
   deploy:
     name: Build & Deploy
-    needs: verify
+    needs: [unit, integration, browser, verify]
+    permissions:
+      contents: read
+      packages: write
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     concurrency:

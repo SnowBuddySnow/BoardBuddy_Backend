@@ -22,12 +22,16 @@ import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import com.boardbuddy.boardbuddyserver.support.concurrentRequests
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
-import org.springframework.test.context.TestPropertySource
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -38,20 +42,20 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDateTime
 
-@SpringBootTest
+@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
-@TestPropertySource(
-    properties = [
-        "spring.datasource.url=jdbc:h2:mem:guest_invitation_api_mockmvc_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect"
-    ]
-)
-class GuestInvitationApiMockMvcTest {
+class GuestInvitationApiIntegrationTest {
+    companion object {
+        private val mysql = IntegrationMySql("guest_invitation_api")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
+
+        @JvmStatic
+        @AfterAll
+        fun stopDatabase() = mysql.close()
+    }
 
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var objectMapper: ObjectMapper
@@ -283,13 +287,20 @@ class GuestInvitationApiMockMvcTest {
                 .content("""{"token":"$firstToken"}""")
         ).andExpect(status().isBadRequest)
 
-        mockMvc.perform(
-            post("/api/guest-invitations/redeem")
-                .header("Authorization", bearer(guestTwo))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"token":"$secondToken"}""")
-        )
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.eventId").value(event.id))
+        val responses = concurrentRequests(listOf(guestOne, guestTwo).map { guest ->
+            {
+                mockMvc.perform(
+                    post("/api/guest-invitations/redeem")
+                        .header("Authorization", bearer(guest))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""{"token":"$secondToken"}""")
+                ).andReturn().response
+            }
+        })
+        assertThat(responses.map { it.status }).containsExactlyInAnyOrder(200, 400)
+        val redeemed = objectMapper.readTree(responses.single { it.status == 200 }.contentAsString)
+        assertThat(redeemed.path("data").path("eventId").asLong()).isEqualTo(event.id)
+        val rejection = objectMapper.readTree(responses.single { it.status == 400 }.contentAsString)
+        assertThat(rejection.path("message").stringValue()).contains("이미 사용된 게스트 초대 링크입니다.")
     }
 }
