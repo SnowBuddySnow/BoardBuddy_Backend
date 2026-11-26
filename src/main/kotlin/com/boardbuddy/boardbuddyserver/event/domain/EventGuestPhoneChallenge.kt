@@ -9,21 +9,20 @@ import java.time.LocalDateTime
 @Entity
 @Table(name = "event_guest_phone_challenges")
 class EventGuestPhoneChallenge(
-    @Id
-    @Column(columnDefinition = "CHAR(36)", nullable = false)
+    @Id @Column(columnDefinition = "CHAR(36)", nullable = false)
     val id: String,
 
     @Column(name = "event_id", nullable = false)
     val eventId: Long,
 
-    @Column(name = "link_hash", nullable = false, length = 64)
-    val linkHash: String,
+    @Column(name = "link_revision")
+    val linkRevision: Long?,
 
-    @Column(name = "phone_hash", nullable = false, length = 64)
-    val phoneHash: String,
+    @Column(name = "application_number")
+    val applicationNumber: Long?,
 
-    @Column(name = "receipt_code", length = 11)
-    val receiptCode: String? = null,
+    @Column(name = "phone_fingerprint", nullable = false, length = 64)
+    val phoneFingerprint: String,
 
     @Column(name = "code_hash", length = 64)
     var codeHash: String?,

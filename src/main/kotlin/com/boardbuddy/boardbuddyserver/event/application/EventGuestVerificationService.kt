@@ -8,15 +8,16 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationS
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.event.domain.Event
-import com.boardbuddy.boardbuddyserver.event.domain.EventGuestAccess
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestLink
 import com.boardbuddy.boardbuddyserver.event.domain.EventGuestPhoneChallenge
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository
-import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestAccessRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestPhoneChallengeRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestPhoneRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
@@ -42,8 +43,9 @@ class EventGuestVerificationService(
     private val events: EventRepository,
     private val accounts: AccountRepository,
     private val eventService: EventService,
-    private val access: EventGuestAccessRepository,
+    private val access: EventGuestLinkRepository,
     private val challenges: EventGuestPhoneChallengeRepository,
+    private val phones: EventGuestPhoneRepository,
     private val applications: EventGuestApplicationRepository,
     private val consentItems: EventConsentItemRepository,
     private val phoneHash: EventGuestPhoneHash,
@@ -73,14 +75,17 @@ class EventGuestVerificationService(
         requireEnabled()
         val event = lockEvent(eventId)
         requireManager(accountId, event)
-        check(canIssue(event, now())) { "Event is not eligible for guest verification" }
+        val issuedAt = now()
+        check(canIssue(event, issuedAt)) { "Event is not eligible for guest verification" }
         val token = token()
-        val linkHash = digest(token)
-        val link = access.findById(eventId).orElseGet { EventGuestAccess(eventId, linkHash, event.startsAt) }
-        link.linkHash = linkHash
-        link.expiresAt = event.startsAt
-        link.optionalQuestion = question?.trim()?.takeIf { it.isNotEmpty() }
-        access.save(link)
+        access.findByEventIdAndRevokedAtIsNull(eventId)?.let {
+            it.revokedAt = issuedAt
+            access.flush()
+        }
+        val revision = (access.lastRevision(eventId) ?: 0L) + 1L
+        val link = access.save(EventGuestLink(
+            eventId, revision, digest(token), issuedAt, event.startsAt, question?.trim()?.takeIf { it.isNotEmpty() }
+        ))
         return IssuedLink(token, link.expiresAt)
     }
 
@@ -88,7 +93,7 @@ class EventGuestVerificationService(
     fun revoke(accountId: Long, eventId: Long) {
         requireEnabled()
         requireManager(accountId, lockEvent(eventId))
-        access.findById(eventId).ifPresent { access.delete(it) }
+        access.findByEventIdAndRevokedAtIsNull(eventId)?.revokedAt = now()
     }
 
     @Transactional(readOnly = true)
@@ -116,25 +121,26 @@ class EventGuestVerificationService(
         val challenge = checkNotNull(reserveChallenge.execute {
             val scope = verificationScope(linkToken, receiptCode)
             val now = now()
-            if (scope.receiptCode == null) requireOpen(scope.event, now)
-            else if (scope.recordedPhoneHash != normalizedHash) throw unavailableLink()
-            challenges.lockPhoneRequests(normalizedHash, now)
-            if (challenges.countByPhoneHashAndCreatedAtAfter(normalizedHash, now.minusDays(1)) >= config.maxRequestsPerDay ||
+            if (scope.applicationNumber == null) requireOpen(scope.event, now)
+            else if (scope.recordedFingerprint != normalizedHash) throw unavailableLink()
+            phones.lockIdentity(normalizedHash, phone.takeLast(4))
+            if (challenges.countByPhoneFingerprintAndCreatedAtAfter(normalizedHash, now.minusDays(1)) >= config.maxRequestsPerDay ||
                 challenges.countByEventIdAndCreatedAtAfter(scope.event.id!!, now.minusDays(1)) >= MAX_DAILY_EVENT_REQUESTS) {
                 throw EventGuestVerificationRateLimitException(86_400)
             }
             if (config.minRequestIntervalSeconds > 0 &&
-                challenges.countByPhoneHashAndCreatedAtAfter(normalizedHash, now.minusSeconds(config.minRequestIntervalSeconds.toLong())) > 0) {
+                challenges.countByPhoneFingerprintAndCreatedAtAfter(normalizedHash, now.minusSeconds(config.minRequestIntervalSeconds.toLong())) > 0) {
                 throw EventGuestVerificationRateLimitException(config.minRequestIntervalSeconds)
             }
             if (challenges.countByEventIdAndCreatedAtAfter(scope.event.id!!, now.minusMinutes(1)) >= MAX_EVENT_REQUESTS_PER_MINUTE) {
                 throw EventGuestVerificationRateLimitException(60)
             }
             val id = UUID.randomUUID().toString()
-            challenges.invalidateCodes(scope.event.id!!, scope.hash, normalizedHash)
+            challenges.invalidateCodes(scope.event.id!!, scope.linkRevision, scope.applicationNumber, normalizedHash, now)
             challenges.save(EventGuestPhoneChallenge(
-                id = id, eventId = scope.event.id!!, linkHash = scope.hash, phoneHash = normalizedHash,
-                receiptCode = scope.receiptCode, codeHash = phoneHash.code(id, code),
+                id = id, eventId = scope.event.id!!, linkRevision = scope.linkRevision,
+                applicationNumber = scope.applicationNumber, phoneFingerprint = normalizedHash,
+                codeHash = phoneHash.code(id, code),
                 createdAt = now, expiresAt = now.plusSeconds(config.codeTtlSeconds)
             ))
         })
@@ -147,9 +153,10 @@ class EventGuestVerificationService(
     fun confirm(linkToken: String?, challengeId: String, code: String, receiptCode: String? = null): VerifiedPhone {
         val scope = verificationScope(linkToken, receiptCode)
         val now = now()
-        if (scope.receiptCode == null) requireOpen(scope.event, now)
+        if (scope.applicationNumber == null) requireOpen(scope.event, now)
         val challenge = challenges.findById(challengeId)
-            .filter { it.eventId == scope.event.id && it.linkHash == scope.hash && it.receiptCode == scope.receiptCode }
+            .filter { it.eventId == scope.event.id && it.linkRevision == scope.linkRevision &&
+                it.applicationNumber == scope.applicationNumber }
             .orElseThrow { InvalidPhoneVerificationCodeException() }
         val expected = challenge.codeHash
         if (expected == null || !now.isBefore(challenge.expiresAt)
@@ -168,7 +175,7 @@ class EventGuestVerificationService(
         return VerifiedPhone(proof, challenge.proofExpiresAt!!)
     }
 
-    internal fun applicationLink(token: String): Pair<EventGuestAccess, Event> = resolveLink(token, lock = true)
+    internal fun applicationLink(token: String): Pair<EventGuestLink, Event> = resolveLink(token, lock = true)
 
     internal fun verifiedProof(proofToken: String): EventGuestPhoneChallenge {
         requireEnabled()
@@ -185,7 +192,7 @@ class EventGuestVerificationService(
     private fun verificationScope(linkToken: String?, receiptCode: String?): VerificationScope {
         if (linkToken != null && receiptCode == null) {
             val (link, event) = resolveLink(linkToken, lock = true)
-            return VerificationScope(event, link.linkHash, expiresAt = minOf(link.expiresAt, event.startsAt))
+            return VerificationScope(event, linkRevision = link.revision, expiresAt = minOf(link.expiresAt, event.startsAt))
         }
         require(linkToken == null && receiptCode != null) { "Select an event link or a receipt code" }
         requireEnabled()
@@ -194,15 +201,15 @@ class EventGuestVerificationService(
         val eventId = applications.findEventIdForReceipt(code) ?: throw unavailableLink()
         val event = events.findByIdForUpdate(eventId).orElseThrow(::unavailableLink)
         val application = applications.findByPublicCode(code) ?: throw unavailableLink()
-        val recordedPhoneHash = application.phoneHash ?: throw unavailableLink()
-        return VerificationScope(event, digest("event-guest-receipt:$code"), code, recordedPhoneHash)
+        val fingerprint = application.phoneFingerprint ?: throw unavailableLink()
+        return VerificationScope(event, applicationNumber = application.applicationNumber, recordedFingerprint = fingerprint)
     }
 
     private data class VerificationScope(
         val event: Event,
-        val hash: String,
-        val receiptCode: String? = null,
-        val recordedPhoneHash: String? = null,
+        val linkRevision: Long? = null,
+        val applicationNumber: Long? = null,
+        val recordedFingerprint: String? = null,
         val expiresAt: LocalDateTime? = null
     )
 
@@ -210,9 +217,9 @@ class EventGuestVerificationService(
     @Transactional
     fun removeOldChallenges() {
         val cutoff = now().minusDays(1)
-        challenges.deleteInactivePhoneLocks(cutoff)
         challenges.deleteOlderThan(cutoff)
         applications.redactExpiredDetails(now().minusDays(30))
+        phones.deleteUnreferenced()
     }
 
     private fun requireManager(accountId: Long, event: Event) {
@@ -220,19 +227,19 @@ class EventGuestVerificationService(
         if (!eventService.canEditEvent(account, event)) throw ForbiddenException("Event management permission required")
     }
 
-    private fun resolveLink(token: String, lock: Boolean = false): Pair<EventGuestAccess, Event> {
+    private fun resolveLink(token: String, lock: Boolean = false): Pair<EventGuestLink, Event> {
         requireEnabled()
         if (!TOKEN_PATTERN.matches(token)) throw unavailableLink()
         val hash = digest(token)
         // Read only the ID before locking so link rotation is observed on the following lookup.
-        val id = access.findEventIdForLink(hash) ?: throw unavailableLink()
+        val id = access.findEventIdForToken(hash) ?: throw unavailableLink()
         val event = (if (lock) events.findByIdForUpdate(id) else events.findById(id)).orElseThrow(::unavailableLink)
-        val link = activeAccess(id, now())?.takeIf { it.linkHash == hash } ?: throw unavailableLink()
+        val link = activeAccess(id, now())?.takeIf { it.tokenHash == hash } ?: throw unavailableLink()
         return link to event
     }
 
-    private fun activeAccess(eventId: Long, now: LocalDateTime): EventGuestAccess? =
-        access.findById(eventId).filter { now.isBefore(it.expiresAt) }.orElse(null)
+    private fun activeAccess(eventId: Long, now: LocalDateTime): EventGuestLink? =
+        access.findByEventIdAndRevokedAtIsNull(eventId)?.takeIf { now.isBefore(it.expiresAt) }
 
     private fun lockEvent(eventId: Long): Event =
         events.findByIdForUpdate(eventId).orElseThrow { ResourceNotFoundException("Event not found") }

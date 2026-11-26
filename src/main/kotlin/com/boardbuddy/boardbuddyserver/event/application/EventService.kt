@@ -666,8 +666,8 @@ class EventService(
 
     private fun requireNoGuestApplication(accountId: Long, eventId: Long) {
         val identity = verifiedPhones.findByAccountId(accountId).orElse(null) ?: return
-        val guest = guests.findByEventIdAndPhoneHash(eventId, guestPhoneHash.lookup(identity.normalizedPhoneNumber))
-        check(guest == null || guest.status == ParticipantStatus.CANCELLED) {
+        val guest = guests.findByEventIdAndPhoneFingerprint(eventId, guestPhoneHash.lookup(identity.normalizedPhoneNumber)) ?: return
+        check(guests.currentStatus(eventId, guest.applicationNumber) == ParticipantStatus.CANCELLED) {
             "A guest application already exists for this verified phone number"
         }
     }

@@ -7,35 +7,21 @@ import org.springframework.data.jpa.repository.Query
 import java.time.LocalDateTime
 
 interface EventGuestPhoneChallengeRepository : JpaRepository<EventGuestPhoneChallenge, String> {
-    // Serialize quota reservations for a phone across different events as well as the same event.
-    @Modifying
-    @Query(
-        value = """
-            INSERT INTO event_guest_phone_request_locks (phone_hash, touched_at)
-            VALUES (:phoneHash, :now)
-            ON DUPLICATE KEY UPDATE touched_at = :now
-        """,
-        nativeQuery = true
-    )
-    fun lockPhoneRequests(phoneHash: String, now: LocalDateTime): Int
-
-    @Modifying
-    @Query(value = "DELETE FROM event_guest_phone_request_locks WHERE touched_at < :cutoff", nativeQuery = true)
-    fun deleteInactivePhoneLocks(cutoff: LocalDateTime): Int
-
     fun findByProofHash(proofHash: String): EventGuestPhoneChallenge?
 
-    fun countByPhoneHashAndCreatedAtAfter(phoneHash: String, since: LocalDateTime): Long
+    fun countByPhoneFingerprintAndCreatedAtAfter(phoneFingerprint: String, since: LocalDateTime): Long
 
     fun countByEventIdAndCreatedAtAfter(eventId: Long, since: LocalDateTime): Long
 
     @Modifying
     @Query("""
         update EventGuestPhoneChallenge challenge set challenge.codeHash = null
-        where challenge.eventId = :eventId and challenge.linkHash = :linkHash
-          and challenge.phoneHash = :phoneHash and challenge.codeHash is not null
+        where challenge.eventId = :eventId and challenge.phoneFingerprint = :fingerprint
+          and ((:linkRevision is not null and challenge.linkRevision = :linkRevision)
+            or (:applicationNumber is not null and challenge.applicationNumber = :applicationNumber))
+          and challenge.codeHash is not null and challenge.expiresAt > :now
     """)
-    fun invalidateCodes(eventId: Long, linkHash: String, phoneHash: String): Int
+    fun invalidateCodes(eventId: Long, linkRevision: Long?, applicationNumber: Long?, fingerprint: String, now: LocalDateTime): Int
 
     @Modifying
     @Query("delete from EventGuestPhoneChallenge challenge where challenge.createdAt < :cutoff")

@@ -6,10 +6,13 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplication
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplicationState
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository.RosterEntry
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationStateRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.springframework.http.HttpStatus
@@ -25,6 +28,7 @@ import java.util.Locale
 class EventGuestApplicationService(
     private val verification: EventGuestVerificationService,
     private val guests: EventGuestApplicationRepository,
+    private val states: EventGuestApplicationStateRepository,
     private val events: EventRepository,
     private val members: EventParticipantRepository,
     private val phones: VerifiedPhoneIdentityRepository,
@@ -38,10 +42,10 @@ class EventGuestApplicationService(
         val proof = verification.verifiedProof(command.proofToken)
         val phone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
         val hash = phoneHash.lookup(phone)
-        if (proof.eventId != event.id || proof.linkHash != link.linkHash ||
-            proof.receiptCode != null || proof.phoneHash != hash) throw invalidAccess()
+        if (proof.eventId != event.id || proof.linkRevision != link.revision ||
+            proof.applicationNumber != null || proof.phoneFingerprint != hash) throw invalidAccess()
         val id = event.id!!
-        guests.findByEventIdAndPhoneHash(id, hash)?.let { return view(it, event) }
+        guests.findByEventIdAndPhoneFingerprint(id, hash)?.let { return view(entry(it, event), event) }
         verification.requirePublicApplicationsOpen(event)
         require(command.privacyVersion == PRIVACY_VERSION) { "Current privacy consent is required" }
         val account = phones.findByNormalizedPhoneNumber(phone).orElse(null)?.account
@@ -51,34 +55,39 @@ class EventGuestApplicationService(
         requireAvailableCapacity(event)
         val answer = command.answer?.trim()?.takeIf { it.isNotEmpty() }
         require(answer == null || link.optionalQuestion != null) { "The event has no optional question" }
-        return view(guests.save(EventGuestApplication(
-            eventId = id, phoneHash = hash, phoneLastDigits = phone.takeLast(4),
+        val appliedAt = now()
+        val guest = guests.saveAndFlush(EventGuestApplication(
+            eventId = id, applicationNumber = (guests.lastNumber(id) ?: 0L) + 1L,
+            linkRevision = link.revision, phoneFingerprint = hash,
             name = requiredText(command.name), school = requiredText(command.school), crew = requiredText(command.crew),
-            question = link.optionalQuestion, answer = answer, privacyVersion = command.privacyVersion,
-            appliedAt = now(), status = if (event.joinPolicy == JoinPolicy.APPROVAL_REQUIRED) ParticipantStatus.PENDING else ParticipantStatus.JOINED
-        )), event)
+            answer = answer, privacyVersion = command.privacyVersion
+        ))
+        val initial = if (event.joinPolicy == JoinPolicy.APPROVAL_REQUIRED) ParticipantStatus.PENDING else ParticipantStatus.JOINED
+        states.save(EventGuestApplicationState(id, guest.applicationNumber, 1L, initial, appliedAt, null))
+        return view(entry(guest, event), event)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun lookup(receiptCode: String, proofToken: String, linkToken: String?): ApplicationView {
         val (guest, event) = ownedApplication(receiptCode, proofToken, linkToken)
-        return view(guest, event)
+        return view(entry(guest, event), event)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun cancel(receiptCode: String, proofToken: String, linkToken: String?): ApplicationView {
         val (guest, event) = ownedApplication(receiptCode, proofToken, linkToken)
-        if (guest.status == ParticipantStatus.CANCELLED) return view(guest, event)
-        if (!canCancel(guest, event)) throw ResponseStatusException(HttpStatus.CONFLICT, "The application can no longer be cancelled")
-        guest.status = ParticipantStatus.CANCELLED
-        return view(guest, event)
+        val current = entry(guest, event)
+        if (current.state.status == ParticipantStatus.CANCELLED) return view(current, event)
+        if (!canCancel(current, event)) throw ResponseStatusException(HttpStatus.CONFLICT, "The application can no longer be cancelled")
+        appendState(current.state, ParticipantStatus.CANCELLED, null)
+        return view(entry(guest, event), event)
     }
 
     @Transactional(readOnly = true)
     fun roster(accountId: Long, eventId: Long): List<ApplicationView> {
         val event = events.findById(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
         verification.requireManagerAccess(accountId, event)
-        return guests.findByEventIdOrderByAppliedAtDescIdDesc(eventId).map { view(it, event) }
+        return guests.roster(eventId).map { view(it, event) }
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -87,35 +96,47 @@ class EventGuestApplicationService(
         verification.requireManagerAccess(accountId, event)
         val guest = guests.findByPublicCode(code)?.takeIf { it.eventId == eventId }
             ?: throw ResourceNotFoundException("Guest application not found")
-        if (guest.status == target) return view(guest, event)
-        check(guest.status in EventGuestApplication.ACTIVE_STATUSES) { "Guest application is no longer active" }
+        val current = entry(guest, event)
+        if (current.state.status == target) return view(current, event)
+        check(current.state.status in EventGuestApplication.ACTIVE_STATUSES) { "Guest application is no longer active" }
         check(event.status != EventStatus.CANCELLED) { "Event is cancelled" }
         when (target) {
             ParticipantStatus.JOINED -> {
-                check(guest.status == ParticipantStatus.PENDING && now().isBefore(event.startsAt)) { "Approval is closed" }
+                check(current.state.status == ParticipantStatus.PENDING && now().isBefore(event.startsAt)) { "Approval is closed" }
                 requireAvailableCapacity(event)
             }
             ParticipantStatus.REMOVED -> Unit
             else -> throw IllegalArgumentException("Invalid guest application status")
         }
-        guest.status = target
-        return view(guest, event)
+        appendState(current.state, target, accountId)
+        return view(entry(guest, event), event)
     }
 
     private fun ownedApplication(receiptCode: String, proofToken: String, linkToken: String?): Pair<EventGuestApplication, Event> {
         val code = receiptCode.trim().uppercase(Locale.ROOT)
         val proof = verification.verifiedProof(proofToken)
         val event = if (linkToken == null) {
-            if (proof.receiptCode != code) throw invalidAccess()
+            if (proof.applicationNumber == null) throw invalidAccess()
             lockEvent(proof.eventId)
         } else {
             val (link, linkedEvent) = verification.applicationLink(linkToken)
-            if (proof.receiptCode != null || proof.linkHash != link.linkHash || proof.eventId != link.eventId) throw invalidAccess()
+            if (proof.applicationNumber != null || proof.linkRevision != link.revision || proof.eventId != link.eventId) throw invalidAccess()
             linkedEvent
         }
-        val guest = guests.findByPublicCode(code)?.takeIf { it.eventId == event.id && it.phoneHash == proof.phoneHash }
-            ?: throw invalidAccess()
+        val guest = guests.findByPublicCode(code)?.takeIf {
+            it.eventId == event.id && it.phoneFingerprint == proof.phoneFingerprint &&
+                (proof.applicationNumber == null || it.applicationNumber == proof.applicationNumber)
+        } ?: throw invalidAccess()
         return guest to event
+    }
+
+    private fun entry(guest: EventGuestApplication, event: Event): RosterEntry =
+        checkNotNull(guests.rosterEntry(event.id!!, guest.applicationNumber)) { "Guest application has no state" }
+
+    private fun appendState(previous: EventGuestApplicationState, status: ParticipantStatus, accountId: Long?) {
+        states.save(EventGuestApplicationState(
+            previous.eventId, previous.applicationNumber, previous.revision + 1L, status, now(), accountId
+        ))
     }
 
     private fun requireAvailableCapacity(event: Event) {
@@ -127,16 +148,20 @@ class EventGuestApplicationService(
     private fun lockEvent(id: Long): Event =
         events.findByIdForUpdate(id).orElseThrow { ResourceNotFoundException("Event not found") }
 
-    private fun canCancel(guest: EventGuestApplication, event: Event): Boolean =
-        guest.status in EventGuestApplication.ACTIVE_STATUSES && event.status != EventStatus.CANCELLED && now().isBefore(event.startsAt)
+    private fun canCancel(entry: RosterEntry, event: Event): Boolean =
+        entry.state.status in EventGuestApplication.ACTIVE_STATUSES && event.status != EventStatus.CANCELLED && now().isBefore(event.startsAt)
 
-    private fun view(guest: EventGuestApplication, event: Event) = ApplicationView(
-        checkNotNull(guest.publicCode), event.title, event.startsAt, guest.name, guest.school, guest.crew,
-        guest.phoneLastDigits?.let { "010-****-$it" }, guest.question, guest.answer,
-        guest.status, guest.appliedAt, canCancel(guest, event),
-        guest.status == ParticipantStatus.PENDING && event.status != EventStatus.CANCELLED && now().isBefore(event.startsAt),
-        event.status == EventStatus.CANCELLED
-    )
+    private fun view(entry: RosterEntry, event: Event): ApplicationView {
+        val guest = entry.application
+        val status = entry.state.status
+        return ApplicationView(
+            checkNotNull(guest.publicCode), event.title, event.startsAt, guest.name, guest.school, guest.crew,
+            entry.lastDigits?.let { "010-****-$it" }, entry.question.takeIf { guest.phoneFingerprint != null },
+            guest.answer, status, entry.appliedAt, canCancel(entry, event),
+            status == ParticipantStatus.PENDING && event.status != EventStatus.CANCELLED && now().isBefore(event.startsAt),
+            event.status == EventStatus.CANCELLED
+        )
+    }
 
     private fun requiredText(value: String) = value.trim().also { require(it.isNotEmpty()) { "Required application information is missing" } }
     private fun invalidAccess() = ForbiddenException("A fresh phone verification is required")

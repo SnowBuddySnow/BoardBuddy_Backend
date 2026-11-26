@@ -10,11 +10,18 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationU
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.event.application.EventGuestVerificationService
 import com.boardbuddy.boardbuddyserver.event.domain.Event
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplicationStateId
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestLinkId
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationStateRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestPhoneChallengeRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestPhoneRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
@@ -71,6 +78,10 @@ class EventGuestVerificationIntegrationTest {
     @Autowired private lateinit var phones: VerifiedPhoneIdentityRepository
     @Autowired private lateinit var verification: EventGuestVerificationService
     @Autowired private lateinit var challenges: EventGuestPhoneChallengeRepository
+    @Autowired private lateinit var guestPhones: EventGuestPhoneRepository
+    @Autowired private lateinit var guestLinks: EventGuestLinkRepository
+    @Autowired private lateinit var guestApplications: EventGuestApplicationRepository
+    @Autowired private lateinit var guestStates: EventGuestApplicationStateRepository
     @Autowired private lateinit var jwt: FoundationJwtService
     @Autowired private lateinit var clock: EventApiIntegrationTest.ScenarioClock
     @MockitoBean private lateinit var sender: PhoneVerificationSender
@@ -119,7 +130,7 @@ class EventGuestVerificationIntegrationTest {
         val proof = field(confirm(link, challenge, code).andExpect(status().isOk)
             .andExpect(header().string("Cache-Control", "no-store")), "proofToken")
         val row = challenges.findById(challenge).orElseThrow()
-        assertThat(row.phoneHash).hasSize(64).doesNotContain("01000000002")
+        assertThat(row.phoneFingerprint).hasSize(64).doesNotContain("01000000002")
         assertThat(row.codeHash).isNull()
         assertThat(row.proofHash).hasSize(64).isNotEqualTo(proof)
         confirm(link, challenge, code).andExpect(status().isBadRequest)
@@ -232,8 +243,19 @@ class EventGuestVerificationIntegrationTest {
         applicationAccess("cancel", receipt, receiptProof).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("CANCELLED"))
 
+        val guest = guestApplications.findByPublicCode(receipt)!!
+        val fingerprint = guest.phoneFingerprint!!
+        val submitted = guestStates.findById(EventGuestApplicationStateId(event.id!!, guest.applicationNumber, 1)).orElseThrow()
+        val cancelled = guestStates.findById(EventGuestApplicationStateId(event.id!!, guest.applicationNumber, 2)).orElseThrow()
+        assertThat(submitted.status).isEqualTo(ParticipantStatus.JOINED)
+        assertThat(cancelled.status).isEqualTo(ParticipantStatus.CANCELLED)
+        assertThat(cancelled.changedAt).isAfter(submitted.changedAt)
+        assertThat(guestStates.existsById(EventGuestApplicationStateId(event.id!!, guest.applicationNumber, 3))).isFalse()
+        assertThat(guestPhones.findById(fingerprint).orElseThrow().lastDigits).isEqualTo("0010")
+
         clock.advance(Duration.ofDays(32))
         verification.removeOldChallenges()
+        assertThat(guestPhones.existsById(fingerprint)).isFalse()
         receiptStart(receipt, phone).andExpect(status().isNotFound)
         mvc.perform(get(roster).header("Authorization", bearer(admin))).andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].receiptCode").value(receipt))
@@ -293,9 +315,44 @@ class EventGuestVerificationIntegrationTest {
             .header("Authorization", bearer(admin)).contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(mapOf("status" to target))))
         update(first, "JOINED").andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("JOINED"))
+        update(first, "JOINED").andExpect(status().isOk)
+        val application = guestApplications.findByPublicCode(first)!!
+        val approvalState = guestStates.findById(EventGuestApplicationStateId(event.id!!, application.applicationNumber, 2)).orElseThrow()
+        assertThat(approvalState.status).isEqualTo(ParticipantStatus.JOINED)
+        assertThat(approvalState.changedByAccountId).isEqualTo(admin.id)
+        assertThat(guestStates.existsById(EventGuestApplicationStateId(event.id!!, application.applicationNumber, 3))).isFalse()
         update(second, "JOINED").andExpect(status().isConflict)
         update(first, "REMOVED").andExpect(status().isOk)
         update(second, "JOINED").andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("JOINED"))
+    }
+
+    @Test
+    fun applicationKeepsTheQuestionFromItsOriginalLinkRevision() {
+        val admin = account(admin = true)
+        val event = event(admin)
+        fun issueQuestion(question: String) = field(mvc.perform(post("${dashboard(event)}/link")
+            .header("Authorization", bearer(admin)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("optionalQuestion" to question))))
+            .andExpect(status().isOk), "linkToken")
+        val oldLink = issueQuestion("Preferred game?")
+        val sent = captureSms()
+        val initialPhone = "010-0000-0015"
+        val oldReceipt = field(apply(oldLink, applicationProof(oldLink, initialPhone, sent), initialPhone, answer = "Co-op")
+            .andExpect(status().isOk), "receiptCode")
+        clock.advance(Duration.ofMinutes(1))
+        val newLink = issueQuestion("Preferred time?")
+        preview(oldLink).andExpect(status().isNotFound)
+        preview(newLink).andExpect(jsonPath("$.data.optionalQuestion").value("Preferred time?"))
+        val oldRow = guestLinks.findById(EventGuestLinkId(event.id!!, 1)).orElseThrow()
+        assertThat(oldRow.optionalQuestion).isEqualTo("Preferred game?")
+        assertThat(oldRow.revokedAt).isNotNull()
+        val newRow = guestLinks.findById(EventGuestLinkId(event.id!!, 2)).orElseThrow()
+        assertThat(newRow.revokedAt).isNull()
+        assertThat(guestApplications.findByPublicCode(oldReceipt)!!.linkRevision).isEqualTo(1L)
+        val proof = receiptProof(oldReceipt, initialPhone, sent)
+        applicationAccess("lookup", oldReceipt, proof).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.question").value("Preferred game?"))
+            .andExpect(jsonPath("$.data.answer").value("Co-op"))
     }
 
     private fun applicationProof(link: String, phone: String, sent: MutableList<Pair<String, String>>): String {
