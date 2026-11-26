@@ -1,0 +1,7 @@
+package com.boardbuddy.boardbuddyserver.event.infrastructure
+
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplicationState
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplicationStateId
+import org.springframework.data.jpa.repository.JpaRepository
+
+interface EventGuestApplicationStateRepository : JpaRepository<EventGuestApplicationState, EventGuestApplicationStateId>

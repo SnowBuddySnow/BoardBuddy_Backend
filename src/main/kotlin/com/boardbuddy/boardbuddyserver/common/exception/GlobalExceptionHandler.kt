@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationU
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.account.application.InvalidRefreshTokenException
+import com.boardbuddy.boardbuddyserver.event.application.EventGuestVerificationRateLimitException
 import com.boardbuddy.boardbuddyserver.event.application.GroupizeConflictException
 import jakarta.persistence.OptimisticLockException
 import org.springframework.dao.OptimisticLockingFailureException
@@ -17,6 +18,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 class GlobalExceptionHandler {
     @ExceptionHandler(com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException::class)
     fun invitationRateLimit(ex: com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException): ResponseEntity<ApiResponse<Void>> =
+        ResponseEntity.status(429).header("Retry-After", ex.retryAfterSeconds.toString()).body(ApiResponse.error(429, ex.message))
+
+    @ExceptionHandler(EventGuestVerificationRateLimitException::class)
+    fun eventGuestVerificationRateLimit(ex: EventGuestVerificationRateLimitException): ResponseEntity<ApiResponse<Void>> =
         ResponseEntity.status(429).header("Retry-After", ex.retryAfterSeconds.toString()).body(ApiResponse.error(429, ex.message))
 
     @ExceptionHandler(InvalidRefreshTokenException::class)
