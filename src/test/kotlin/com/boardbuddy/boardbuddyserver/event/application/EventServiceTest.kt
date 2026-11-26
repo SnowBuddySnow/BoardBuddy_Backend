@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.mock
 import org.mockito.Mock
 import org.mockito.Mockito.lenient
 import org.mockito.junit.jupiter.MockitoExtension
@@ -72,7 +73,8 @@ class EventServiceTest {
         )
         existing = null
         occupied = 0L
-        service = EventService(clock, accounts, crewMemberships, organizers, events, participants, allowedCrews, consents, consentService, collaboration)
+        service = EventService(clock, accounts, crewMemberships, organizers, events, participants, allowedCrews,
+            consents, consentService, collaboration, mock(), mock(), mock())
         whenever(accounts.findById(1L)).thenReturn(Optional.of(account))
         whenever(events.findByIdForUpdate(10L)).thenReturn(Optional.of(event))
         // A fixture models different branches; not every scenario needs every repository operation.

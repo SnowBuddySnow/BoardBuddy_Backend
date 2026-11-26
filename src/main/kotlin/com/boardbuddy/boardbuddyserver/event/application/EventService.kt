@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.event.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
@@ -11,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventAllowedCrew
+import com.boardbuddy.boardbuddyserver.event.domain.EventGuestApplication
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
 import com.boardbuddy.boardbuddyserver.event.domain.EventParticipant
 import com.boardbuddy.boardbuddyserver.event.domain.EventPlanningMode
@@ -19,6 +21,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
@@ -41,7 +44,10 @@ class EventService(
     private val allowedCrewRepository: EventAllowedCrewRepository,
     private val participantConsentRepository: EventParticipantConsentRepository,
     private val consentService: EventConsentService,
-    private val collaboration: EventCrewCollaborationService
+    private val collaboration: EventCrewCollaborationService,
+    private val guests: EventGuestApplicationRepository,
+    private val verifiedPhones: VerifiedPhoneIdentityRepository,
+    private val guestPhoneHash: EventGuestPhoneHash
 ) {
 
     // --- Permission Check Helpers ---
@@ -129,9 +135,7 @@ class EventService(
         if (!canViewEvent(user, event)) {
             return false
         }
-        val occupiedCount = if (event.groupizeEnabled) {
-            participantRepository.countByEventIdAndStatusIn(event.id!!, GroupizeService.ACTIVE_POOL)
-        } else participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        val occupiedCount = occupiedSlots(event)
         if (event.capacityLimited && occupiedCount >= event.capacity) {
             return false
         }
@@ -236,9 +240,8 @@ class EventService(
             throw IllegalStateException("Event applications have closed because the event has started")
         }
 
-        val occupiedCount = if (event.groupizeEnabled) {
-            participantRepository.countByEventIdAndStatusIn(event.id!!, GroupizeService.ACTIVE_POOL)
-        } else participantRepository.countCapacityOccupyingByEventId(event.id!!)
+        requireNoGuestApplication(user.id!!, event.id!!)
+        val occupiedCount = occupiedSlots(event)
         if (event.capacityLimited && occupiedCount >= event.capacity) {
             throw IllegalStateException("Event capacity exceeded")
         }
@@ -425,9 +428,15 @@ class EventService(
             (event.parentEvent != null || eventRepository.existsByParentEventId(eventId))) {
             throw IllegalStateException("Grouped events must retain their organizer group")
         }
+        if (guests.existsByEventIdAndStatusIn(eventId, EventGuestApplication.ACTIVE_STATUSES)) {
+            require(command.visibilityType in setOf(VisibilityType.PUBLIC, VisibilityType.LINK_ONLY) &&
+                command.joinPolicy != JoinPolicy.INVITE_ONLY && !normalizeKusbfAssociated(command.kusbfAssociated) &&
+                command.crewMemberLimit == null) {
+                "Event settings must remain compatible with existing guest applications"
+            }
+        }
         val limited = command.capacityLimited ?: event.capacityLimited
-        val occupied = if (event.groupizeEnabled) participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
-            else participantRepository.countCapacityOccupyingByEventId(eventId)
+        val occupied = occupiedSlots(event)
         require(!limited || command.capacity >= occupied) { "Capacity is below the current participant count" }
         event.capacityLimited = limited
         command.showOnSeasonCalendar?.let { event.showOnSeasonCalendar = it }
@@ -482,7 +491,7 @@ class EventService(
         if (event.parentEvent != null || eventRepository.existsByParentEventId(eventId)) {
             throw IllegalStateException("Grouped events must be closed or cancelled instead of deleted")
         }
-        if (participantConsentRepository.existsByConsentItemEventId(eventId)) {
+        if (participantConsentRepository.existsByConsentItemEventId(eventId) || guests.existsByEventId(eventId)) {
             throw IllegalStateException(
                 "Events with consent evidence cannot be deleted; close or archive the event instead"
             )
@@ -537,9 +546,8 @@ class EventService(
         }
 
         if (newStatus == ParticipantStatus.JOINED && participant.status != ParticipantStatus.JOINED) {
-            if (!event.groupizeEnabled && event.capacityLimited &&
-                participantRepository.countCapacityOccupyingByEventId(eventId) >= event.capacity
-            ) {
+            requireNoGuestApplication(participant.account.id!!, eventId)
+            if (!event.groupizeEnabled && event.capacityLimited && occupiedSlots(event) >= event.capacity) {
                 throw IllegalStateException("Event capacity exceeded")
             }
             validateCrewCapacity(participant.account, event)
@@ -635,10 +643,25 @@ class EventService(
 
     @Transactional(readOnly = true)
     fun getJoinedCount(eventId: Long): Long {
-        if (eventRepository.findById(eventId).orElse(null)?.groupizeEnabled == true) {
+        val event = eventRepository.findById(eventId).orElse(null) ?: return 0
+        return occupiedSlots(event)
+    }
+
+    private fun occupiedSlots(event: Event): Long {
+        val eventId = event.id!!
+        if (event.groupizeEnabled) {
             return participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
         }
-        return participantRepository.countCapacityOccupyingByEventId(eventId)
+        return participantRepository.countCapacityOccupyingByEventId(eventId) +
+            guests.countByEventIdAndStatus(eventId, ParticipantStatus.JOINED)
+    }
+
+    private fun requireNoGuestApplication(accountId: Long, eventId: Long) {
+        val identity = verifiedPhones.findByAccountId(accountId).orElse(null) ?: return
+        val guest = guests.findByEventIdAndPhoneFingerprint(eventId, guestPhoneHash.lookup(identity.normalizedPhoneNumber)) ?: return
+        check(guests.currentStatus(eventId, guest.applicationNumber) == ParticipantStatus.CANCELLED) {
+            "A guest application already exists for this verified phone number"
+        }
     }
 
     @Transactional(readOnly = true)

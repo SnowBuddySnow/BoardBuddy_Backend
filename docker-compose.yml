@@ -29,6 +29,7 @@ services:
       # domain-specific value from the required JWT secret avoids taking the
       # application down when this newer setting has not been provisioned yet.
       PHONE_VERIFICATION_CODE_PEPPER: ${PHONE_VERIFICATION_CODE_PEPPER:-boardbuddy-phone-verification-${JWT_SECRET}}
+      EVENT_GUEST_VERIFICATION_ENABLED: ${EVENT_GUEST_VERIFICATION_ENABLED:-false}
       SOLAPI_ENABLED: ${SOLAPI_ENABLED:-true}
       SOLAPI_API_KEY: ${SOLAPI_API_KEY}
       SOLAPI_API_SECRET: ${SOLAPI_API_SECRET}
