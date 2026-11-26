@@ -109,12 +109,30 @@ def integrationTest = tasks.register('integrationTest', Test) {
     }
     maxHeapSize = '2g'
     systemProperty 'spring.test.context.cache.maxSize', '4'
+    // The browser suite builds an external Web checkout whose contents can change between runs.
+    outputs.upToDateWhen { !runBrowserE2e }
     shouldRunAfter tasks.named('test')
 }
 
 tasks.named('jacocoTestReport', JacocoReport) {
     reports {
         xml.required = true
+    }
+}
+
+tasks.named('jacocoTestCoverageVerification', JacocoCoverageVerification) {
+    dependsOn tasks.named('test')
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                minimum = 0.39
+            }
+            limit {
+                counter = 'BRANCH'
+                minimum = 0.27
+            }
+        }
     }
 }
 
@@ -130,6 +148,37 @@ integrationTest.configure {
     finalizedBy integrationCoverage
 }
 
-tasks.named('check') {
+def verifyIntegrationCoverage = tasks.register('jacocoIntegrationTestCoverageVerification', JacocoCoverageVerification) {
     dependsOn integrationTest
+    executionData integrationTest.get()
+    sourceSets sourceSets.main
+    onlyIf { !runBrowserE2e }
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                minimum = 0.67
+            }
+            limit {
+                counter = 'BRANCH'
+                minimum = 0.48
+            }
+        }
+        rule {
+            element = 'PACKAGE'
+            includes = ['com.boardbuddy.boardbuddyserver.reservation.application']
+            limit {
+                counter = 'LINE'
+                minimum = 0.55
+            }
+            limit {
+                counter = 'BRANCH'
+                minimum = 0.45
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('jacocoTestCoverageVerification'), verifyIntegrationCoverage
 }
