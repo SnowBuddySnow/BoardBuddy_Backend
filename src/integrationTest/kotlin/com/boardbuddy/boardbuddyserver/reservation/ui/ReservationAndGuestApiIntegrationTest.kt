@@ -24,12 +24,16 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 import org.assertj.core.api.Assertions.assertThat
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import com.boardbuddy.boardbuddyserver.support.concurrentRequests
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
-import org.springframework.test.context.TestPropertySource
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
@@ -41,20 +45,20 @@ import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@SpringBootTest
+@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
-@TestPropertySource(
-    properties = [
-        "spring.datasource.url=jdbc:h2:mem:reservation_guest_api_mockmvc_test;MODE=MySQL;DB_CLOSE_DELAY=-1",
-        "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect"
-    ]
-)
-class ReservationAndGuestApiMockMvcTest {
+class ReservationAndGuestApiIntegrationTest {
+    companion object {
+        private val mysql = IntegrationMySql("reservation_guest_api")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
+
+        @JvmStatic
+        @AfterAll
+        fun stopDatabase() = mysql.close()
+    }
 
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var objectMapper: ObjectMapper
@@ -137,8 +141,7 @@ class ReservationAndGuestApiMockMvcTest {
     @Test
     fun reservationCapacityWaitlistPromotionTeachingAndManagementFlow() {
         val captain = createAccount("Captain")
-        val memberOne = createAccount("Member One")
-        val memberTwo = createAccount("Member Two")
+        val applicants = listOf(createAccount("Member One"), createAccount("Member Two"))
 
         val crew = crewRepository.save(
             CoreCrew(
@@ -160,67 +163,58 @@ class ReservationAndGuestApiMockMvcTest {
                 managerAccess = true, status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
             )
         )
-        membershipRepository.save(
-            CrewMembership(
-                crew = crew, account = memberOne, role = CrewRole.CREW_MEMBER,
-                status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
+        for (account in applicants) {
+            membershipRepository.save(
+                CrewMembership(
+                    crew = crew, account = account, role = CrewRole.CREW_MEMBER,
+                    status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
+                )
             )
-        )
-        membershipRepository.save(
-            CrewMembership(
-                crew = crew, account = memberTwo, role = CrewRole.CREW_MEMBER,
-                status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt
-            )
-        )
+        }
 
         val targetDate = LocalDate.now().plusDays(5)
         reservationDayRepository.save(ReservationDay(crew = crew, reservationDate = targetDate))
 
-        val bookingOneResult = mockMvc.perform(
-            post("/api/crews/${crew.id}/reservations")
-                .header("Authorization", bearer(memberOne))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"dates":["$targetDate"],"stayPolicyVersion":1}""")
-        )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
-            .andReturn()
-        val bookingOneId = objectMapper.readTree(bookingOneResult.response.contentAsString)
-            .path("data").path("results").get(0).path("reservationId").asLong()
-
-        val bookingTwoResult = mockMvc.perform(
-            post("/api/crews/${crew.id}/reservations")
-                .header("Authorization", bearer(memberTwo))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"dates":["$targetDate"],"stayPolicyVersion":1}""")
-        )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.results[0].status").value("WAITING"))
-            .andExpect(jsonPath("$.data.results[0].waitlistPosition").value(1))
-            .andReturn()
-        val bookingTwoId = objectMapper.readTree(bookingTwoResult.response.contentAsString)
-            .path("data").path("results").get(0).path("reservationId").asLong()
+        val results = concurrentRequests(applicants.map { account ->
+            {
+                val response = mockMvc.perform(
+                    post("/api/crews/${crew.id}/reservations")
+                        .header("Authorization", bearer(account))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""{"dates":["$targetDate"],"stayPolicyVersion":1}""")
+                ).andExpect(status().isCreated).andReturn().response
+                account to objectMapper.readTree(response.contentAsString)
+                    .path("data").path("results").path(0)
+            }
+        })
+        assertThat(results.map { (_, result) -> result.path("status").stringValue() })
+            .containsExactlyInAnyOrder("CONFIRMED", "WAITING")
+        val (confirmedMember, confirmed) = results.single { (_, result) -> result.path("status").stringValue() == "CONFIRMED" }
+        val (waitlistedMember, waiting) = results.single { (_, result) -> result.path("status").stringValue() == "WAITING" }
+        val confirmedId = confirmed.path("reservationId").asLong()
+        val waitlistedId = waiting.path("reservationId").asLong()
+        assertThat(waiting.path("waitlistPosition").asInt()).isEqualTo(1)
 
         mockMvc.perform(
-            post("/api/crews/${crew.id}/reservations/$bookingOneId/teaching")
-                .header("Authorization", bearer(memberOne))
+            post("/api/crews/${crew.id}/reservations/$confirmedId/teaching")
+                .header("Authorization", bearer(confirmedMember))
         ).andExpect(status().isOk)
         mockMvc.perform(
-            delete("/api/crews/${crew.id}/reservations/$bookingOneId/teaching")
-                .header("Authorization", bearer(memberOne))
+            delete("/api/crews/${crew.id}/reservations/$confirmedId/teaching")
+                .header("Authorization", bearer(confirmedMember))
         ).andExpect(status().isOk)
 
         val memberMemoBody = """{"paymentStatus":null,"managerMemo":"Confirmed check-in note"}"""
         mockMvc.perform(
-            patch("/api/crews/${crew.id}/reservations/$bookingOneId/management")
-                .header("Authorization", bearer(memberOne))
+            patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
+                .header("Authorization", bearer(confirmedMember))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(memberMemoBody)
         ).andExpect(status().isBadRequest)
 
         // 1.3: Regular crew members can also record per-reservation actual usage fee (실제 이용금)
         mockMvc.perform(
-            patch("/api/crews/${crew.id}/reservations/$bookingOneId/management")
+            patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
                 .header("Authorization", bearer(captain))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"paymentStatus":"PAID","managerMemo":"Actual usage fee paid"}""")
@@ -229,7 +223,7 @@ class ReservationAndGuestApiMockMvcTest {
             .andExpect(jsonPath("$.data.paymentStatus").value("PAID"))
 
         mockMvc.perform(
-            patch("/api/crews/${crew.id}/reservations/$bookingOneId/management")
+            patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
                 .header("Authorization", bearer(captain))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(memberMemoBody)
@@ -241,21 +235,22 @@ class ReservationAndGuestApiMockMvcTest {
             get("/api/crews/${crew.id}/reservations/days")
                 .param("from", targetDate.toString())
                 .param("to", targetDate.toString())
-                .header("Authorization", bearer(memberOne))
+                .header("Authorization", bearer(confirmedMember))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data[0].confirmedCount").value(1))
             .andExpect(jsonPath("$.data[0].waitingCount").value(1))
 
         mockMvc.perform(
-            delete("/api/crews/${crew.id}/reservations/$bookingOneId")
-                .header("Authorization", bearer(memberOne))
+            delete("/api/crews/${crew.id}/reservations/$confirmedId")
+                .header("Authorization", bearer(confirmedMember))
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("CANCELED"))
 
-        val promoted = bookingRepository.findById(bookingTwoId).orElseThrow()
+        val promoted = bookingRepository.findById(waitlistedId).orElseThrow()
         assertThat(promoted.status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(promoted.participantAccount?.id).isEqualTo(waitlistedMember.id)
     }
 
     @Test

@@ -23,7 +23,7 @@ class IntegrationMySql(
         val directoryText = environment("BOARD_BUDDY_TEST_MYSQL_DIRECTORY")
         val password = environment("BOARD_BUDDY_TEST_MYSQL_PASSWORD")
         if (listOf(portText, directoryText, password).all { it == null }) {
-            val mysql = MySQLContainer("mysql:8.4").withInitScripts(*scripts.toTypedArray())
+            val mysql = MySQLContainer("mysql:8.4.10").withInitScripts(*scripts.toTypedArray())
             container = mysql
             mysql.start()
             Configuration("${mysql.jdbcUrl}?serverTimezone=Asia/Seoul&characterEncoding=UTF-8",
