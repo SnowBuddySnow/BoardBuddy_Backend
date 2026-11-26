@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'jacoco'
     id 'org.jetbrains.kotlin.jvm' version '2.1.10'
     id 'org.jetbrains.kotlin.plugin.spring' version '2.1.10'
     id 'org.jetbrains.kotlin.plugin.jpa' version '2.1.10'
@@ -33,6 +34,18 @@ repositories {
     mavenCentral()
 }
 
+sourceSets {
+    integrationTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
+configurations {
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
 dependencies {
     implementation 'org.jetbrains.kotlin:kotlin-reflect'
     implementation 'org.jetbrains.kotlin:kotlin-stdlib'
@@ -56,35 +69,67 @@ dependencies {
     testImplementation 'org.jetbrains.kotlin:kotlin-test-junit5'
     testImplementation 'org.mockito.kotlin:mockito-kotlin:5.4.0'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
-    testImplementation 'org.springframework.security:spring-security-test'
-    testImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
-    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
-    testImplementation 'org.testcontainers:testcontainers-mysql'
-    testRuntimeOnly 'com.h2database:h2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-data-jpa-test'
+    integrationTestImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    integrationTestImplementation 'org.springframework.security:spring-security-test'
+    integrationTestImplementation platform('org.testcontainers:testcontainers-bom:2.0.5')
+    integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:testcontainers-mysql'
+    integrationTestRuntimeOnly 'com.h2database:h2'
+}
+
+jacoco {
+    toolVersion = '0.8.16'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
-    exclude '**/*IntegrationTest.class'
     maxHeapSize = '2g'
+    finalizedBy tasks.named('jacocoTestReport')
 }
 
-tasks.register('integrationTest', Test) {
-    description = 'Runs the integration test suite.'
+def runBrowserE2e = providers.gradleProperty('browserE2e').isPresent()
+
+def integrationTest = tasks.register('integrationTest', Test) {
+    description = 'Runs the Spring integration tests.'
     group = 'verification'
 
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
 
-    useJUnitPlatform()
-    include '**/*IntegrationTest.class'
+    useJUnitPlatform {
+        if (runBrowserE2e) {
+            includeTags 'browser-e2e'
+        } else {
+            excludeTags 'browser-e2e'
+        }
+    }
     maxHeapSize = '2g'
+    systemProperty 'spring.test.context.cache.maxSize', '4'
     shouldRunAfter tasks.named('test')
 }
 
+tasks.named('jacocoTestReport', JacocoReport) {
+    reports {
+        xml.required = true
+    }
+}
+
+def integrationCoverage = tasks.register('jacocoIntegrationTestReport', JacocoReport) {
+    executionData integrationTest.get()
+    sourceSets sourceSets.main
+    reports {
+        xml.required = true
+    }
+}
+
+integrationTest.configure {
+    finalizedBy integrationCoverage
+}
+
 tasks.named('check') {
-    dependsOn tasks.named('integrationTest')
+    dependsOn integrationTest
 }
