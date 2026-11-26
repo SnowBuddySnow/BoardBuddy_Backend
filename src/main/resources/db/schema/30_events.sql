@@ -150,6 +150,28 @@ CREATE TABLE events (
     ),
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE event_allowed_crews (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    crew_id BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT fk_peac_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_peac_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE,
+    CONSTRAINT uq_peac_event_crew UNIQUE (event_id, crew_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE event_contacts (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    type VARCHAR(30) NOT NULL,
+    contact_value VARCHAR(500) NOT NULL,
+    note VARCHAR(500) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT fk_event_contacts_event FOREIGN KEY (event_id) REFERENCES events (id),
+    CONSTRAINT uq_event_contacts_event UNIQUE (event_id),
+    CONSTRAINT chk_event_contacts_type CHECK (type IN ('KAKAO_OPEN_CHAT', 'KAKAO_INVITE_LINK', 'PHONE'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE event_guest_access (
     event_id BIGINT NOT NULL,
     link_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
@@ -184,28 +206,6 @@ CREATE TABLE event_guest_phone_challenges (
     CONSTRAINT fk_event_guest_challenge_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE event_allowed_crews (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    event_id BIGINT NOT NULL,
-    crew_id BIGINT NOT NULL,
-    PRIMARY KEY (id),
-    CONSTRAINT fk_peac_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
-    CONSTRAINT fk_peac_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE,
-    CONSTRAINT uq_peac_event_crew UNIQUE (event_id, crew_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-CREATE TABLE event_contacts (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    event_id BIGINT NOT NULL,
-    type VARCHAR(30) NOT NULL,
-    contact_value VARCHAR(500) NOT NULL,
-    note VARCHAR(500) NULL,
-    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
-    PRIMARY KEY (id),
-    CONSTRAINT fk_event_contacts_event FOREIGN KEY (event_id) REFERENCES events (id),
-    CONSTRAINT uq_event_contacts_event UNIQUE (event_id),
-    CONSTRAINT chk_event_contacts_type CHECK (type IN ('KAKAO_OPEN_CHAT', 'KAKAO_INVITE_LINK', 'PHONE'))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE event_consent_items (
     id BIGINT NOT NULL AUTO_INCREMENT,
     public_code CHAR(11) NOT NULL,
