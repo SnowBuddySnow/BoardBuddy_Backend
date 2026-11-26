@@ -30,6 +30,14 @@ class EventOrganizerGroup(
     var updatedAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
 
+    val crewHosted: Boolean
+        get() = publicCode == CREW_HOSTED_CODE
+
+    companion object {
+        // Contains characters excluded from generated organizer group codes.
+        const val CREW_HOSTED_CODE = "OG-CREWLINK"
+    }
+
     override fun publicCodePrefix(): String {
         return "OG"
     }

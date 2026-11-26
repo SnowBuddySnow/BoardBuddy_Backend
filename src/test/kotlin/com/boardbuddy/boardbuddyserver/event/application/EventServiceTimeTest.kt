@@ -30,6 +30,7 @@ class EventServiceTimeTest {
         private val SEOUL = ZoneId.of("Asia/Seoul")
     }
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var crewMembershipRepository: CrewMembershipRepository
     @Mock lateinit var organizerGroupService: OrganizerGroupService
@@ -69,7 +70,8 @@ class EventServiceTimeTest {
             participantRepository,
             allowedCrewRepository,
             participantConsentRepository,
-            consentService
+            consentService,
+            collaboration
         )
     }
 

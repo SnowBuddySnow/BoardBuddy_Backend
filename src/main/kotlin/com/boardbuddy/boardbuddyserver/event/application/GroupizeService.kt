@@ -248,7 +248,9 @@ class GroupizeService(
         }
         val crewIds = memberCrews.mapValues { it.value?.id }
         val affiliated = memberCrews.filterValues { it?.isKusbfAssociated() == true && it.isActive() }.keys
-        val allowed = children.associate { child -> child.id!! to allowedCrews.findByEventId(child.id!!).map { it.crew.id!! }.toSet() }
+        val allowed = children.associate { child ->
+            child.id!! to events.findEligibleCrews(child.id!!).map { it.id!! }.toSet()
+        }
         val documents = (listOf(parent) + children).flatMap { event ->
             consents.findByEventIdOrderByDisplayOrderAscIdAsc(event.id!!).map { "${it.id}:${it.documentVersion}:${it.contentHash}" }
         }

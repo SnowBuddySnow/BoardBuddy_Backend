@@ -20,7 +20,8 @@ class EventPaymentService(
     private val accountRepository: AccountRepository,
     private val eventRepository: EventRepository,
     private val participantRepository: EventParticipantRepository,
-    private val organizerGroupService: OrganizerGroupService
+    private val organizerGroupService: OrganizerGroupService,
+    private val collaboration: EventCrewCollaborationService
 ) {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -131,7 +132,8 @@ class EventPaymentService(
 
     private fun requireManager(account: Account, event: Event) {
         if (!account.isPlatformAdmin &&
-            !organizerGroupService.canManageParties(account, event.organizerGroup.id!!)
+            !(event.legacyOrganizerGroup?.id?.let { organizerGroupService.canManageParties(account, it) }
+                ?: collaboration.managesEvent(account, event))
         ) {
             throw ForbiddenException("You do not have permission to configure event payment")
         }
@@ -139,7 +141,8 @@ class EventPaymentService(
 
     private fun canViewDashboard(account: Account, event: Event): Boolean {
         return account.isPlatformAdmin ||
-            organizerGroupService.isMember(account, event.organizerGroup.id!!)
+            (event.legacyOrganizerGroup?.id?.let { organizerGroupService.isMember(account, it) }
+                ?: collaboration.managesEvent(account, event))
     }
 
     private fun normalizeRequired(value: String?, fieldName: String, maxLength: Int): String {

@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup.Companion.CREW_HOSTED_CODE
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupCrew
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupInvitation
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
@@ -75,7 +76,7 @@ class OrganizerGroupService(
     fun listForAccount(accountId: Long): List<EventOrganizerGroup> {
         val account = requireAccount(accountId)
         if (account.isPlatformAdmin) {
-            return groupRepository.findAll()
+            return groupRepository.findAllByPublicCodeNot(CREW_HOSTED_CODE)
         }
         return membershipRepository.findByAccountId(accountId).map { it.eventOrganizerGroup }
     }
@@ -361,8 +362,15 @@ class OrganizerGroupService(
 
     @Transactional(readOnly = true)
     fun requireGroup(groupId: Long): EventOrganizerGroup {
-        return groupRepository.findById(groupId)
+        return groupRepository.findById(groupId).filter { !it.crewHosted }
             .orElseThrow { ResourceNotFoundException("Organizer group not found") }
+    }
+
+    // The existing non-null event FK needs one shared reference for crew-hosted events.
+    fun crewHostReference(): EventOrganizerGroup {
+        groupRepository.findByPublicCode(CREW_HOSTED_CODE)?.let { return it }
+        groupRepository.ensureCrewHostReference(CREW_HOSTED_CODE)
+        return groupRepository.findCurrentByPublicCode(CREW_HOSTED_CODE)
     }
 
     @Transactional(readOnly = true)
