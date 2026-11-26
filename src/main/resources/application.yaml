@@ -66,6 +66,7 @@ boardbuddy:
   features:
     # Temporary global pause until school-email verification is operational.
     crew-school-verification-enforced: ${CREW_SCHOOL_VERIFICATION_ENFORCED:false}
+    event-guest-verification-enabled: ${EVENT_GUEST_VERIFICATION_ENABLED:false}
     season-house-reservations-enabled: ${SEASON_HOUSE_RESERVATIONS_ENABLED:true}
   build:
     revision: ${APP_REVISION:local}

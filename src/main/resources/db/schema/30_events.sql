@@ -150,6 +150,40 @@ CREATE TABLE events (
     ),
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE event_guest_access (
+    event_id BIGINT NOT NULL,
+    link_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (event_id),
+    UNIQUE KEY uq_event_guest_link_hash (link_hash),
+    CONSTRAINT fk_event_guest_access_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_guest_phone_request_locks (
+    phone_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    touched_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (phone_hash),
+    KEY idx_event_guest_phone_lock_touched (touched_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_guest_phone_challenges (
+    id CHAR(36) NOT NULL,
+    event_id BIGINT NOT NULL,
+    link_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    phone_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    code_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    failed_attempts INT NOT NULL DEFAULT 0,
+    proof_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    proof_expires_at DATETIME(6) NULL,
+    PRIMARY KEY (id),
+    KEY idx_event_guest_phone_created (phone_hash, created_at),
+    KEY idx_event_guest_event_created (event_id, created_at),
+    KEY idx_event_guest_challenge_created (created_at),
+    CONSTRAINT fk_event_guest_challenge_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE event_allowed_crews (
     id BIGINT NOT NULL AUTO_INCREMENT,
     event_id BIGINT NOT NULL,
