@@ -17,9 +17,10 @@ Run commands from this repository. Do not copy production `.env` values into tes
 ./gradlew check
 ```
 
-`test` excludes `*IntegrationTest`; `integrationTest` runs those classes and `check` includes both.
-Unit tests isolate business rules; HTTP integration tests exercise Spring Security, controllers,
-transactions and the actual schema on real MySQL. They are not substitutes for each other.
+`test` runs isolated tests from `src/test`. `integrationTest` runs Spring-based tests from
+`src/integrationTest`, and `check` includes both. Use the MySQL harness for HTTP authorization,
+transaction, database constraint and concurrency tests. Existing H2 slices also run in the
+integration task.
 
 Focused examples:
 
@@ -28,8 +29,25 @@ Focused examples:
 ./gradlew integrationTest --tests '*EventApiIntegrationTest'
 ```
 
-Reports are in `build/reports/tests/test/index.html` and
-`build/reports/tests/integrationTest/index.html`.
+Find HTML test reports under `build/reports/tests/`, JUnit XML under `build/test-results/`, and
+JaCoCo line and branch coverage under `build/reports/jacoco/`. CI uploads those reports per suite.
+
+## Full-stack browser test
+
+Backend CI checks out the pinned compatible Web revision and builds it against a loopback Spring
+server with disposable MySQL. Chromium registers for an event, verifies participation after
+reload, cancels, and verifies the cancellation after another reload. The test seeds a local
+account and session to start the browser journey.
+
+For a local run, install the Web dependencies and run `pnpm exec playwright install chromium`
+in the Web checkout. From the backend repository, use Node 22 and run:
+
+```sh
+BOARD_BUDDY_E2E_WEB_DIR="$(cd ../BoardBuddy_Web && pwd)" ./gradlew integrationTest -PbrowserE2e
+```
+
+The Web preview uses port 5186. Update the Web revision in `.github/workflows/ci-cd.yml` when
+the frontend and backend compatibility baseline changes.
 
 ## Docker-free alternative
 
