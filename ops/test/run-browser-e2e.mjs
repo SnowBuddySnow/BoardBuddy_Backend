@@ -87,21 +87,42 @@ async function openSession(session) {
 }
 
 async function eventRegistration() {
-    const page = await openSession(fixture.sessions[0]);
-    const eventPath = `/api/events/${fixture.eventId}`;
-    await page.goto(`${origin}/?view=event_detail&eventId=${fixture.eventId}`);
+    const [host, page] = await Promise.all(fixture.sessions.map(openSession));
+    await host.goto(`${origin}/?view=dashboard_event_new`);
+    await host.getByRole('heading', { name: '새 이벤트 만들기', exact: true }).waitFor();
+    await host.getByRole('button', { name: '크루장 시작 가이드 나중에 보기', exact: true }).click();
+    const eventType = host.getByRole('combobox').filter({
+        has: host.getByRole('option', { name: '일반 이벤트', exact: true }),
+    });
+    const organizers = host.getByRole('combobox').filter({
+        has: host.getByRole('option', { name: fixture.organizerName, exact: true }),
+    });
+    await organizers.selectOption({ label: fixture.organizerName });
+    await eventType.selectOption('GENERAL');
+    await host.getByPlaceholder('예: Summer Beach Skate & Surf').fill(fixture.eventTitle);
+    await host.getByLabel('시작 일시 (한국 시간)', { exact: true }).fill(fixture.eventStartsAt);
+    const created = await expectSuccessfulRequest(host, 'POST', '/api/dashboard/events/configurations', () =>
+        host.getByRole('button', { name: '준비 중으로 저장하기', exact: true }).click());
+    const draft = (await created.json()).data;
+    assert.equal(draft.status, 'DRAFT');
+    const published = await expectSuccessfulRequest(host, 'PATCH', `/api/dashboard/events/${draft.id}`, () =>
+        host.getByRole('button', { name: '모집 오픈', exact: true }).click());
+    assert.equal((await published.json()).data.status, 'OPEN');
+
+    const eventPath = `/api/events/${draft.id}`;
+    await page.goto(`${origin}/?view=event_detail&eventId=${draft.id}`);
     await page.getByRole('heading', { name: fixture.eventTitle, exact: true }).waitFor();
     const joinButton = page.getByRole('button', { name: '참여 신청하기', exact: true });
     const joined = page.getByText('이 이벤트에 참여하고 있습니다.', { exact: true });
 
     await joinButton.click();
-    await expectSuccessfulPost(page, `${eventPath}/join`, () =>
+    await expectSuccessfulRequest(page, 'POST', `${eventPath}/join`, () =>
         page.getByRole('button', { name: '이번만 동의하고 진행', exact: true }).click());
     await joined.waitFor();
     await page.reload();
     await joined.waitFor();
 
-    await expectSuccessfulPost(page, `${eventPath}/cancel`, () =>
+    await expectSuccessfulRequest(page, 'POST', `${eventPath}/cancel`, () =>
         page.getByRole('button', { name: '이벤트에서 나가기', exact: true }).click());
     await joinButton.waitFor();
     await page.reload();
@@ -116,8 +137,8 @@ async function crewInvitation() {
     assert.equal(new URL(page.url()).hash, '', 'Invitation proof remained in the address');
 
     const [refreshed, accepted] = await Promise.all([
-        page.waitForResponse(response => matchesPost(response, '/api/auth/refresh')),
-        page.waitForResponse(response => matchesPost(response, '/api/crew-invitations/accept') && response.ok()),
+        page.waitForResponse(response => matchesRequest(response, 'POST', '/api/auth/refresh')),
+        page.waitForResponse(response => matchesRequest(response, 'POST', '/api/crew-invitations/accept') && response.ok()),
         page.getByRole('button', { name: '이 크루에 바로 가입', exact: true }).click(),
     ]);
     assert.ok(refreshed.ok(), `Session refresh returned HTTP ${refreshed.status()}`);
@@ -164,13 +185,13 @@ async function waitForPreview(process) {
     throw new Error('BoardBuddy Web preview did not start on port 5186');
 }
 
-function matchesPost(response, path) {
-    return response.url() === api.origin + path && response.request().method() === 'POST';
+function matchesRequest(response, method, path) {
+    return response.url() === api.origin + path && response.request().method() === method;
 }
 
-async function expectSuccessfulPost(page, path, click) {
+async function expectSuccessfulRequest(page, method, path, click) {
     const [response] = await Promise.all([
-        page.waitForResponse(response => matchesPost(response, path)),
+        page.waitForResponse(response => matchesRequest(response, method, path), { timeout: 15_000 }),
         click(),
     ]);
     assert.ok(response.ok(), `${path} returned HTTP ${response.status()}`);

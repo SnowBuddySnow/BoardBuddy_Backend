@@ -36,8 +36,9 @@ Run `./gradlew check` to enforce the unit and integration coverage floors in `bu
 ## Full-stack browser test
 
 Backend CI checks out the pinned compatible Web revision and builds it against a loopback Spring
-server with disposable MySQL. Chromium covers event registration and cancellation, crew joining
-with session recovery, and reservation waitlist promotion across two isolated user sessions.
+server with disposable MySQL. Chromium covers event creation, publication, registration and
+cancellation, crew joining with session recovery, and reservation waitlist promotion across
+two isolated user sessions.
 The tests seed local accounts and verify the persisted outcomes. Failure traces are in
 `build/browser-e2e/`.
 

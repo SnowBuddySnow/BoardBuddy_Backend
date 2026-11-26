@@ -17,12 +17,12 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
-import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
-import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
-import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
@@ -84,6 +84,7 @@ class BrowserJourneyIntegrationTest {
     @Autowired private lateinit var accounts: AccountRepository
     @Autowired private lateinit var profiles: AccountProfileRepository
     @Autowired private lateinit var groups: EventOrganizerGroupRepository
+    @Autowired private lateinit var groupMemberships: EventOrganizerGroupMembershipRepository
     @Autowired private lateinit var events: EventRepository
     @Autowired private lateinit var participants: EventParticipantRepository
     @Autowired private lateinit var crews: CoreCrewRepository
@@ -96,33 +97,35 @@ class BrowserJourneyIntegrationTest {
     @Autowired private lateinit var json: ObjectMapper
 
     @Test
-    fun memberCanJoinAndCancelAnEventThroughTheBuiltWebApp() {
-        val host = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+    fun hostCanPublishAnEventAndMemberCanJoinAndCancel() {
+        val host = createMember("Browser event host")
+        val hostCrew = createCrew("Browser event host crew")
+        addMembership(host, hostCrew, CrewRole.CREW_CAPTAIN)
         val member = createMember("Browser test member")
         val organizer = groups.saveAndFlush(EventOrganizerGroup(name = "Browser test organizers"))
-        val event = events.saveAndFlush(
-            Event(
-                title = "Browser test event",
-                startsAt = LocalDateTime.now(clock).plusDays(7),
-                capacity = 1,
-                kusbfAssociated = false,
-                status = EventStatus.OPEN,
-                visibilityType = VisibilityType.PUBLIC,
-                joinPolicy = JoinPolicy.INSTANT,
-                createdByUserId = requireNotNull(host.id),
-                organizerGroup = organizer,
-            )
-        )
+        groupMemberships.saveAndFlush(EventOrganizerGroupMembership(
+            eventOrganizerGroup = organizer,
+            account = host,
+            crew = hostCrew,
+            role = EventOrganizerGroupRole.EVENT_GROUP_OWNER,
+        ))
+        val title = "Browser test event"
+        val startsAt = LocalDateTime.now(clock).plusDays(7)
 
         runBrowserJourney(
             "event-registration",
-            listOf(session(member)),
+            listOf(session(host), session(member)),
             mapOf(
-                "eventId" to requireNotNull(event.id),
-                "eventTitle" to event.title,
+                "organizerName" to organizer.name,
+                "eventTitle" to title,
+                "eventStartsAt" to startsAt.toString(),
             )
         )
 
+        val event = events.findByOrganizerGroupId(organizer.id!!).single()
+        assertThat(event.title).isEqualTo(title)
+        assertThat(event.startsAt).isEqualTo(startsAt)
+        assertThat(event.status).isEqualTo(EventStatus.OPEN)
         val participation = participants.findByEventIdAndAccountId(event.id!!, member.id!!).orElseThrow()
         assertThat(participation.status).isEqualTo(ParticipantStatus.CANCELLED)
         assertThat(participation.cancelledAt).isNotNull()
