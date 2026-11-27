@@ -1,0 +1,24 @@
+meta {
+  name: Request crew creation
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/admin/crews
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Sample Crew"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 202.
+  - Send a JSON body.
+  - Additional JSON fields include `profileImageUrl`.
+}

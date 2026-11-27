@@ -1,0 +1,28 @@
+meta {
+  name: Transfer organizer group ownership
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/organizer-groups/:groupId/ownership/transfer
+  body: json
+  auth: inherit
+}
+
+params:path {
+  groupId: 1
+}
+
+body:json {
+  {
+    "targetAccountId": 1
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `groupId`.
+  - Send a JSON body.
+}

@@ -3,3 +3,31 @@ meta {
   type: collection
   seq: 1
 }
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  # BoardBuddy API
+
+  Select the Local environment and send Health / Health Check to confirm the API is reachable.
+  The default base URL is http://localhost:8080.
+
+  For authenticated requests, enter a BoardBuddy access token in the Local environment's
+  `accessToken` secret. The Authentication folder contains sign-in, refresh and logout requests.
+  Sign in with a configured OAuth provider and copy the returned `data.accessToken` and
+  `data.refreshToken` into their corresponding secrets. Refresh returns a rotated token pair.
+
+  Each request includes notes in its Docs tab. Replace example IDs, dates and payload values
+  with local test fixtures before sending. Run requests individually because the collection
+  includes operations that change records, send notifications and revoke credentials.
+
+  Most application responses use the JSON envelope `{ "code": 200, "message": "...", "data": ... }`.
+  Protected routes may also require crew, event, administrator or developer permissions.
+  Availability of some requests depends on the backend's feature settings.
+}

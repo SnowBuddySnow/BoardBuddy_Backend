@@ -1,0 +1,23 @@
+meta {
+  name: Apply to join event
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/events/:eventId/join
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  The result depends on the event join policy, capacity and whether participant consent is required.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `eventId`.
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Log out
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/auth/logout
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{refreshToken}}
+}
+
+docs {
+  Revokes the current refresh token. Clear the stored session tokens in Bruno after logout.
+
+  - Send a BoardBuddy refresh token.
+  - Returns HTTP 204 with an empty body.
+}

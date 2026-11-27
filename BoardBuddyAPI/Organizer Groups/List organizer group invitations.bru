@@ -1,0 +1,21 @@
+meta {
+  name: List organizer group invitations
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/organizer-groups/:groupId/invitations
+  body: none
+  auth: inherit
+}
+
+params:path {
+  groupId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `groupId`.
+}

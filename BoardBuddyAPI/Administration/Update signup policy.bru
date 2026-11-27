@@ -1,0 +1,32 @@
+meta {
+  name: Update signup policy
+  type: http
+  seq: 7
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/signup-policy/:type
+  body: json
+  auth: inherit
+}
+
+params:path {
+  type: REGULAR
+}
+
+body:json {
+  {
+    "enabled": true,
+    "version": 1
+  }
+}
+
+docs {
+  Use REGULAR or KUSBF for the profile type. Get the latest version from Get signup policy before editing.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `type`.
+  - Send a JSON body.
+  - Requires developer access.
+}

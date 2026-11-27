@@ -1,0 +1,21 @@
+meta {
+  name: Revoke event guest verification link
+  type: http
+  seq: 7
+}
+
+delete {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/guest-verification/link
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 204 with an empty body.
+  - Path parameters are `eventId`.
+}

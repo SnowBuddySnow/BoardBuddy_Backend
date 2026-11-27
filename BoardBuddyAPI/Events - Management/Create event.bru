@@ -1,0 +1,31 @@
+meta {
+  name: Create event
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/events
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "title": "Sample BoardBuddy ride",
+    "startsAt": "2027-01-16T10:00:00",
+    "capacity": 20,
+    "visibilityType": "PUBLIC",
+    "joinPolicy": "INSTANT",
+    "hostCrewId": 1
+  }
+}
+
+docs {
+  Set startsAt and any other date-time fields in Korean local time without an offset. Supply exactly one of hostCrewId or organizerGroupId for a host you can manage.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Send a JSON body.
+  - Additional JSON fields include `description`, `activityType`, `planningMode`, `applicationStartsAt`, `endsAt`, `locationName`, `locationAddress`, `crewMemberLimit`, `kusbfAssociated`, `organizerGroupId`, `capacityLimited`, `showOnSeasonCalendar`.
+}

@@ -1,0 +1,16 @@
+meta {
+  name: Get school email verification status
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/api/accounts/school-email-verifications/status
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

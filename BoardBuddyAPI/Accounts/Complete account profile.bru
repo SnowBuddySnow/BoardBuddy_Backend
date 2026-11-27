@@ -1,0 +1,33 @@
+meta {
+  name: Complete account profile
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{baseUrl}}/api/accounts/:accountId/profile
+  body: json
+  auth: inherit
+}
+
+params:path {
+  accountId: 1
+}
+
+body:json {
+  {
+    "displayName": "Sample Rider",
+    "gender": "FEMALE",
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  Use the signed-in account ID. Include the school, student number and school email challenge as required by the selected profile and verification policy.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `accountId`.
+  - Send a JSON body.
+  - Additional JSON fields include `userType`, `email`, `schoolId`, `studentNumber`, `schoolEmailChallengeId`.
+}

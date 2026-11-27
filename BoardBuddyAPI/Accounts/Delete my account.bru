@@ -1,0 +1,16 @@
+meta {
+  name: Delete my account
+  type: http
+  seq: 15
+}
+
+delete {
+  url: {{baseUrl}}/api/users/me
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

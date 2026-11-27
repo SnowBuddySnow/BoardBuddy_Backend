@@ -1,0 +1,27 @@
+meta {
+  name: Start event guest phone verification
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/public/event-guest-verification/phone
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "linkToken": "replace-with-link-token",
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  Requires event guest verification to be enabled. Use a link token to start a new application or a receipt code to verify a returning applicant. This sends a verification code.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `receiptCode`.
+}

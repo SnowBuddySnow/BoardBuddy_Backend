@@ -1,0 +1,26 @@
+meta {
+  name: List stay announcements
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/api/crews/:crewId/season-stays/announcements?date=2027-01-16
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+params:query {
+  date: 2027-01-16
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Query parameters are `date` (required, YYYY-MM-DD).
+}

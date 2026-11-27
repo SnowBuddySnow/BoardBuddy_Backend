@@ -1,0 +1,16 @@
+meta {
+  name: Get signup policy
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/api/signup-policy
+  body: none
+  auth: none
+}
+
+docs {
+  - Public endpoint.
+  - Returns HTTP 200.
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Revoke organizer group invitation link
+  type: http
+  seq: 16
+}
+
+delete {
+  url: {{baseUrl}}/api/dashboard/organizer-groups/:groupId/invite-links/:inviteLinkId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  groupId: 1
+  inviteLinkId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `groupId`, `inviteLinkId`.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: Configure Groupize
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/groupize/configuration
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "revisionToken": "replace-with-revision-token",
+    "maximumApplicants": 20
+  }
+}
+
+docs {
+  Supply the current revisionToken from Get Groupize state.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+  - Requires event manager or platform administrator access.
+}

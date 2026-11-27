@@ -1,0 +1,16 @@
+meta {
+  name: List my crew applications
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/crews/my-applications
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

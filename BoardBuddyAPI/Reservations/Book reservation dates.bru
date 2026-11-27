@@ -1,0 +1,35 @@
+meta {
+  name: Book reservation dates
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/reservations
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "dates": [
+      "2027-01-16"
+    ],
+    "stayPolicyVersion": 1
+  }
+}
+
+docs {
+  Supply eligible dates and the current stayPolicyVersion when required by the crew policy. Include guestId to reserve for a guest.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `guestId`.
+  - This route requires the season-house reservation feature to be enabled.
+}

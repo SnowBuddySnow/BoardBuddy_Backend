@@ -1,0 +1,29 @@
+meta {
+  name: Invite crew manager to organizer group
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/organizer-groups/:groupId/invitations
+  body: json
+  auth: inherit
+}
+
+params:path {
+  groupId: 1
+}
+
+body:json {
+  {
+    "userCode": "replace-with-user-code",
+    "role": "EVENT_GROUP_MANAGER"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `groupId`.
+  - Send a JSON body.
+}

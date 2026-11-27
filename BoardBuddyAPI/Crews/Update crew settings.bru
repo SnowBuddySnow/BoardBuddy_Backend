@@ -1,0 +1,29 @@
+meta {
+  name: Update crew settings
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/api/crews/:crewId/info
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "name": "Sample Crew"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `crewName`, `reservationOpenDay`, `reservationOpenTime`, `reservationOpenOffsetDays`, `reservationPeriodLimitDays`, `dailyCapacity`, `isCapacityLimited`, `schoolVerificationRequired`, `verifiedSchoolAutoJoinEnabled`, `seasonHouseGuestEnabled`, `teachingEnabled`, `reservationWindowDays`, `reservationAlwaysOpen`, `inviteLinkAutoJoinEnabled`.
+}
