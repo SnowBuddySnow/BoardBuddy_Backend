@@ -21,12 +21,19 @@ class SingleBackendReleaseTest(unittest.TestCase):
         for source in (REPO / 'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source, incoming / 'src/main/resources/db/schema')
         (incoming / 'ops').mkdir(exist_ok=True)
+        (incoming / 'ops/deploy').mkdir()
+        for name in ('atlas-convergence.sh', 'atlas-audit.hcl'):
+            shutil.copy(REPO / 'ops/deploy' / name, incoming / 'ops/deploy')
         shutil.copy(REPO / 'ops/validate-school-email-env.sh', incoming / 'ops')
         shutil.copy(REPO / 'docker-compose.yml', incoming / 'docker-compose.yml')
         shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
         shutil.copy(FAKE, incoming / 'atlas')
         (incoming / 'atlas').chmod(0o755)
         old, new = 'a' * 40, 'b' * 40
+        previous_schema = host / 'schema-releases' / old
+        previous_schema.mkdir(parents=True)
+        (previous_schema / 'REVISION').write_text(old)
+        (host / 'schema-current').symlink_to(previous_schema)
         original_env = f'BACKEND_IMAGE=backend:old\nAPP_REVISION={old}\n'
         (host / '.env').write_text(original_env)
         (host / '.env').chmod(0o600)
@@ -58,7 +65,7 @@ class SingleBackendReleaseTest(unittest.TestCase):
         result, state, host, _ = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         events = state['events']
-        for before, after in [('backup', 'plan'), ('plan', 'apply'), ('apply', 'converged'), ('converged', 'new_backend')]:
+        for before, after in [('backup', 'audit_baseline'), ('audit_baseline', 'plan'), ('plan', 'apply'), ('apply', 'converged'), ('converged', 'audit_after_apply'), ('audit_after_apply', 'new_backend')]:
             self.assertLess(events.index(before), events.index(after))
         self.assertIn('mysql_preserved', events)
         self.assertEqual(state['revision'], state['new'])
@@ -87,6 +94,21 @@ class SingleBackendReleaseTest(unittest.TestCase):
         self.assertNotIn('new_backend', state['events'])
         self.assertNotIn('rollback_backend', state['events'])
         self.assertEqual((host / '.env').read_text(), original_env)
+
+    def test_new_schema_drift_blocks_deployment_and_preserves_schema_revision(self):
+        result, state, host, _ = self.deploy('new_schema_drift')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('new pending schema changes', result.stderr)
+        self.assertNotIn('new_backend', state['events'])
+        self.assertEqual((host / 'schema-current/REVISION').read_text(), state['old'])
+        plan = host / 'backups' / f"atlas-plan-{state['new']}.remaining-drift.sql"
+        self.assertIn('DROP INDEX `old_unique`', plan.read_text())
+
+    def test_existing_drift_is_reported_without_blocking_a_release(self):
+        result, state, _, _ = self.deploy('legacy_schema_drift')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('pre-existing schema drift remains', result.stderr)
+        self.assertIn('new_backend', state['events'])
 
     def test_database_identity_changes_fail_before_any_mutation(self):
         for scenario in ['database_image_change', 'database_volume_change']:

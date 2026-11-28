@@ -268,6 +268,7 @@ jobs:
           cp ops/validate-school-email-env.sh .deploy-bundle/ops/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
           cp ops/deploy/deploy-with-bridge.sh ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
+          cp ops/deploy/atlas-convergence.sh ops/deploy/atlas-audit.hcl .deploy-bundle/ops/deploy/
           cp \
             ops/backup/boardbuddy-r2-backup.service \
             ops/backup/boardbuddy-r2-backup.sh \

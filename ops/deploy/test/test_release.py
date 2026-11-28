@@ -24,6 +24,8 @@ class ReleaseTest(unittest.TestCase):
         shutil.copy(REPO/'docker-compose.yml',incoming/'docker-compose.yml')
         shutil.copy(REPO/'atlas.hcl',incoming/'atlas.hcl')
         shutil.copy(REPO/'ops/deploy/readiness-bridge.sh',incoming/'ops/deploy')
+        for name in ('atlas-convergence.sh', 'atlas-audit.hcl'):
+            shutil.copy(REPO/'ops/deploy'/name,incoming/'ops/deploy')
         for destination in [incoming/'atlas',incoming/'ops/deploy/caddy-upstream.py']:
             shutil.copy(FAKE,destination); destination.chmod(0o755)
         old='a'*40; new='b'*40
@@ -45,7 +47,7 @@ class ReleaseTest(unittest.TestCase):
         result,s,host,_,_=self.deploy()
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
         events=s['events']
-        for earlier,later in [('backup','schema_plan'),('schema_plan','schema_apply'),('schema_apply','schema_converged'),('schema_converged','candidate_started'),('probe_revision_boardbuddy-backend-candidate','route_8081'),('route_8081','canonical_new'),('canonical_new','route_8080'),('route_8080','candidate_stop')]:
+        for earlier,later in [('backup','schema_plan'),('schema_plan','schema_apply'),('schema_apply','schema_converged'),('schema_converged','schema_audit_after_apply'),('schema_audit_after_apply','candidate_started'),('probe_revision_boardbuddy-backend-candidate','route_8081'),('route_8081','canonical_new'),('canonical_new','route_8080'),('route_8080','candidate_stop')]:
             self.assertLess(events.index(earlier),events.index(later),(earlier,later,events))
         self.assertEqual(s['proxy'],8080); self.assertEqual(s['revision'],s['new']); self.assertFalse(s['candidate'])
         self.assertIn('mysql_preserved',events)
@@ -92,6 +94,13 @@ class ReleaseTest(unittest.TestCase):
         result,s,_,_,_=self.deploy('memory_drop')
         self.assertNotEqual(result.returncode,0); self.assertIn('schema_apply',s['events'])
         self.assertNotIn('candidate_started',s['events']); self.assertEqual(s['revision'],s['old'])
+        self.assertEqual(s['proxy'],8080)
+
+    def test_new_schema_drift_does_not_start_candidate(self):
+        result,s,_,_,_=self.deploy('new_schema_drift')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('new pending schema changes',result.stderr)
+        self.assertNotIn('candidate_started',s['events'])
         self.assertEqual(s['proxy'],8080)
 
     def test_cleanup_failure_does_not_replace_the_committed_serving_backend(self):

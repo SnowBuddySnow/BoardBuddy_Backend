@@ -93,6 +93,13 @@ atlas schema apply --env deploy --var allow_destructive=true
 Use the same flag on the final interactive apply only after backup verification and explicit DBA
 approval. Review the full SQL because enabling the flag permits all gated destructive categories.
 
+Both deployment modes record an unfiltered, read-only Atlas diff against the previously published
+schema before applying the guarded plan. They record another diff against the incoming schema
+after applying it. New remaining changes block backend replacement and leave the previous
+`schema-current` pointer in place. Previously recorded drift is reported as a warning. The
+`atlas-plan-<revision>.remaining-drift.sql` report identifies that drift, and is for review only.
+The automated apply continues to use the default destructive-change guard.
+
 ## Manual Data Operations
 
 The former Flyway V6 structural result is already folded into the desired schema. Because the

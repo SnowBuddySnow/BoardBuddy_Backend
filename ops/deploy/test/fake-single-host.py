@@ -43,6 +43,14 @@ if name == 'uname':
 if name == 'atlas':
     if args == ['version'] or 'validate' in args:
         finish('atlas test')
+    if 'diff' in args:
+        assert '--var' not in args
+        event('audit_baseline' if not state.get('applied') else 'audit_after_apply')
+        if scenario == 'legacy_schema_drift':
+            finish('ALTER TABLE `legacy` DROP COLUMN `unused`;')
+        if scenario == 'new_schema_drift' and state.get('applied'):
+            finish('ALTER TABLE `school_email_domains` DROP INDEX `old_unique`;')
+        finish()
     if '--dry-run' in args:
         event('converged' if state.get('applied') else 'plan')
         finish('Schema is synced, no changes to be made' if state.get('applied') else 'Planning migration statements')

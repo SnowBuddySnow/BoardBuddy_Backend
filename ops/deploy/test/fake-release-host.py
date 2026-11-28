@@ -43,6 +43,12 @@ if name == 'uname': finish('x86_64')
 if name == 'atlas':
     if args == ['version']: finish('atlas version test')
     if 'validate' in args: event('schema_validate'); finish()
+    if 'diff' in args:
+        assert '--var' not in args
+        event('schema_audit_after_apply' if s.get('schema_applied') else 'schema_audit_baseline')
+        if scenario == 'new_schema_drift' and s.get('schema_applied'):
+            finish('ALTER TABLE `school_email_domains` DROP INDEX `old_unique`;')
+        finish()
     if '--dry-run' in args:
         event('schema_converged' if s.get('schema_applied') else 'schema_plan')
         if scenario=='memory_drop' and s.get('schema_applied'):
