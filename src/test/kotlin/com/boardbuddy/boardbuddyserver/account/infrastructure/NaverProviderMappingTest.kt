@@ -5,6 +5,11 @@ import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.ExtendWith
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.springframework.boot.test.system.CapturedOutput
+import org.springframework.boot.test.system.OutputCaptureExtension
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -14,6 +19,7 @@ import org.springframework.web.reactive.function.client.ExchangeStrategies
 import org.springframework.web.reactive.function.client.WebClient
 import reactor.core.publisher.Mono
 
+@ExtendWith(OutputCaptureExtension::class)
 class NaverProviderMappingTest {
 
     private fun naverProperties() = FoundationAuthProperties().apply {
@@ -87,6 +93,30 @@ class NaverProviderMappingTest {
         assertThatThrownBy { client.exchangeAuthorizationCode(SocialLoginProvider.NAVER, "code", "state") }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("Naver authorization code exchange failed")
+    }
+
+    @ParameterizedTest
+    @CsvSource("200, no valid data in session, no_valid_session", "401, wrong client secret sandbox-secret, client_secret")
+    fun logsOnlyClassifiedTokenFailureDetails(status: Int, description: String, reason: String, output: CapturedOutput) {
+        val builder = WebClient.builder().exchangeFunction {
+            Mono.just(
+                ClientResponse.create(HttpStatus.valueOf(status))
+                    .header("Content-Type", "application/json")
+                    .body("""{"error":"invalid_request","error_description":"$description","access_token":"synthetic-private-token"}""")
+                    .build()
+            )
+        }
+        val client = WebClientOAuthProviderClient(builder, naverProperties())
+
+        assertThatThrownBy {
+            client.exchangeAuthorizationCode(SocialLoginProvider.NAVER, "synthetic-private-code", "synthetic-private-state")
+        }.isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("Naver authorization code exchange failed")
+
+        assertThat(output.out)
+            .contains("providerStatus=$status, providerError=invalid_request, providerReason=$reason")
+            .doesNotContain(description, "sandbox-secret", "synthetic-private-token", "synthetic-private-code",
+                "synthetic-private-state", "naver-client-secret-xyz")
     }
 
     @Test
