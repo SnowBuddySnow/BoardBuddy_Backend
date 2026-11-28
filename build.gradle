@@ -96,6 +96,7 @@ def integrationShard = providers.gradleProperty('integrationShard')
 def integrationCoverageData = providers.gradleProperty('integrationCoverageData')
 def accountTests = 'com.boardbuddy.boardbuddyserver.account.*'
 def eventTests = 'com.boardbuddy.boardbuddyserver.event.*'
+def reservationTests = 'com.boardbuddy.boardbuddyserver.reservation.*'
 
 def integrationTest = tasks.register('integrationTest', Test) {
     description = 'Runs the Spring integration tests.'
@@ -121,9 +122,13 @@ def integrationTest = tasks.register('integrationTest', Test) {
                 case 'event':
                     includeTestsMatching eventTests
                     break
+                case 'reservation':
+                    includeTestsMatching reservationTests
+                    break
                 case 'other':
                     excludeTestsMatching accountTests
                     excludeTestsMatching eventTests
+                    excludeTestsMatching reservationTests
                     break
                 default:
                     throw new GradleException("Unknown integration test shard: ${integrationShard.get()}")

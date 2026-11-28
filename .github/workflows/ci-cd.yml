@@ -96,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [account, event, other]
+        shard: [account, event, reservation, other]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -152,7 +152,7 @@ jobs:
       - name: Verify combined integration coverage
         run: |
           mv build/integration-artifacts/backend-integration-classes build/classes
-          for shard in account event other; do
+          for shard in account event reservation other; do
             test -s "build/integration-artifacts/backend-integration-$shard/jacoco/integrationTest.exec"
           done
           ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification jacocoIntegrationTestReport \

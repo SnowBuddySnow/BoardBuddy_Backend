@@ -23,10 +23,10 @@ transaction, database constraint and concurrency tests. Existing H2 slices also 
 integration task.
 
 Each Gradle test worker starts one disposable MySQL server and creates a separate database for
-each test class. CI runs the `account`, `event`, and `other` integration test shards concurrently
-on separate runners and checks JaCoCo coverage across their combined results. Run all integration
-tests locally with `./gradlew jacocoIntegrationTestCoverageVerification`, or run one shard with
-`./gradlew integrationTest -PintegrationShard=account` (substitute `event` or `other` as needed).
+each test class. CI runs the `account`, `event`, `reservation`, and `other` integration test shards
+concurrently on separate runners and checks JaCoCo coverage across their combined results. Run
+all integration tests locally with `./gradlew jacocoIntegrationTestCoverageVerification`, or run
+one shard with `./gradlew integrationTest -PintegrationShard=reservation`.
 
 Focused examples:
 
