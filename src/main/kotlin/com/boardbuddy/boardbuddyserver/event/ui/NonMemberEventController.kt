@@ -57,9 +57,9 @@ class NonMemberEventController(
                     schoolId = request.schoolId,
                     schoolName = request.schoolName,
                     crewName = request.crewName,
-                    privacyAccepted = request.privacyAccepted,
-                    privacyVersion = request.privacyVersion,
-                    consentResponses = request.consentResponses.map {
+                    privacyAccepted = request.privacyAccepted == true,
+                    privacyVersion = request.privacyVersion ?: 1,
+                    consentResponses = (request.consentResponses ?: emptyList()).map {
                         NonMemberEventService.ConsentResponseInput(it.consentItemId, it.agreed, it.responseText)
                     }
                 )
@@ -135,9 +135,9 @@ class NonMemberEventController(
         val schoolId: Long? = null,
         @field:NotBlank @field:Size(max = 120) val schoolName: String,
         @field:NotBlank @field:Size(max = 120) val crewName: String,
-        val privacyAccepted: Boolean = false,
-        val privacyVersion: Int = 1,
-        val consentResponses: List<@Valid ConsentResponseItem> = emptyList()
+        val privacyAccepted: Boolean? = false,
+        val privacyVersion: Int? = 1,
+        val consentResponses: List<@Valid ConsentResponseItem>? = emptyList()
     )
 
     data class StartLookupRequest(
