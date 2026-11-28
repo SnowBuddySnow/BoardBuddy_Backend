@@ -80,18 +80,22 @@ propose dropping deployment metadata unexpectedly.
 
 ## Destructive Changes
 
-By default, Atlas omits table/schema/column drops, constraint and index removals, in-place
-column/foreign-key/index modifications, and constraint renames. Safe additive tables, columns,
-foreign keys, and indexes remain eligible for routine apply. An authorized operator can reveal the
-gated changes for review with:
+By default, `allow_destructive` is `true` in `atlas.hcl`, so declarative applies converge full
+schema diffs including table/schema/column drops, constraint and index removals, in-place
+column/foreign-key/index modifications, and constraint renames. Deployments always take and verify
+a pre-deploy `mysqldump` backup before running Atlas apply, and a dedicated safety guardrail will
+be adopted separately.
+
+To preview or apply an additive-only plan without destructive operations, override the variable
+explicitly:
 
 ```bash
-atlas schema apply --env deploy --dry-run --var allow_destructive=true
-atlas schema apply --env deploy --var allow_destructive=true
+atlas schema apply --env deploy --dry-run --var allow_destructive=false
+atlas schema apply --env deploy --var allow_destructive=false
 ```
 
-Use the same flag on the final interactive apply only after backup verification and explicit DBA
-approval. Review the full SQL because enabling the flag permits all gated destructive categories.
+Review schema diffs carefully before merging because routine deploys apply all differences between
+the target database and `src/main/resources/db/schema`.
 
 ## Manual Data Operations
 
