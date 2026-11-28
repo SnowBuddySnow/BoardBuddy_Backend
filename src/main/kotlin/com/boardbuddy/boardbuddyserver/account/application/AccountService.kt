@@ -27,7 +27,8 @@ class AccountService(
     private val authProperties: FoundationAuthProperties,
     private val transactionManager: PlatformTransactionManager,
     private val schoolEmailProofs: com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository,
-    private val signupPolicyService: SignupPolicyService
+    private val signupPolicyService: SignupPolicyService,
+    private val nonMemberConversionService: com.boardbuddy.boardbuddyserver.event.application.NonMemberConversionService? = null
 ) {
 
     fun registerOrFindSocialAccount(command: SocialAccountCommand): Account {
@@ -69,9 +70,13 @@ class AccountService(
             null
         }
         val normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
+        val conversionToken = command.nonMemberConversionToken?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+            checkNotNull(nonMemberConversionService) { "Non-member conversion service unavailable" }
+                .verifyPhoneForSignupConversion(raw, account, normalizedPhone, authProperties.phoneVerification.isRequired)
+        }
         // DEV PHONE BYPASS: local configuration may set required=false. Production forces this to true.
         // Remove this guard and keep the repository check body to restore unconditional verification.
-        if (authProperties.phoneVerification.isRequired) {
+        if (conversionToken == null && authProperties.phoneVerification.isRequired) {
             verifiedPhoneIdentityRepository.findByAccountId(accountId)
                 .filter { identity -> identity.normalizedPhoneNumber == normalizedPhone }
                 .orElseThrow { IllegalStateException("Phone number must be verified before profile completion") }
@@ -99,6 +104,9 @@ class AccountService(
                 proof.consumedAt == null && proof.expiresAt.isAfter(java.time.LocalDateTime.now())) { "학교 또는 이메일이 변경됐습니다. 다시 인증해 주세요." }
             proof.consumedAt = java.time.LocalDateTime.now()
             account.markUniversityVerified()
+        }
+        if (conversionToken != null) {
+            nonMemberConversionService!!.finalizeSignupConversion(conversionToken, account)
         }
         return savedProfile
     }

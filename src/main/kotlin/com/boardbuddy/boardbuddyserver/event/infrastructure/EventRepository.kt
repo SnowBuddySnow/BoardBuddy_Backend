@@ -65,6 +65,8 @@ interface EventRepository : JpaRepository<Event, Long> {
     fun findEligibleCrews(@Param("eventId") eventId: Long): List<CoreCrew>
 
     fun findByStatus(status: EventStatus): List<Event>
+    @EntityGraph(attributePaths = ["organizerGroup", "hostCrew", "parentEvent.hostCrew"])
+    fun findByPublicCode(publicCode: String): Optional<Event>
     fun findByOrganizerGroupId(organizerGroupId: Long): List<Event>
     fun findByParentEventIdOrderByIdAsc(parentEventId: Long): List<Event>
     fun existsByParentEventId(parentEventId: Long): Boolean

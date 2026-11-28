@@ -141,6 +141,9 @@ class Event(
     @Column(name = "groupize_revision", nullable = false)
     var groupizeRevision: Long = 0,
 
+    @Column(name = "allow_non_member_applications", nullable = false)
+    var allowNonMemberApplications: Boolean = false,
+
     @Version
     @Column(nullable = false)
     var version: Long? = null,

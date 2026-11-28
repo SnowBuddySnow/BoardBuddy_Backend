@@ -57,7 +57,8 @@ class EventsController(
     private val eventPaymentService: EventPaymentService,
     private val accountProfileRepository: AccountProfileRepository,
     private val eventListingService: EventListingService,
-    private val eventConfigurationService: EventConfigurationService
+    private val eventConfigurationService: EventConfigurationService,
+    private val collaboration: com.boardbuddy.boardbuddyserver.event.application.EventCrewCollaborationService? = null
 ) {
 
     private fun participantResponse(participant: EventParticipant): ParticipantResponse {
@@ -68,7 +69,26 @@ class EventsController(
     // --- User-facing APIs ---
 
     private fun listResponse(entry: EventListingService.Entry) = EventResponse.from(entry.event,
-        entry.joinedCount, entry.event.legacyOrganizerGroup?.name, entry.currentUserStatus, entry.groupizeAdmissionAllowed)
+        entry.joinedCount, entry.event.legacyOrganizerGroup?.name, entry.currentUserStatus, entry.groupizeAdmissionAllowed,
+        entry.coHostCrew?.id, entry.coHostCrew?.name)
+
+    private fun singleEventResponse(
+        event: Event,
+        joinedCount: Long,
+        currentUserStatus: ParticipantStatus?,
+        groupizeAdmissionAllowed: Boolean?
+    ): EventResponse {
+        val coHost = collaboration?.acceptedCrew(event)
+        return EventResponse.from(
+            event,
+            joinedCount,
+            event.legacyOrganizerGroup?.name,
+            currentUserStatus,
+            groupizeAdmissionAllowed,
+            coHost?.id,
+            coHost?.name
+        )
+    }
 
     data class EventPage(val items: List<EventResponse>, val page: Int, val size: Int, val hasNext: Boolean)
 
@@ -97,10 +117,9 @@ class EventsController(
         @PathVariable eventId: Long
     ): ResponseEntity<ApiResponse<EventResponse>> {
         val event = eventService.getEvent(accountId, eventId)
-        val response = EventResponse.from(
+        val response = singleEventResponse(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -231,7 +250,7 @@ class EventsController(
         val event = eventConfigurationService.create(accountId, request.event.toCommand(),
             request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(201, "Event configuration saved",
-            EventResponse.from(event, 0, event.legacyOrganizerGroup?.name, null, null)))
+            singleEventResponse(event, 0, null, null)))
     }
 
     @PutMapping("/api/dashboard/events/{eventId}/configuration")
@@ -240,7 +259,7 @@ class EventsController(
         val event = eventConfigurationService.update(accountId, eventId, request.event.toCommand(),
             request.consents.consentWindowMinutes, request.consents.items.map { it.toCommand() }, request.refundPolicy)
         return ResponseEntity.ok(ApiResponse.success(200, "Event configuration saved",
-            EventResponse.from(event, eventService.getJoinedCount(eventId), event.legacyOrganizerGroup?.name,
+            singleEventResponse(event, eventService.getJoinedCount(eventId),
                 eventService.getCurrentUserStatus(eventId, accountId), eventService.getGroupizeAdmissionAllowed(event, accountId))))
     }
 
@@ -258,10 +277,9 @@ class EventsController(
         @Valid @RequestBody request: CreateEventRequest
     ): ResponseEntity<ApiResponse<EventResponse>> {
         val event = eventService.createEvent(accountId, request.toCommand())
-        val response = EventResponse.from(
+        val response = singleEventResponse(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -275,10 +293,9 @@ class EventsController(
         @PathVariable eventId: Long
     ): ResponseEntity<ApiResponse<EventResponse>> {
         val event = eventService.getEventDashboard(accountId, eventId)
-        val response = EventResponse.from(
+        val response = singleEventResponse(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -382,10 +399,9 @@ class EventsController(
         @Valid @RequestBody request: UpdateEventRequest
     ): ResponseEntity<ApiResponse<EventResponse>> {
         val event = eventService.updateEvent(accountId, eventId, request.toCommand())
-        val response = EventResponse.from(
+        val response = singleEventResponse(
             event,
             eventService.getJoinedCount(event.id!!),
-            event.legacyOrganizerGroup?.name,
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
         )
@@ -534,13 +550,15 @@ class EventsController(
         val organizerGroupId: Long?,
         val capacityLimited: Boolean? = null,
         val showOnSeasonCalendar: Boolean? = null,
-        val hostCrewId: Long? = null
+        val hostCrewId: Long? = null,
+        val allowNonMemberApplications: Boolean? = null,
+        val invitedCrewId: Long? = null
     ) {
         fun toCommand(): EventService.CreateEventCommand {
             return EventService.CreateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, capacityLimited, showOnSeasonCalendar, hostCrewId
+                organizerGroupId, capacityLimited, showOnSeasonCalendar, hostCrewId, allowNonMemberApplications, invitedCrewId
             )
         }
     }
@@ -569,13 +587,14 @@ class EventsController(
         val organizerGroupId: Long?,
         val status: EventStatus?,
         val capacityLimited: Boolean? = null,
-        val showOnSeasonCalendar: Boolean? = null
+        val showOnSeasonCalendar: Boolean? = null,
+        val allowNonMemberApplications: Boolean? = null
     ) {
         fun toCommand(): EventService.UpdateEventCommand {
             return EventService.UpdateEventCommand(
                 title, description, activityType, planningMode, applicationStartsAt, startsAt, endsAt,
                 locationName, locationAddress, capacity, crewMemberLimit, kusbfAssociated, visibilityType, joinPolicy,
-                organizerGroupId, status, capacityLimited, showOnSeasonCalendar
+                organizerGroupId, status, capacityLimited, showOnSeasonCalendar, allowNonMemberApplications
             )
         }
     }
@@ -755,7 +774,10 @@ class EventsController(
         val groupizeAdmissionAllowed: Boolean? = null,
         val showOnSeasonCalendar: Boolean = false,
         val hostCrewId: Long? = null,
-        val hostCrewName: String? = null
+        val hostCrewName: String? = null,
+        val coHostCrewId: Long? = null,
+        val coHostCrewName: String? = null,
+        val allowNonMemberApplications: Boolean = false
     ) {
         companion object {
             fun from(
@@ -763,7 +785,9 @@ class EventsController(
                 joinedCount: Long,
                 organizerGroupName: String?,
                 currentUserStatus: ParticipantStatus?,
-                groupizeAdmissionAllowed: Boolean?
+                groupizeAdmissionAllowed: Boolean?,
+                coHostCrewId: Long? = null,
+                coHostCrewName: String? = null
             ): EventResponse {
                 return EventResponse(
                     id = event.id!!,
@@ -792,6 +816,9 @@ class EventsController(
                     organizerGroupId = event.legacyOrganizerGroup?.id,
                     hostCrewId = event.resolvedHostCrew?.id,
                     hostCrewName = event.resolvedHostCrew?.name,
+                    coHostCrewId = coHostCrewId,
+                    coHostCrewName = coHostCrewName,
+                    allowNonMemberApplications = event.allowNonMemberApplications,
                     organizerGroupName = organizerGroupName,
                     joinedCount = joinedCount,
                     currentUserStatus = currentUserStatus,
@@ -819,7 +846,10 @@ class EventsController(
         val cancelledAt: LocalDateTime?,
         val consentDueAt: LocalDateTime?,
         val consentCompletedAt: LocalDateTime?,
-        val cancellationReason: String?
+        val cancellationReason: String?,
+        val declaredSchoolName: String? = null,
+        val declaredCrewName: String? = null,
+        val convertedFromNonMember: Boolean = false
     ) {
         companion object {
             fun from(participant: EventParticipant, userName: String?): ParticipantResponse {
@@ -836,7 +866,10 @@ class EventsController(
                     cancelledAt = participant.cancelledAt,
                     consentDueAt = participant.consentDueAt,
                     consentCompletedAt = participant.consentCompletedAt,
-                    cancellationReason = participant.cancellationReason
+                    cancellationReason = participant.cancellationReason,
+                    declaredSchoolName = participant.declaredSchoolName,
+                    declaredCrewName = participant.declaredCrewName,
+                    convertedFromNonMember = participant.convertedFromNonMemberId != null
                 )
             }
         }

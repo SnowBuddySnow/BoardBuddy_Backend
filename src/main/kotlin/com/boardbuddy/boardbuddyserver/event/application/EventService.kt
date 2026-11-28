@@ -22,6 +22,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventAllowedCrewRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
@@ -47,7 +48,8 @@ class EventService(
     private val collaboration: EventCrewCollaborationService,
     private val guests: EventGuestApplicationRepository,
     private val verifiedPhones: VerifiedPhoneIdentityRepository,
-    private val guestPhoneHash: EventGuestPhoneHash
+    private val guestPhoneHash: EventGuestPhoneHash,
+    private val nonMemberParticipants: EventNonMemberParticipantRepository? = null
 ) {
 
     // --- Permission Check Helpers ---
@@ -361,11 +363,15 @@ class EventService(
             organizerGroup = group ?: organizerGroupService.crewHostReference(),
             hostCrew = host,
             showOnSeasonCalendar = command.showOnSeasonCalendar ?: false,
-            capacityLimited = command.capacityLimited ?: true
+            capacityLimited = command.capacityLimited ?: true,
+            allowNonMemberApplications = command.allowNonMemberApplications ?: false
         )
 
         val saved = eventRepository.save(event)
         saveAllowedCrews(saved)
+        if (command.invitedCrewId != null && saved.hostCrew != null) {
+            collaboration.invite(accountId, saved.id!!, command.invitedCrewId)
+        }
         return saved
     }
 
@@ -410,6 +416,10 @@ class EventService(
             event.status = command.status!!
             return eventRepository.save(event)
         }
+        if (command.isNonMemberToggleOnly()) {
+            event.allowNonMemberApplications = command.allowNonMemberApplications!!
+            return eventRepository.save(event)
+        }
         if (command.title.isNullOrBlank() ||
             command.startsAt == null ||
             command.capacity == null ||
@@ -440,6 +450,7 @@ class EventService(
         require(!limited || command.capacity >= occupied) { "Capacity is below the current participant count" }
         event.capacityLimited = limited
         command.showOnSeasonCalendar?.let { event.showOnSeasonCalendar = it }
+        command.allowNonMemberApplications?.let { event.allowNonMemberApplications = it }
         var group = event.organizerGroup
         if (command.organizerGroupId != null && command.organizerGroupId != group.id) {
             group = organizerGroupService.requireGroup(command.organizerGroupId)
@@ -491,7 +502,10 @@ class EventService(
         if (event.parentEvent != null || eventRepository.existsByParentEventId(eventId)) {
             throw IllegalStateException("Grouped events must be closed or cancelled instead of deleted")
         }
-        if (participantConsentRepository.existsByConsentItemEventId(eventId) || guests.existsByEventId(eventId)) {
+        if (participantConsentRepository.existsByConsentItemEventId(eventId) ||
+            guests.existsByEventId(eventId) ||
+            (nonMemberParticipants?.existsByEventId(eventId) == true)
+        ) {
             throw IllegalStateException(
                 "Events with consent evidence cannot be deleted; close or archive the event instead"
             )
@@ -653,11 +667,20 @@ class EventService(
             return participantRepository.countByEventIdAndStatusIn(eventId, GroupizeService.ACTIVE_POOL)
         }
         return participantRepository.countCapacityOccupyingByEventId(eventId) +
-            guests.countByEventIdAndStatus(eventId, ParticipantStatus.JOINED)
+            guests.countByEventIdAndStatus(eventId, ParticipantStatus.JOINED) +
+            (nonMemberParticipants?.countByEventIdAndStatusAndConvertedParticipantIsNull(eventId, ParticipantStatus.JOINED) ?: 0L)
     }
 
     private fun requireNoGuestApplication(accountId: Long, eventId: Long) {
         val identity = verifiedPhones.findByAccountId(accountId).orElse(null) ?: return
+        if (nonMemberParticipants?.existsByEventIdAndNonMemberNormalizedPhoneNumberAndStatusInAndConvertedParticipantIsNull(
+                eventId,
+                identity.normalizedPhoneNumber,
+                listOf(ParticipantStatus.JOINED, ParticipantStatus.PENDING, ParticipantStatus.REMOVED)
+            ) == true
+        ) {
+            throw IllegalStateException("A non-member application already exists for this verified phone number")
+        }
         val guest = guests.findByEventIdAndPhoneFingerprint(eventId, guestPhoneHash.lookup(identity.normalizedPhoneNumber)) ?: return
         check(guests.currentStatus(eventId, guest.applicationNumber) == ParticipantStatus.CANCELLED) {
             "A guest application already exists for this verified phone number"
@@ -817,7 +840,9 @@ class EventService(
         val organizerGroupId: Long?,
         val capacityLimited: Boolean? = null,
         val showOnSeasonCalendar: Boolean? = null,
-        val hostCrewId: Long? = null
+        val hostCrewId: Long? = null,
+        val allowNonMemberApplications: Boolean? = null,
+        val invitedCrewId: Long? = null
     )
 
     data class UpdateEventCommand(
@@ -838,10 +863,32 @@ class EventService(
         val organizerGroupId: Long?,
         val status: EventStatus?,
         val capacityLimited: Boolean? = null,
-        val showOnSeasonCalendar: Boolean? = null
+        val showOnSeasonCalendar: Boolean? = null,
+        val allowNonMemberApplications: Boolean? = null
     ) {
         fun isStatusOnly(): Boolean {
             return status != null &&
+                title == null &&
+                description == null &&
+                activityType == null &&
+                planningMode == null &&
+                applicationStartsAt == null &&
+                startsAt == null &&
+                endsAt == null &&
+                locationName == null &&
+                locationAddress == null &&
+                capacity == null &&
+                crewMemberLimit == null &&
+                kusbfAssociated == null &&
+                visibilityType == null &&
+                joinPolicy == null &&
+                organizerGroupId == null && capacityLimited == null && showOnSeasonCalendar == null &&
+                allowNonMemberApplications == null
+        }
+
+        fun isNonMemberToggleOnly(): Boolean {
+            return allowNonMemberApplications != null &&
+                status == null &&
                 title == null &&
                 description == null &&
                 activityType == null &&
