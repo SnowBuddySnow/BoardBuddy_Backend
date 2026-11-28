@@ -53,8 +53,21 @@ class FoundationSecurityConfig(
                 auth
                     .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
-                    .requestMatchers(HttpMethod.GET, "/api/signup-policy").permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/signup-policy", "/api/schools", "/api/public/events/*").permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
+                        "/api/public/event-guest-verification/preview",
+                        "/api/public/event-guest-verification/phone",
+                        "/api/public/event-guest-verification/phone/confirm",
+                        "/api/public/event-guest-applications",
+                        "/api/public/event-guest-applications/lookup",
+                        "/api/public/event-guest-applications/cancel",
+                        "/api/public/events/*/non-member/phone",
+                        "/api/public/events/*/non-member/phone/confirm",
+                        "/api/public/events/*/non-member/apply",
+                        "/api/public/non-member-applications/lookup/phone",
+                        "/api/public/non-member-applications/lookup/confirm",
+                        "/api/public/non-member-applications/cancel"
+                    ).permitAll()
                     .requestMatchers(
                         "/api/auth/**",
                         "/api/accounts/school-email-verifications/activate",

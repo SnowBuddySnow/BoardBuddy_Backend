@@ -110,6 +110,8 @@ CREATE TABLE events (
     join_policy VARCHAR(20) NOT NULL,
     created_by_user_id BIGINT NOT NULL,
     organizer_group_id BIGINT NOT NULL,
+    host_crew_id BIGINT NULL,
+    show_on_season_calendar TINYINT(1) NOT NULL DEFAULT 0,
     parent_event_id BIGINT NULL,
     capacity_limited TINYINT(1) NOT NULL DEFAULT 1,
     groupize_enabled TINYINT(1) NOT NULL DEFAULT 0,
@@ -120,10 +122,13 @@ CREATE TABLE events (
     chat_url VARCHAR(1000) NULL,
     chat_passcode VARCHAR(100) NULL,
     chat_instructions VARCHAR(1000) NULL,
+    allow_non_member_applications TINYINT(1) NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     CONSTRAINT uq_events_public_code UNIQUE (public_code),
     KEY idx_events_parent (parent_event_id),
+    KEY idx_events_season_calendar (host_crew_id, show_on_season_calendar, starts_at),
     CONSTRAINT fk_events_parent FOREIGN KEY (parent_event_id) REFERENCES events (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_events_host_crew FOREIGN KEY (host_crew_id) REFERENCES crews (id) ON DELETE CASCADE,
     CONSTRAINT fk_pe_organizer_group FOREIGN KEY (organizer_group_id) REFERENCES event_organizer_groups (id) ON DELETE CASCADE,
     CONSTRAINT chk_events_planning_mode CHECK (planning_mode IN ('MANAGER_PLANNED', 'MEMBER_PLANNED')),
     CONSTRAINT chk_events_application_start CHECK (application_starts_at IS NULL OR application_starts_at < starts_at),
@@ -146,6 +151,21 @@ CREATE TABLE events (
     ),
     CONSTRAINT fk_pe_created_by FOREIGN KEY (created_by_user_id) REFERENCES accounts (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE event_crew_invitations (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_id BIGINT NOT NULL,
+    crew_id BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    active_slot TINYINT GENERATED ALWAYS AS (CASE WHEN status IN ('PENDING', 'ACCEPTED') THEN 1 ELSE NULL END) VIRTUAL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_event_crew_invitation (event_id, crew_id),
+    UNIQUE KEY uq_event_crew_invitation_active (event_id, active_slot),
+    KEY idx_event_crew_invitation_incoming (crew_id, status, id),
+    CONSTRAINT fk_event_crew_invitation_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_event_crew_invitation_crew FOREIGN KEY (crew_id) REFERENCES crews (id) ON DELETE CASCADE,
+    CONSTRAINT chk_event_crew_invitation_status CHECK (status IN ('PENDING', 'ACCEPTED', 'DECLINED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE event_allowed_crews (
     id BIGINT NOT NULL AUTO_INCREMENT,
     event_id BIGINT NOT NULL,
@@ -168,6 +188,109 @@ CREATE TABLE event_contacts (
     CONSTRAINT uq_event_contacts_event UNIQUE (event_id),
     CONSTRAINT chk_event_contacts_type CHECK (type IN ('KAKAO_OPEN_CHAT', 'KAKAO_INVITE_LINK', 'PHONE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- One phone identity owns the masked suffix and coordinates SMS quota reservations.
+CREATE TABLE event_guest_phones (
+    fingerprint VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    last_digits VARCHAR(4) NOT NULL,
+    PRIMARY KEY (fingerprint)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Event-local link revisions are immutable apart from revocation.
+CREATE TABLE event_guest_links (
+    event_id BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    token_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    issued_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    optional_question VARCHAR(160) NULL,
+    revoked_at DATETIME(6) NULL,
+    active_slot TINYINT GENERATED ALWAYS AS (CASE WHEN revoked_at IS NULL THEN 1 ELSE NULL END) VIRTUAL,
+    PRIMARY KEY (event_id, revision),
+    UNIQUE KEY uq_event_guest_link_hash (token_hash),
+    UNIQUE KEY uq_event_guest_link_active (event_id, active_slot),
+    CONSTRAINT fk_event_guest_link_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT chk_event_guest_link_revision CHECK (revision > 0),
+    CONSTRAINT chk_event_guest_link_expiry CHECK (expires_at > issued_at),
+    CONSTRAINT chk_event_guest_link_revoked CHECK (revoked_at IS NULL OR revoked_at >= issued_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- The event-local link revision fixes the question originally shown to the applicant.
+CREATE TABLE event_guest_applications (
+    event_id BIGINT NOT NULL,
+    application_number BIGINT NOT NULL,
+    public_code VARCHAR(11) NOT NULL,
+    link_revision BIGINT NOT NULL,
+    phone_fingerprint VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    name VARCHAR(100) NULL,
+    school VARCHAR(120) NULL,
+    crew VARCHAR(120) NULL,
+    answer VARCHAR(500) NULL,
+    privacy_version INT NOT NULL,
+    PRIMARY KEY (event_id, application_number),
+    UNIQUE KEY uq_event_guest_application_code (public_code),
+    UNIQUE KEY uq_event_guest_application_phone (event_id, phone_fingerprint),
+    KEY idx_event_guest_application_link (event_id, link_revision),
+    KEY idx_event_guest_application_phone (phone_fingerprint),
+    CONSTRAINT fk_event_guest_application_link FOREIGN KEY (event_id, link_revision)
+        REFERENCES event_guest_links (event_id, revision) ON DELETE CASCADE,
+    CONSTRAINT fk_event_guest_application_phone FOREIGN KEY (phone_fingerprint)
+        REFERENCES event_guest_phones (fingerprint),
+    CONSTRAINT chk_event_guest_application_number CHECK (application_number > 0),
+    CONSTRAINT chk_event_guest_application_privacy CHECK (privacy_version > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Each transition is appended once. Revision 1 is the submission and the latest revision is the current status.
+CREATE TABLE event_guest_application_states (
+    event_id BIGINT NOT NULL,
+    application_number BIGINT NOT NULL,
+    revision BIGINT NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    changed_at DATETIME(6) NOT NULL,
+    changed_by_account_id BIGINT NULL,
+    PRIMARY KEY (event_id, application_number, revision),
+    KEY idx_event_guest_state_status (event_id, status, application_number, revision),
+    KEY idx_event_guest_state_actor (changed_by_account_id),
+    CONSTRAINT fk_event_guest_state_application FOREIGN KEY (event_id, application_number)
+        REFERENCES event_guest_applications (event_id, application_number) ON DELETE CASCADE,
+    CONSTRAINT fk_event_guest_state_actor FOREIGN KEY (changed_by_account_id) REFERENCES accounts (id) ON DELETE SET NULL,
+    CONSTRAINT chk_event_guest_state_revision CHECK (revision > 0),
+    CONSTRAINT chk_event_guest_state_status CHECK (status IN ('JOINED','PENDING','CANCELLED','REMOVED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_guest_phone_challenges (
+    id CHAR(36) NOT NULL,
+    event_id BIGINT NOT NULL,
+    link_revision BIGINT NULL,
+    application_number BIGINT NULL,
+    phone_fingerprint VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    code_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    failed_attempts INT NOT NULL DEFAULT 0,
+    proof_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    proof_expires_at DATETIME(6) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_event_guest_proof_hash (proof_hash),
+    KEY idx_event_guest_phone_created (phone_fingerprint, created_at),
+    KEY idx_event_guest_event_created (event_id, created_at),
+    KEY idx_event_guest_challenge_created (created_at),
+    KEY idx_event_guest_challenge_link (event_id, link_revision),
+    KEY idx_event_guest_challenge_application (event_id, application_number),
+    CONSTRAINT fk_event_guest_challenge_phone FOREIGN KEY (phone_fingerprint)
+        REFERENCES event_guest_phones (fingerprint),
+    CONSTRAINT fk_event_guest_challenge_link FOREIGN KEY (event_id, link_revision)
+        REFERENCES event_guest_links (event_id, revision) ON DELETE CASCADE,
+    CONSTRAINT fk_event_guest_challenge_application FOREIGN KEY (event_id, application_number)
+        REFERENCES event_guest_applications (event_id, application_number) ON DELETE CASCADE,
+    CONSTRAINT chk_event_guest_challenge_scope CHECK ((link_revision IS NULL) <> (application_number IS NULL)),
+    CONSTRAINT chk_event_guest_challenge_attempts CHECK (failed_attempts >= 0),
+    CONSTRAINT chk_event_guest_challenge_expiry CHECK (expires_at > created_at),
+    CONSTRAINT chk_event_guest_challenge_proof CHECK (
+        (proof_hash IS NULL AND proof_expires_at IS NULL)
+        OR (proof_hash IS NOT NULL AND proof_expires_at IS NOT NULL AND code_hash IS NULL)
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE event_consent_items (
     id BIGINT NOT NULL AUTO_INCREMENT,
     public_code CHAR(11) NOT NULL,
@@ -207,6 +330,9 @@ CREATE TABLE event_participants (
     consent_completed_at DATETIME(6) NULL,
     cancellation_reason VARCHAR(50) NULL,
     payment_credit_participant_id BIGINT NULL,
+    declared_school_name VARCHAR(120) NULL,
+    declared_crew_name VARCHAR(120) NULL,
+    converted_from_non_member_id BIGINT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
@@ -378,4 +504,120 @@ CREATE TABLE event_group_assignments (
     CONSTRAINT fk_group_assignment_parent FOREIGN KEY (parent_event_id) REFERENCES events (id) ON DELETE RESTRICT,
     CONSTRAINT fk_group_assignment_child FOREIGN KEY (child_event_id) REFERENCES events (id) ON DELETE RESTRICT,
     CONSTRAINT fk_group_assignment_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Event Renewal v2: Non-member profiles, unified non-member event participations, consent responses, OTP challenges, and student conversion tokens.
+CREATE TABLE non_member_profiles (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
+    normalized_phone_number VARCHAR(20) NULL,
+    phone_fingerprint VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    phone_last_digits VARCHAR(4) NULL,
+    phone_verified_at DATETIME(6) NULL,
+    name VARCHAR(100) NULL,
+    affiliated_school_id BIGINT NULL,
+    affiliated_school_name VARCHAR(120) NULL,
+    affiliated_crew_name VARCHAR(120) NULL,
+    converted_account_id BIGINT NULL,
+    converted_at DATETIME(6) NULL,
+    redacted_at DATETIME(6) NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_non_member_profiles_public_code (public_code),
+    UNIQUE KEY uq_non_member_profiles_phone (normalized_phone_number),
+    UNIQUE KEY uq_non_member_profiles_fingerprint (phone_fingerprint),
+    UNIQUE KEY uq_non_member_profiles_converted_account (converted_account_id),
+    KEY idx_non_member_profiles_school (affiliated_school_id),
+    CONSTRAINT fk_non_member_profiles_school FOREIGN KEY (affiliated_school_id) REFERENCES schools (id) ON DELETE SET NULL,
+    CONSTRAINT fk_non_member_profiles_converted_account FOREIGN KEY (converted_account_id) REFERENCES accounts (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_non_member_participants (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    public_code CHAR(11) NOT NULL,
+    event_id BIGINT NOT NULL,
+    non_member_id BIGINT NOT NULL,
+    declared_school_name VARCHAR(120) NOT NULL,
+    declared_crew_name VARCHAR(120) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    payment_status VARCHAR(20) NULL,
+    manager_memo VARCHAR(1000) NULL,
+    privacy_version INT NOT NULL DEFAULT 1,
+    joined_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    cancelled_at DATETIME(6) NULL,
+    cancellation_reason VARCHAR(50) NULL,
+    converted_participant_id BIGINT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_enmp_public_code (public_code),
+    UNIQUE KEY uq_enmp_event_non_member (event_id, non_member_id),
+    UNIQUE KEY uq_enmp_converted_participant (converted_participant_id),
+    KEY idx_enmp_event_status (event_id, status),
+    KEY idx_enmp_non_member (non_member_id),
+    CONSTRAINT fk_enmp_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_enmp_non_member FOREIGN KEY (non_member_id) REFERENCES non_member_profiles (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_enmp_converted_participant FOREIGN KEY (converted_participant_id) REFERENCES event_participants (id) ON DELETE SET NULL,
+    CONSTRAINT chk_enmp_status CHECK (status IN ('JOINED', 'PENDING', 'CANCELLED', 'REMOVED')),
+    CONSTRAINT chk_enmp_payment_status CHECK (payment_status IS NULL OR payment_status IN ('UNPAID', 'PAID')),
+    CONSTRAINT chk_enmp_privacy CHECK (privacy_version > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE event_non_member_consents (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    event_non_member_participant_id BIGINT NOT NULL,
+    consent_item_id BIGINT NOT NULL,
+    agreed TINYINT(1) NULL,
+    response_text TEXT NULL,
+    document_version INT NOT NULL,
+    title_snapshot VARCHAR(200) NOT NULL,
+    content_snapshot TEXT NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    responded_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_enmc_participant_item (event_non_member_participant_id, consent_item_id),
+    KEY idx_enmc_item (consent_item_id),
+    CONSTRAINT fk_enmc_participant FOREIGN KEY (event_non_member_participant_id) REFERENCES event_non_member_participants (id) ON DELETE CASCADE,
+    CONSTRAINT fk_enmc_item FOREIGN KEY (consent_item_id) REFERENCES event_consent_items (id) ON DELETE RESTRICT,
+    CONSTRAINT chk_enmc_version CHECK (document_version > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE non_member_phone_challenges (
+    id CHAR(36) NOT NULL,
+    event_id BIGINT NOT NULL,
+    purpose VARCHAR(20) NOT NULL,
+    receipt_code CHAR(11) NULL,
+    normalized_phone_number VARCHAR(20) NOT NULL,
+    phone_fingerprint VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    code_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    failed_attempts INT NOT NULL DEFAULT 0,
+    proof_hash VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    proof_expires_at DATETIME(6) NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_nmpc_proof_hash (proof_hash),
+    KEY idx_nmpc_phone_created (phone_fingerprint, created_at),
+    KEY idx_nmpc_event_created (event_id, created_at),
+    CONSTRAINT fk_nmpc_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT chk_nmpc_purpose CHECK (purpose IN ('EVENT_APPLY', 'EVENT_LOOKUP')),
+    CONSTRAINT chk_nmpc_attempts CHECK (failed_attempts >= 0),
+    CONSTRAINT chk_nmpc_expiry CHECK (expires_at > created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE non_member_conversion_tokens (
+    token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    non_member_id BIGINT NOT NULL,
+    normalized_phone_number VARCHAR(20) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    consumed_at DATETIME(6) NULL,
+    consumed_by_account_id BIGINT NULL,
+    PRIMARY KEY (token_hash),
+    KEY idx_nmct_non_member (non_member_id),
+    KEY idx_nmct_expiry (expires_at),
+    CONSTRAINT fk_nmct_non_member FOREIGN KEY (non_member_id) REFERENCES non_member_profiles (id) ON DELETE CASCADE,
+    CONSTRAINT fk_nmct_account FOREIGN KEY (consumed_by_account_id) REFERENCES accounts (id) ON DELETE SET NULL,
+    CONSTRAINT chk_nmct_expiry CHECK (expires_at > created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

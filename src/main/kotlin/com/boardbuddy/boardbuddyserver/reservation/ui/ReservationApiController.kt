@@ -65,7 +65,7 @@ class ReservationApiController(
         @CurrentAccount accountId: Long,
         @Valid @RequestBody request: UpdateReservationManagementRequest
     ): ResponseEntity<ApiResponse<ReservationManagementResponse>> {
-        val booking = reservationBookingService.updateReservationManagementDetails(
+        val (booking, paymentStatus) = reservationBookingService.updateReservationManagementDetails(
             accountId,
             crewId,
             reservationId,
@@ -76,7 +76,7 @@ class ReservationApiController(
             ApiResponse.success(
                 200,
                 "Reservation management details updated",
-                ReservationManagementResponse.from(booking)
+                ReservationManagementResponse.from(booking, paymentStatus)
             )
         )
     }
@@ -183,11 +183,11 @@ class ReservationApiController(
         val managerMemo: String?
     ) {
         companion object {
-            fun from(booking: ReservationBooking): ReservationManagementResponse {
+            fun from(booking: ReservationBooking, paymentStatus: PaymentStatus? = null): ReservationManagementResponse {
                 return ReservationManagementResponse(
                     booking.id,
                     booking.publicCode,
-                    booking.paymentStatus,
+                    paymentStatus,
                     booking.managerMemo
                 )
             }

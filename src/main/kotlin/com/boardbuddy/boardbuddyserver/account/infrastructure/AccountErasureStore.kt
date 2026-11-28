@@ -7,8 +7,7 @@ import org.springframework.stereotype.Repository
 class AccountErasureStore(private val jdbcTemplate: JdbcTemplate) {
 
     fun deleteNotificationEndpoints(accountId: Long) {
-        jdbcTemplate.update("DELETE FROM notification_preferences WHERE account_id = ?", accountId)
-        // notification_deliveries.device_id becomes NULL through its existing ON DELETE SET NULL rule.
-        jdbcTemplate.update("DELETE FROM notification_devices WHERE account_id = ?", accountId)
+        // Unimplemented notification_devices / notification_preferences tables were removed from the 3NF schema.
+        jdbcTemplate.update("DELETE FROM notification_receipts WHERE account_id = ?", accountId)
     }
 }

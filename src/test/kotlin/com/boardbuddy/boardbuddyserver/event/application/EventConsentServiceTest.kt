@@ -28,6 +28,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.mock
 import org.mockito.ArgumentCaptor
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
@@ -52,6 +53,7 @@ class EventConsentServiceTest {
         private val NOW = LocalDateTime.of(2026, 7, 23, 21, 0)
     }
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var accountProfileRepository: AccountProfileRepository
     @Mock lateinit var eventRepository: EventRepository
@@ -78,7 +80,9 @@ class EventConsentServiceTest {
             participantConsentDraftRepository,
             managerActionLogRepository,
             organizerGroupService,
-            xlsxWriter
+            collaboration,
+            xlsxWriter,
+            mock()
         )
     }
 

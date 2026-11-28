@@ -291,7 +291,9 @@ class CrewService(
         val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
         command.reservationWindowDays?.let { require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
         if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
+        command.seasonHouseGuestEnabled?.let { crew.seasonHouseGuestEnabled = it }
         command.teachingEnabled?.let { crew.teachingEnabled = it }
+        command.inviteLinkAutoJoinEnabled?.let { crew.inviteLinkAutoJoinEnabled = it }
         crew.updateSettings(
             updatedName,
             command.reservationOpenDay,
@@ -300,7 +302,6 @@ class CrewService(
             command.reservationPeriodLimitDays,
             command.dailyCapacity,
             command.capacityLimited,
-            if (schoolVerificationEnforcementEnabled) command.schoolVerificationRequired else null,
             command.verifiedSchoolAutoJoinEnabled
         )
     }
@@ -315,32 +316,23 @@ class CrewService(
 
     @Transactional
     fun promote(accountId: Long, crewId: Long, targetAccountId: Long) {
-        requireCaptain(accountId, crewId)
-        val target = membershipRepository.findByAccountAndCrewAndStatus(
-            requireAccount(targetAccountId),
-            requireCrew(crewId),
-            CrewMembershipStatus.ACTIVE
-        ).orElseThrow { ResourceNotFoundException("Crew member not found") }
-        target.updateManagerAccess(true)
-        if (target.role != CrewRole.CREW_CAPTAIN) {
-            target.changeRole(CrewRole.CREW_MANAGER)
-        }
+        updateManagerRole(accountId, crewId, targetAccountId, CrewRole.CREW_MANAGER)
     }
 
     @Transactional
     fun demote(accountId: Long, crewId: Long, targetAccountId: Long) {
-        requireCaptain(accountId, crewId)
-        val target = membershipRepository.findByAccountAndCrewAndStatus(
-            requireAccount(targetAccountId),
-            requireCrew(crewId),
-            CrewMembershipStatus.ACTIVE
-        ).orElseThrow { ResourceNotFoundException("Crew manager not found") }
-        if (target.role == CrewRole.CREW_CAPTAIN) {
-            target.updateManagerAccess(false)
-            return
+        updateManagerRole(accountId, crewId, targetAccountId, CrewRole.CREW_MEMBER)
+    }
+
+    private fun updateManagerRole(accountId: Long, crewId: Long, targetAccountId: Long, role: CrewRole) {
+        if (!requireAccount(accountId).isPlatformAdmin) {
+            requireCaptain(accountId, crewId)
         }
-        target.updateManagerAccess(false)
-        target.changeRole(CrewRole.CREW_MEMBER)
+        val target = membershipRepository.lockActiveMember(crewId, targetAccountId)
+            .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
+        if (target.role != CrewRole.CREW_CAPTAIN) {
+            target.changeRole(role)
+        }
     }
 
     @Transactional(readOnly = true)
@@ -491,9 +483,11 @@ class CrewService(
         val capacityLimited: Boolean?,
         val schoolVerificationRequired: Boolean?,
         val verifiedSchoolAutoJoinEnabled: Boolean? = null,
+        val seasonHouseGuestEnabled: Boolean? = null,
         val teachingEnabled: Boolean? = null,
         val reservationWindowDays: Int? = null,
-        val reservationAlwaysOpen: Boolean? = null
+        val reservationAlwaysOpen: Boolean? = null,
+        val inviteLinkAutoJoinEnabled: Boolean? = null
     )
 
     data class CrewView(
@@ -522,12 +516,14 @@ class CrewService(
         val isCapacityLimited: Boolean,
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
+        val seasonHouseGuestEnabled: Boolean,
         val teachingEnabled: Boolean,
         val reservationWindowDays: Int?,
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
-        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
+        val inviteLinkAutoJoinEnabled: Boolean = false
     ) {
         companion object {
             fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int,
@@ -558,12 +554,14 @@ class CrewService(
                     isCapacityLimited = java.lang.Boolean.TRUE == crew.capacityLimited,
                     kusbfAssociated = crew.isKusbfAssociated(),
                     seasonHouseActive = crew.isSeasonHouseActive(),
+                    seasonHouseGuestEnabled = crew.seasonHouseGuestEnabled,
                     teachingEnabled = crew.teachingEnabled,
                     reservationWindowDays = crew.reservationWindowDays,
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
-                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
+                    inviteLinkAutoJoinEnabled = crew.inviteLinkAutoJoinEnabled
                 )
             }
         }

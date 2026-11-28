@@ -156,7 +156,6 @@ class SchoolImportService(
     private fun prepare(inputs: List<SchoolInput>): List<PreparedSchool> {
         val names = mutableSetOf<String>()
         val codes = mutableSetOf<String>()
-        val domains = mutableSetOf<String>()
         val externalIds = mutableSetOf<String>()
         val prepared = mutableListOf<PreparedSchool>()
 
@@ -187,11 +186,6 @@ class SchoolImportService(
             }
 
             val preparedDomains = input.emailDomains?.map { normalizeDomain(it) }?.distinct() ?: listOf()
-            for (domain in preparedDomains) {
-                if (!domains.add(domain)) {
-                    throw IllegalArgumentException("Duplicate school email domain in import: $domain")
-                }
-            }
 
             val preparedExternalIds = LinkedHashMap<String, String>()
             input.externalIdentifiers?.forEach { (authority, externalId) ->

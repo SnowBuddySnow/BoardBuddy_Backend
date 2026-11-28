@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from fake_deploy_storage import release_ref
 
 REPO=Path(__file__).resolve().parents[3]
 FAKE=Path(__file__).with_name('fake-release-host.py')
@@ -24,6 +25,7 @@ class ReleaseTest(unittest.TestCase):
         shutil.copy(REPO/'docker-compose.yml',incoming/'docker-compose.yml')
         shutil.copy(REPO/'atlas.hcl',incoming/'atlas.hcl')
         shutil.copy(REPO/'ops/deploy/readiness-bridge.sh',incoming/'ops/deploy')
+        shutil.copy(REPO/'ops/deploy/cleanup-images.sh',incoming/'ops/deploy')
         for destination in [incoming/'atlas',incoming/'ops/deploy/caddy-upstream.py']:
             shutil.copy(FAKE,destination); destination.chmod(0o755)
         old='a'*40; new='b'*40
@@ -33,9 +35,9 @@ class ReleaseTest(unittest.TestCase):
         mem=root/'meminfo'; mem.write_text(f'MemAvailable: {memory_kib} kB\n')
         state=root/'state.json'; state.write_text(json.dumps({'scenario':scenario,'old':old,'new':new,'revision':old,'candidate_revision':new,'candidate':False,'proxy':8080,'events':[]}))
         commands=root/'bin'; commands.mkdir()
-        for name in ['docker','curl','caddy','uname','flock','sleep']:
+        for name in ['docker','df','curl','caddy','uname','flock','sleep']:
             target=commands/name; shutil.copy(FAKE,target); target.chmod(0o755)
-        env=os.environ|{'BACKEND_DEPLOYMENT_MODE':'bridge','PATH':str(commands)+os.pathsep+os.environ['PATH'],'RELEASE_TEST_STATE':str(state),'DEPLOY_DIR':str(host),'MEMINFO_PATH':str(mem),'TARGET_IMAGE':'ghcr.io/test/backend:new','ENV_NAME':'stg','APP_REVISION':new,'GHCR_ACTOR':'test','GHCR_AUTH_TOKEN':'private-test-registry-token','HEALTH_ATTEMPTS':'2','HEALTH_SLEEP_SECONDS':'0','DRAIN_SECONDS':'0'}
+        env=os.environ|{'BACKEND_DEPLOYMENT_MODE':'bridge','PATH':str(commands)+os.pathsep+os.environ['PATH'],'PYTHONPATH':str(FAKE.parent),'RELEASE_TEST_STATE':str(state),'DEPLOY_DIR':str(host),'MEMINFO_PATH':str(mem),'TARGET_IMAGE':'ghcr.io/test/backend:new','ENV_NAME':'stg','APP_REVISION':new,'GHCR_ACTOR':'test','GHCR_AUTH_TOKEN':'private-test-registry-token','HEALTH_ATTEMPTS':'2','HEALTH_SLEEP_SECONDS':'0','DRAIN_SECONDS':'0'}
         result=subprocess.run(['bash',str(REPO/'ops/deploy/deploy-remote.sh')],env=env,capture_output=True,text=True,timeout=30)
         self.assertNotIn('private-test-root-secret',result.stdout+result.stderr)
         self.assertNotIn('private-test-registry-token',result.stdout+result.stderr)
@@ -50,6 +52,22 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(s['proxy'],8080); self.assertEqual(s['revision'],s['new']); self.assertFalse(s['candidate'])
         self.assertIn('mysql_preserved',events)
         self.assertEqual((host/'schema-current/REVISION').read_text().strip(),s['new'])
+        self.assertEqual(s['removed_image_tags'], [release_ref('d'), release_ref('e')])
+        self.assertLess(events.index('tag_preserved'), events.index('stale_image_removed'))
+        self.assertLess(events.index('anonymous_volume_cleanup'), events.index('image_pulled'))
+        self.assertEqual(events[-2:], ['anonymous_volume_cleanup', 'dangling_cleanup'])
+
+    def test_full_disk_blocks_bridge_before_pull_or_writing_rollback_files(self):
+        result,s,host,env,compose=self.deploy('disk_full_docker')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('Insufficient or unknown deployment disk space',result.stderr)
+        self.assertNotIn('image_pulled',s['events'])
+        self.assertNotIn('mysql_preserved',s['events'])
+        self.assertNotIn('candidate_started',s['events'])
+        self.assertEqual((host/'.env').read_text(),env)
+        self.assertEqual((host/'docker-compose.yml').read_text(),compose)
+        self.assertFalse((host/'.env.rollback').exists())
+        self.assertFalse((host/'.docker-compose.yml.rollback').exists())
 
     def test_candidate_failure_or_wrong_revision_leaves_old_traffic_untouched(self):
         for scenario in ['candidate_unhealthy','candidate_revision_mismatch','first_reload_failure']:
@@ -102,6 +120,16 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(s['proxy'],8080); self.assertEqual(s['revision'],s['new'])
                 self.assertNotIn('canonical_rollback',s['events'])
                 self.assertIn(s['new'],(host/'.env').read_text())
+
+    def test_post_deploy_cleanup_interrupt_preserves_the_completed_release(self):
+        result,s,host,_,_=self.deploy('interrupt_post_deploy_cleanup')
+        self.assertEqual(result.returncode,143,result.stdout+result.stderr)
+        self.assertNotIn('candidate cleanup is incomplete',result.stderr)
+        self.assertNotIn('canonical_rollback',s['events'])
+        self.assertEqual(s['proxy'],8080)
+        self.assertEqual(s['revision'],s['new'])
+        self.assertFalse(s['candidate'])
+        self.assertIn(s['new'],(host/'.env').read_text())
 
     def test_failed_rollback_keeps_the_healthy_serving_bridge(self):
         result,s,_,_,_=self.deploy('rollback_unhealthy')

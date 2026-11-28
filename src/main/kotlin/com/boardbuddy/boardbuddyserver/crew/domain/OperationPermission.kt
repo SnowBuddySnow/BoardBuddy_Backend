@@ -3,7 +3,7 @@ package com.boardbuddy.boardbuddyserver.crew.domain
 /** Stable permission codes exposed by the operations context API. */
 enum class OperationPermission {
     CREW_MEMBERS_MANAGE,
-    CREW_EVENT_MANAGERS_ASSIGN,
+    CREW_MANAGERS_ASSIGN,
     RESERVATIONS_MANAGE,
     PARTIES_CREATE,
     PARTIES_MANAGE,

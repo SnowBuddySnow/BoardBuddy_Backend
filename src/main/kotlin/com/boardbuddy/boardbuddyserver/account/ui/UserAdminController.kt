@@ -104,22 +104,6 @@ class UserAdminController(private val userAdminService: UserAdminService) {
         return ResponseEntity.ok(ApiResponse.success(200, "Crew manager access updated", user))
     }
 
-    @PatchMapping("/{targetAccountId}/crews/{crewId}/event-manager")
-    fun updateEventManager(
-        @CurrentAccount accountId: Long,
-        @PathVariable targetAccountId: Long,
-        @PathVariable crewId: Long,
-        @Valid @RequestBody request: EventManagerRequest
-    ): ResponseEntity<ApiResponse<UserAdminService.UserAdminSummary>> {
-        val user = userAdminService.updateEventManager(
-            accountId,
-            targetAccountId,
-            crewId,
-            request.eventManager
-        )
-        return ResponseEntity.ok(ApiResponse.success(200, "Event manager access updated", user))
-    }
-
     data class StudentProfileRequest(
         @field:NotBlank @field:Size(max = 50) val displayName: String,
         @field:Positive val schoolId: Long,
@@ -131,6 +115,4 @@ class UserAdminController(private val userAdminService: UserAdminService) {
     data class CrewRoleRequest(@field:NotNull val role: CrewRole)
 
     data class CrewManagerRequest(@field:NotNull val crewManager: Boolean)
-
-    data class EventManagerRequest(@field:NotNull val eventManager: Boolean)
 }

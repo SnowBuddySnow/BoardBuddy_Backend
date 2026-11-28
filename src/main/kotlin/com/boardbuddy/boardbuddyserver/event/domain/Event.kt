@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.domain
 
 import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -121,6 +122,13 @@ class Event(
     var organizerGroup: EventOrganizerGroup,
 
     @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "host_crew_id")
+    var hostCrew: CoreCrew? = null,
+
+    @Column(name = "show_on_season_calendar", nullable = false)
+    var showOnSeasonCalendar: Boolean = false,
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_event_id")
     var parentEvent: Event? = null,
 
@@ -132,6 +140,9 @@ class Event(
 
     @Column(name = "groupize_revision", nullable = false)
     var groupizeRevision: Long = 0,
+
+    @Column(name = "allow_non_member_applications", nullable = false)
+    var allowNonMemberApplications: Boolean = false,
 
     @Version
     @Column(nullable = false)
@@ -145,6 +156,12 @@ class Event(
     @Column(name = "updated_at", nullable = false)
     var updatedAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
+
+    val legacyOrganizerGroup: EventOrganizerGroup?
+        get() = organizerGroup.takeUnless { it.crewHosted }
+
+    val resolvedHostCrew: CoreCrew?
+        get() = if (organizerGroup.crewHosted && parentEvent != null) parentEvent?.hostCrew else hostCrew
 
     fun update(
         title: String,

@@ -11,7 +11,6 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
-import com.boardbuddy.boardbuddyserver.crew.domain.CrewEventManagerAssignment
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
@@ -19,7 +18,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewEventManagerAssignmentRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.dao.DataIntegrityViolationException
@@ -37,7 +35,6 @@ class UserAdminService(
     private val accountRepository: AccountRepository,
     private val profileRepository: AccountProfileRepository,
     private val membershipRepository: CrewMembershipRepository,
-    private val eventManagerAssignmentRepository: CrewEventManagerAssignmentRepository,
     private val developerAccess: SchoolManagementDeveloperAccess,
     private val schoolRepository: SchoolRepository,
     private val applicationRepository: MembershipApplicationRepository,
@@ -64,7 +61,6 @@ class UserAdminService(
         val profiles = profileRepository.findByAccountIdIn(accounts.mapNotNull { it.id })
             .associateBy { it.accountId!! }
         val memberships = membershipsByAccount(accounts)
-        val eventManagerCrews = eventManagerCrewsByAccount(accounts)
         val applications = if (accounts.isEmpty()) emptyMap() else
             applicationRepository.findAllByAccountIdInOrderByCreatedAtDescIdDesc(accounts.mapNotNull { it.id })
                 .groupBy { it.account.id!! }
@@ -74,7 +70,6 @@ class UserAdminService(
                 account,
                 profiles[account.id!!],
                 memberships.getOrDefault(account.id!!, listOf()),
-                eventManagerCrews.getOrDefault(account.id!!, setOf()),
                 applications.getOrDefault(account.id!!, emptyList())
             )
         }
@@ -153,19 +148,10 @@ class UserAdminService(
                 CrewRole.CREW_CAPTAIN
             ).stream()
                 .filter { currentCaptain -> !Objects.equals(currentCaptain.id, membership.id) }
-                .forEach { currentCaptain ->
-                    currentCaptain.changeRole(
-                        if (currentCaptain.hasManagerAccess()) CrewRole.CREW_MANAGER else CrewRole.CREW_MEMBER
-                    )
-                }
+                .forEach { it.changeRole(CrewRole.CREW_MANAGER) }
         }
 
         membership.changeRole(role)
-        if (role == CrewRole.CREW_MANAGER) {
-            membership.updateManagerAccess(true)
-        } else if (role == CrewRole.CREW_MEMBER) {
-            membership.updateManagerAccess(false)
-        }
         return summary(target)
     }
 
@@ -181,40 +167,8 @@ class UserAdminService(
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val membership = activeMembership(targetAccountId, crewId)
 
-        membership.updateManagerAccess(crewManager)
         if (membership.role != CrewRole.CREW_CAPTAIN) {
             membership.changeRole(if (crewManager) CrewRole.CREW_MANAGER else CrewRole.CREW_MEMBER)
-        }
-        return summary(target)
-    }
-
-    @Transactional
-    fun updateEventManager(
-        developerAccountId: Long,
-        targetAccountId: Long,
-        crewId: Long,
-        eventManager: Boolean
-    ): UserAdminSummary {
-        requireDeveloper(developerAccountId)
-        val developer = accountRepository.findById(developerAccountId)
-            .orElseThrow { ResourceNotFoundException("Developer account not found") }
-        val target = accountRepository.findById(targetAccountId)
-            .orElseThrow { ResourceNotFoundException("Account not found") }
-        val membership = activeMembership(targetAccountId, crewId)
-
-        val assignment = eventManagerAssignmentRepository.findByCrewAndAccount(membership.crew, target)
-        if (eventManager) {
-            if (assignment.isEmpty) {
-                eventManagerAssignmentRepository.save(
-                    CrewEventManagerAssignment(
-                        crew = membership.crew,
-                        account = target,
-                        grantedByAccount = developer
-                    )
-                )
-            }
-        } else {
-            assignment.ifPresent { eventManagerAssignmentRepository.delete(it) }
         }
         return summary(target)
     }
@@ -279,19 +233,13 @@ class UserAdminService(
             account.id!!,
             CrewMembershipStatus.ACTIVE
         )
-        val eventManagerCrewIds = eventManagerAssignmentRepository.findByAccountId(account.id!!)
-            .mapNotNull { it.crew.id }
-            .toSet()
         val applications = applicationRepository.findAllByAccountIdInOrderByCreatedAtDescIdDesc(listOf(account.id!!))
-        return UserAdminSummary.from(account, profile, memberships, eventManagerCrewIds, applications)
+        return UserAdminSummary.from(account, profile, memberships, applications)
     }
 
     private fun activeMembership(accountId: Long, crewId: Long): CrewMembership {
-        return membershipRepository.findAllByAccountIdAndStatus(
-            accountId,
-            CrewMembershipStatus.ACTIVE
-        ).firstOrNull { it.crew.id == crewId }
-            ?: throw ResourceNotFoundException("Active crew membership not found")
+        return membershipRepository.lockActiveMember(crewId, accountId)
+            .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
     }
 
     private fun membershipsByAccount(accounts: List<Account>): Map<Long, List<CrewMembership>> {
@@ -302,22 +250,6 @@ class UserAdminService(
             accounts.mapNotNull { it.id },
             CrewMembershipStatus.ACTIVE
         ).groupBy { it.account.id!! }
-    }
-
-    private fun eventManagerCrewsByAccount(accounts: List<Account>): Map<Long, Set<Long>> {
-        if (accounts.isEmpty()) {
-            return mapOf()
-        }
-        val assignments = eventManagerAssignmentRepository.findByAccountIdIn(
-            accounts.mapNotNull { it.id }
-        )
-        val map = mutableMapOf<Long, MutableSet<Long>>()
-        for (assignment in assignments) {
-            val accountId = assignment.account.id ?: continue
-            val crewId = assignment.crew.id ?: continue
-            map.computeIfAbsent(accountId) { mutableSetOf() }.add(crewId)
-        }
-        return map
     }
 
     data class UserAdminSummary(
@@ -337,7 +269,6 @@ class UserAdminService(
                 account: Account,
                 profile: AccountProfile?,
                 memberships: List<CrewMembership>,
-                eventManagerCrewIds: Set<Long>,
                 applications: List<MembershipApplication>
             ): UserAdminSummary {
                 return UserAdminSummary(
@@ -349,12 +280,7 @@ class UserAdminService(
                     account.universityVerificationStatus,
                     account.isPlatformAdmin,
                     account.createdAt,
-                    memberships.map { membership ->
-                        CrewMembershipSummary.from(
-                            membership,
-                            eventManagerCrewIds.contains(membership.crew.id)
-                        )
-                    },
+                    memberships.map { CrewMembershipSummary.from(it) },
                     applications.map { CrewApplicationSummary.from(it) }
                 )
             }
@@ -390,18 +316,16 @@ class UserAdminService(
         val crewCode: String,
         val crewName: String,
         val role: CrewRole,
-        val isCrewManager: Boolean,
-        val isEventManager: Boolean
+        val isCrewManager: Boolean
     ) {
         companion object {
-            fun from(membership: CrewMembership, eventManager: Boolean): CrewMembershipSummary {
+            fun from(membership: CrewMembership): CrewMembershipSummary {
                 return CrewMembershipSummary(
                     membership.crew.id,
                     membership.crew.publicCode ?: "",
                     membership.crew.name,
                     membership.role,
-                    membership.hasManagerAccess(),
-                    eventManager || membership.role == CrewRole.CREW_CAPTAIN
+                    membership.hasManagerAccess()
                 )
             }
         }

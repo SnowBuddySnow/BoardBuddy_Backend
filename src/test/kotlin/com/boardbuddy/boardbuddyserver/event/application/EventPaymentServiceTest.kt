@@ -13,6 +13,7 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import org.mockito.kotlin.mock
 import org.mockito.Mock
 import org.mockito.Mockito.`when`
 import org.mockito.junit.jupiter.MockitoExtension
@@ -23,6 +24,7 @@ import java.util.Optional
 @ExtendWith(MockitoExtension::class)
 class EventPaymentServiceTest {
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var eventRepository: EventRepository
     @Mock lateinit var participantRepository: EventParticipantRepository
@@ -36,7 +38,9 @@ class EventPaymentServiceTest {
             accountRepository,
             eventRepository,
             participantRepository,
-            organizerGroupService
+            organizerGroupService,
+            collaboration,
+            mock()
         )
     }
 

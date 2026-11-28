@@ -62,6 +62,9 @@ class CrewMembership(
             throw IllegalStateException("Only active memberships can change role")
         }
         this.role = role
+        if (role != CrewRole.CREW_CAPTAIN) {
+            managerAccess = role == CrewRole.CREW_MANAGER
+        }
     }
 
     fun updateManagerAccess(managerAccess: Boolean) {
@@ -72,7 +75,7 @@ class CrewMembership(
     }
 
     fun hasManagerAccess(): Boolean {
-        return managerAccess || role == CrewRole.CREW_MANAGER || role == CrewRole.CREW_CAPTAIN
+        return role == CrewRole.CREW_MANAGER || role == CrewRole.CREW_CAPTAIN
     }
 
     fun leave(leftAt: LocalDateTime) {

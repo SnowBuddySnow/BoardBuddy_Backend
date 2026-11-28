@@ -11,6 +11,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
+import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -64,11 +65,12 @@ class AccountController(
                 request.studentNumber,
                 request.gender,
                 request.phoneNumber,
-                request.schoolEmailChallengeId
+                request.schoolEmailChallengeId,
+                request.nonMemberConversionToken
             )
         )
 
-        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF) {
+        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF && !profile.email.isNullOrBlank()) {
             tryStartSchoolEmailVerification(accountId)
         } else {
             Optional.empty()
@@ -102,7 +104,7 @@ class AccountController(
                 request.studentNumber
             )
         )
-        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF) {
+        val schoolChallenge = if (profile.account.userType == AccountType.KUSBF && !profile.email.isNullOrBlank()) {
             tryStartSchoolEmailVerification(accountId)
         } else {
             Optional.empty()
@@ -226,7 +228,8 @@ class AccountController(
         @field:Size(max = 30) val studentNumber: String?,
         @field:NotNull val gender: ProfileGender,
         @field:NotBlank @field:Size(max = 20) val phoneNumber: String,
-        @field:Size(max = 36) val schoolEmailChallengeId: String? = null
+        @field:Size(max = 36) val schoolEmailChallengeId: String? = null,
+        @field:Size(max = 64) val nonMemberConversionToken: String? = null
     )
 
     data class ProfileTypeRequest(
@@ -282,7 +285,8 @@ class AccountController(
         val status: AccountStatus,
         val userType: AccountType,
         val accessToken: String,
-        val refreshToken: String
+        val refreshToken: String,
+        val linkedProviders: List<SocialLoginProvider> = emptyList()
     ) {
         companion object {
             fun from(result: PhoneVerificationResult): PhoneVerificationResponse {
@@ -292,7 +296,8 @@ class AccountController(
                     result.status,
                     result.userType,
                     result.accessToken,
-                    result.refreshToken
+                    result.refreshToken,
+                    result.linkedProviders
                 )
             }
         }

@@ -24,6 +24,7 @@ INCOMING_COMPOSE="${INCOMING_DIR}/docker-compose.yml"
 test -f "${INCOMING_COMPOSE}"
 test -f "${INCOMING_DIR}/atlas.hcl"
 test -x "${INCOMING_DIR}/atlas"
+source "${INCOMING_DIR}/ops/deploy/cleanup-images.sh"
 
 case "$(uname -m)" in
   x86_64|amd64) ;;
@@ -33,24 +34,68 @@ case "$(uname -m)" in
     ;;
 esac
 
-HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-60}
+HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-120}
 HEALTH_SLEEP_SECONDS=${HEALTH_SLEEP_SECONDS:-3}
-HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-180}
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-360}
 [[ ${HEALTH_ATTEMPTS} =~ ^[1-9][0-9]*$ && ${HEALTH_SLEEP_SECONDS} =~ ^[0-9]+$ && ${HEALTH_TIMEOUT_SECONDS} =~ ^[1-9][0-9]*$ ]] || exit 1
 
+diagnose_backend_failure() {
+  local container=$1 expected_revision=$2
+  echo "=== Pre-rollback diagnostics for ${container} (expected revision: ${expected_revision}) ===" >&2
+  docker inspect --format='{{json .State}}' "${container}" 2>&1 | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+try:
+    state = json.loads(raw)
+except Exception:
+    print(f"docker_state_raw={raw[:500]}")
+    sys.exit(0)
+health = state.get("Health") or {}
+logs = health.get("Log") or []
+summary = {
+    "status": state.get("Status"),
+    "running": state.get("Running"),
+    "oomKilled": state.get("OOMKilled"),
+    "exitCode": state.get("ExitCode"),
+    "startedAt": state.get("StartedAt"),
+    "healthStatus": health.get("Status"),
+    "failingStreak": health.get("FailingStreak"),
+    "recentHealthChecks": [
+        {
+            "start": item.get("Start"),
+            "exitCode": item.get("ExitCode"),
+            "output": (item.get("Output") or "").strip()[:300],
+        }
+        for item in logs[-3:]
+    ],
+}
+print("docker_state=" + json.dumps(summary, ensure_ascii=False))
+' >&2 || true
+  local path response
+  for path in /actuator/health /actuator/health/readiness /actuator/info; do
+    response=$(docker exec "${container}" curl -sS --max-time 5 -w '\nHTTP_STATUS=%{http_code}' "http://localhost:8080${path}" 2>&1 || true)
+    printf 'actuator %s => %s\n' "${path}" "$(printf '%s' "${response}" | tr '\n' ' ' | cut -c1-400)" >&2
+  done
+  echo "--- ${container} recent startup logs (last 80 lines) ---" >&2
+  docker logs --tail=80 "${container}" 2>&1 | tail -n 80 >&2 || true
+  echo "=== End diagnostics for ${container} ===" >&2
+}
+
 wait_for_backend() {
-  local revision=$1 attempt deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  local revision=$1 attempt started=$SECONDS deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   for ((attempt=0; attempt<HEALTH_ATTEMPTS; attempt++)); do
     (( SECONDS < deadline )) || break
     if [[ $(docker inspect --format='{{.State.Health.Status}}' boardbuddy-backend 2>/dev/null) == healthy ]] &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health/readiness | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/info | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("revision") != sys.argv[1])' "${revision}" 2>/dev/null; then
+      echo "==> Backend healthy, ready, and serving revision ${revision} after $((SECONDS - started))s."
       return 0
     fi
     sleep "${HEALTH_SLEEP_SECONDS}"
   done
-  echo 'ERROR: Backend health/readiness/revision checks failed; inspect application logs on the host.' >&2
+  echo "ERROR: Backend health/readiness/revision checks failed after $((SECONDS - started))s; collecting diagnostics before rollback." >&2
+  diagnose_backend_failure boardbuddy-backend "${revision}"
   return 1
 }
 
@@ -75,7 +120,20 @@ ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
 PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_REVISION=$(docker exec boardbuddy-backend sh -lc 'printf %s "$APP_REVISION"')
+prepare_deployment_disk "${PREVIOUS_BACKEND_IMAGE_ID}"
 wait_for_backend "${PREVIOUS_BACKEND_REVISION}"
+docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "boardbuddy-backend-rollback:${ENV_NAME}"
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Pre-pull cleanup was incomplete.' >&2
+require_deployment_disk_space
+
+# Pull before touching the deployment files. A full disk during a pull
+# must not leave rollback dependent on rewriting those files.
+echo "==> Pulling target image..."
+printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+unset GHCR_AUTH_TOKEN
+docker pull "${TARGET_IMAGE}"
+require_deployment_disk_space
+
 cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
 cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
 
@@ -110,14 +168,6 @@ trap rollback_on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 cp "${INCOMING_COMPOSE}" docker-compose.yml
-# Retain the known previous image without pruning tagged rollback images.
-docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "boardbuddy-backend-rollback:${ENV_NAME}"
-
-# 1. Pull immutable image
-echo "==> Pulling target image..."
-printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
-unset GHCR_AUTH_TOKEN
-docker pull "${TARGET_IMAGE}"
 
 # 2. Keep non-secret environment routing aligned with the branch.
 case "${ENV_NAME}" in
@@ -269,7 +319,6 @@ docker compose up -d --no-deps --no-build boardbuddy-backend
 RUNNING_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
 [[ ${RUNNING_IMAGE} == "${TARGET_IMAGE}" ]] || { echo 'ERROR: Backend image mismatch.' >&2; exit 1; }
 wait_for_backend "${APP_REVISION}"
-# Preserve previous tagged images needed by rollback.
-docker image prune -f --filter "until=72h" || true
 DEPLOY_SUCCEEDED=1
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Post-deploy cleanup was incomplete.' >&2
 echo '==> Deployment completed successfully.'

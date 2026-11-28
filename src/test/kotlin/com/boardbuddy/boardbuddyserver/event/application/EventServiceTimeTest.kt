@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import org.mockito.kotlin.mock
 import org.mockito.Mock
 import org.mockito.junit.jupiter.MockitoExtension
 import java.time.Clock
@@ -30,6 +31,7 @@ class EventServiceTimeTest {
         private val SEOUL = ZoneId.of("Asia/Seoul")
     }
 
+    @Mock lateinit var collaboration: EventCrewCollaborationService
     @Mock lateinit var accountRepository: AccountRepository
     @Mock lateinit var crewMembershipRepository: CrewMembershipRepository
     @Mock lateinit var organizerGroupService: OrganizerGroupService
@@ -69,7 +71,11 @@ class EventServiceTimeTest {
             participantRepository,
             allowedCrewRepository,
             participantConsentRepository,
-            consentService
+            consentService,
+            collaboration,
+            mock(),
+            mock(),
+            mock()
         )
     }
 

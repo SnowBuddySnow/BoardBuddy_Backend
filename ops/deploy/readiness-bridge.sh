@@ -8,9 +8,9 @@ CANDIDATE_PORT=8081
 CANDIDATE=boardbuddy-backend-candidate
 CADDY_CONFIG_PATH=${CADDY_CONFIG_PATH:-/etc/caddy/Caddyfile}
 CADDY_ADMIN_URL=${CADDY_ADMIN_URL:-http://127.0.0.1:2019}
-HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-60}
+HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-120}
 HEALTH_SLEEP_SECONDS=${HEALTH_SLEEP_SECONDS:-3}
-HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-180}
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-360}
 DRAIN_SECONDS=${DRAIN_SECONDS:-5}
 
 proxy_route() {
@@ -34,15 +34,53 @@ container_ready() {
     docker exec "${container}" curl -fsS --max-time 5 http://localhost:8080/actuator/info | json_revision "${revision}"
 }
 
+diagnose_container_failure() {
+  local container=$1 expected_revision=$2
+  echo "=== Pre-rollback diagnostics for ${container} (expected revision: ${expected_revision}) ===" >&2
+  docker inspect --format='{{json .State}}' "${container}" 2>&1 | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+try:
+    state = json.loads(raw)
+except Exception:
+    print(f"docker_state_raw={raw[:500]}")
+    sys.exit(0)
+health = state.get("Health") or {}
+logs = health.get("Log") or []
+summary = {
+    "status": state.get("Status"),
+    "running": state.get("Running"),
+    "oomKilled": state.get("OOMKilled"),
+    "exitCode": state.get("ExitCode"),
+    "healthStatus": health.get("Status"),
+    "failingStreak": health.get("FailingStreak"),
+    "recentHealthChecks": [
+        {"start": item.get("Start"), "exitCode": item.get("ExitCode"), "output": (item.get("Output") or "").strip()[:300]}
+        for item in logs[-3:]
+    ],
+}
+print("docker_state=" + json.dumps(summary, ensure_ascii=False))
+' >&2 || true
+  local path response
+  for path in /actuator/health /actuator/health/readiness /actuator/info; do
+    response=$(docker exec "${container}" curl -sS --max-time 5 -w '\nHTTP_STATUS=%{http_code}' "http://localhost:8080${path}" 2>&1 || true)
+    printf 'actuator %s => %s\n' "${path}" "$(printf '%s' "${response}" | tr '\n' ' ' | cut -c1-400)" >&2
+  done
+  echo "--- ${container} recent startup logs (last 80 lines) ---" >&2
+  docker logs --tail=80 "${container}" 2>&1 | tail -n 80 >&2 || true
+  echo "=== End diagnostics for ${container} ===" >&2
+}
+
 wait_ready() {
-  local container=$1 revision=$2 attempt deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  local container=$1 revision=$2 attempt started=$SECONDS deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   for ((attempt=0; attempt<HEALTH_ATTEMPTS; attempt++)); do
     (( SECONDS < deadline )) || break
     if container_ready "${container}" "${revision}"; then return 0; fi
     if [[ $(docker inspect --format='{{.State.Health.Status}}' "${container}" 2>/dev/null) == unhealthy ]]; then break; fi
     sleep "${HEALTH_SLEEP_SECONDS}"
   done
-  echo "ERROR: ${container} failed health/readiness/revision checks; inspect its logs on the host." >&2
+  echo "ERROR: ${container} failed health/readiness/revision checks after $((SECONDS - started))s; collecting diagnostics before rollback." >&2
+  diagnose_container_failure "${container}" "${revision}"
   return 1
 }
 

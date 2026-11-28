@@ -1,6 +1,6 @@
 variable "allow_destructive" {
   type    = bool
-  default = false
+  default = true
 }
 
 diff {
