@@ -80,7 +80,7 @@ class SeasonStayIntegrationTest {
         assertThat(updated.remainingNights).isEqualTo(7)
         val registered = passes.summary(bob.id!!,crew.id!!,bob.id!!)
         assertThat(registered.startsOn).isEqualTo(LocalDate.of(2026,10,1))
-        assertThat(registered.endsOn).isEqualTo(LocalDate.of(2027,5,31))
+        assertThat(registered.endsOn).isEqualTo(LocalDate.of(2027,3,31))
         // Bob is updated before Alice; her quota rejection must roll back both writes.
         assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(totalNights=1)) }
             .isInstanceOf(IllegalArgumentException::class.java)
@@ -97,7 +97,7 @@ class SeasonStayIntegrationTest {
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"10박권\",\"totalNights\":10}"))
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.startsOn").value("2026-10-01"))
-            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.endsOn").value("2027-05-31"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.endsOn").value("2027-03-31"))
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(path)
             .header("Authorization","Bearer ${jwt.generateAccessToken(applicant.id!!)}")
             .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{\"name\":\"풀상주권\",\"totalNights\":null}"))
@@ -116,7 +116,7 @@ class SeasonStayIntegrationTest {
             SeasonPassService.PassCommand("이전 이용권",LocalDate.of(2026,10,1),today.minusDays(1),5))
         val renewed = passes.update(manager.id!!,crew.id!!,legacy.id!!,SeasonPassService.PassCommand(name="5박권",totalNights=5))
         assertThat(renewed.startsOn).isEqualTo(today)
-        assertThat(renewed.endsOn).isEqualTo(LocalDate.of(2027,5,31))
+        assertThat(renewed.endsOn).isEqualTo(LocalDate.of(2027,3,31))
     }
 
     @Test fun directorySearchBalancesAndHistoryAreBoundedAndCrewPrivate() {
