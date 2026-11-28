@@ -6,6 +6,8 @@ from pathlib import Path
 import signal
 import sys
 
+from fake_deploy_storage import handle_storage
+
 path = Path(os.environ['RELEASE_TEST_STATE'])
 state = json.loads(path.read_text())
 args = sys.argv[1:]
@@ -51,6 +53,7 @@ if name == 'atlas':
         finish(code=30)
     state['applied'] = True
     finish()
+handle_storage(name, args, state, 'sha256:old', finish, event)
 assert name == 'docker', name
 if args[0] == 'inspect':
     fmt = next(value.split('=', 1)[1] for value in args if value.startswith('--format='))
@@ -81,13 +84,10 @@ if args[0] == 'inspect':
     raise AssertionError(fmt)
 if args[0] == 'logs':
     finish('2026-11-28T07:43:35Z INFO Starting BoardBuddyServerApplicationKt')
-if args[0] in ['tag', 'pull']:
+if args[0] == 'tag':
     finish()
 if args[0] == 'login':
     sys.stdin.read()
-    finish()
-if args[0] == 'image':
-    assert '-af' not in args
     finish()
 if args[0] == 'exec':
     command = ' '.join(args[2:])

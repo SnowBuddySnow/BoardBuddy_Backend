@@ -6,6 +6,8 @@ from pathlib import Path
 import signal
 import sys
 
+from fake_deploy_storage import handle_storage
+
 path = Path(os.environ['RELEASE_TEST_STATE'])
 s = json.loads(path.read_text())
 args = sys.argv[1:]
@@ -69,6 +71,7 @@ if name=='curl':
     revision=s['revision'] if s['proxy']==8080 else s['candidate_revision']
     assert (s['proxy']==8080 and health('boardbuddy-backend')=='healthy') or (s['proxy']==8081 and s['candidate'])
     finish(json.dumps({'revision':revision}))
+handle_storage(name, args, s, 'sha256:old-image', finish, event)
 if name!='docker': raise AssertionError(name)
 
 if args[0]=='inspect':
@@ -92,12 +95,6 @@ if args[0]=='inspect':
 if args[0]=='logs': finish('2026-11-28T07:43:35Z INFO Starting BoardBuddyServerApplicationKt')
 if args[0]=='tag': event('tag_preserved'); finish()
 if args[0]=='login': sys.stdin.read(); finish()
-if args[0]=='pull': event('image_pulled'); finish()
-if args[0]=='image':
-    if args[1]=='prune':
-        assert '-af' not in args
-        event('dangling_cleanup')
-    finish()
 if args[0] in ['stop','rm']:
     assert args[-1]=='boardbuddy-backend-candidate'
     assert s['proxy']==8080 and health('boardbuddy-backend')=='healthy', 'Cannot stop the serving bridge'
