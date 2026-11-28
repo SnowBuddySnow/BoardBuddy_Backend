@@ -1,5 +1,6 @@
 """Model disk headroom and the Docker resources used by deployment tests."""
 import os
+import signal
 from pathlib import Path
 
 REPOSITORY = 'ghcr.io/snowbuddysnow/boardbuddy-backend'
@@ -49,6 +50,8 @@ def handle_storage(command, args, state, previous_id, finish, event):
     if args[0] == 'volume':
         assert args == ['volume', 'prune', '--force'], args
         event('anonymous_volume_cleanup')
+        if scenario == 'interrupt_post_deploy_cleanup' and 'candidate_stop' in state['events']:
+            os.kill(os.getppid(), signal.SIGTERM)
         finish()
     if args[0] != 'image':
         return

@@ -121,6 +121,16 @@ class ReleaseTest(unittest.TestCase):
                 self.assertNotIn('canonical_rollback',s['events'])
                 self.assertIn(s['new'],(host/'.env').read_text())
 
+    def test_post_deploy_cleanup_interrupt_preserves_the_completed_release(self):
+        result,s,host,_,_=self.deploy('interrupt_post_deploy_cleanup')
+        self.assertEqual(result.returncode,143,result.stdout+result.stderr)
+        self.assertNotIn('candidate cleanup is incomplete',result.stderr)
+        self.assertNotIn('canonical_rollback',s['events'])
+        self.assertEqual(s['proxy'],8080)
+        self.assertEqual(s['revision'],s['new'])
+        self.assertFalse(s['candidate'])
+        self.assertIn(s['new'],(host/'.env').read_text())
+
     def test_failed_rollback_keeps_the_healthy_serving_bridge(self):
         result,s,_,_,_=self.deploy('rollback_unhealthy')
         self.assertNotEqual(result.returncode,0); self.assertEqual(s['proxy'],8081); self.assertTrue(s['candidate'])

@@ -236,6 +236,6 @@ cd "${DEPLOY_DIR}"
 # Background jobs only run on the canonical backend, never on the HTTP bridge.
 bridge_upgrade
 
-cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Post-deploy cleanup was incomplete.' >&2
 DEPLOY_SUCCEEDED=1
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Post-deploy cleanup was incomplete.' >&2
 echo "==> Deployment completed successfully."
