@@ -31,8 +31,42 @@ env:
   TEMURIN_CI_VERSION: '25.0.5+100000002.0.LTS'
 
 jobs:
+  validation-plan:
+    name: Plan Backend Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      reuse_run: ${{ steps.plan.outputs.reuse_run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Look for successful validation of the checked out tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          REUSE_ALLOWED: ${{ github.event_name == 'push' || (github.base_ref == 'main' && github.head_ref == 'develop' && github.event.pull_request.head.repo.id == github.repository_id) }}
+        run: |
+          tree="$(git rev-parse HEAD^{tree})"
+          reuse_run=
+          if [[ "$REUSE_ALLOWED" == true ]]; then
+            reuse_run="$(python3 ops/test/find-verified-backend-tree.py \
+              "$GITHUB_REPOSITORY" "$REPOSITORY_ID" "$GITHUB_RUN_ID" "$tree")"
+          fi
+          {
+            echo "tree=$tree"
+            echo "reuse_run=$reuse_run"
+          } >> "$GITHUB_OUTPUT"
+
   unit:
     name: Backend Unit Tests
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -55,6 +89,8 @@ jobs:
 
   integration:
     name: Backend Integration Tests
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -64,7 +100,7 @@ jobs:
           distribution: temurin
           java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
-      - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification
+      - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification -PintegrationForks=2
       - name: Upload integration test results and coverage
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,6 +113,8 @@ jobs:
 
   browser:
     name: BoardBuddy Full-Stack Browser Test
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -119,6 +157,8 @@ jobs:
 
   verify:
     name: Backend Schema and Operations
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,9 +186,9 @@ jobs:
         run: |
           while IFS= read -r -d '' script; do bash -n "$script"; done < <(find ops -type f -name '*.sh' -print0)
           bash ops/test/school-email-env-test.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/test -p 'test_backend_validation.py' -v
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
       - name: Test Readiness Handoff and Recovery
         run: |
@@ -169,9 +209,44 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/backup/test -p 'test_*.py' -v
           PYTHONDONTWRITEBYTECODE=1 python3 ops/backup/test/restore-drill-integration.py
 
+  validation:
+    name: Backend Validation
+    needs: [validation-plan, unit, integration, browser, verify]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful validation or reusable evidence
+        env:
+          PLAN_RESULT: ${{ needs.validation-plan.result }}
+          REUSE_RUN: ${{ needs.validation-plan.outputs.reuse_run }}
+          TREE: ${{ needs.validation-plan.outputs.tree }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          test "$PLAN_RESULT" = success
+          if [[ -n "$REUSE_RUN" ]]; then
+            printf 'Reused successful backend validation for Git tree `%s` from [%s](%s/%s/actions/runs/%s).\n' \
+              "$TREE" "$REUSE_RUN" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$REUSE_RUN" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$UNIT_RESULT $INTEGRATION_RESULT $BROWSER_RESULT $VERIFY_RESULT" = 'success success success success'
+          printf '%s\n' "$TREE" > verified-tree.txt
+      - name: Record the tree that passed all checks
+        if: needs.validation-plan.outputs.reuse_run == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verified-tree-${{ needs.validation-plan.outputs.tree }}
+          path: verified-tree.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   deploy:
     name: Build & Deploy
-    needs: [unit, integration, browser, verify]
+    needs: validation
     permissions:
       contents: read
       packages: write

@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Temurin JDK 25.0.5.1+2 or a newer Java 25 security update, selected with `JAVA_HOME`.
-- Docker running locally for Testcontainers' disposable MySQL 8.4 instances.
+- Docker running locally for Testcontainers' disposable MySQL 8.4 server.
 - Network access for the first dependency/image download.
 
 The application uses MySQL and Atlas, not the old H2 console or legacy `server/` project.
@@ -22,6 +22,10 @@ Run commands from this repository. Do not copy production `.env` values into tes
 transaction, database constraint and concurrency tests. Existing H2 slices also run in the
 integration task.
 
+Each Gradle test worker starts one disposable MySQL server and creates a separate database for
+each test class. CI uses two parallel workers for integration tests. To reproduce this locally,
+run `./gradlew jacocoIntegrationTestCoverageVerification -PintegrationForks=2`.
+
 Focused examples:
 
 ```sh
@@ -32,6 +36,10 @@ Focused examples:
 Find HTML test reports under `build/reports/tests/`, JUnit XML under `build/test-results/`, and
 JaCoCo line and branch coverage under `build/reports/jacoco/`. CI uploads those reports per suite.
 Run `./gradlew check` to enforce the unit and integration coverage floors in `build.gradle`.
+Pushes to `develop` and `main`, and promotion PRs from the repository's `develop` to `main`, can
+reuse all four successful checks from the same workflow for an identical checked-out Git tree.
+The validation summary links to the original run. Feature PRs, changed trees, and missing or
+expired evidence run every check. Build and deployment still run on qualifying pushes.
 
 ## Full-stack browser test
 

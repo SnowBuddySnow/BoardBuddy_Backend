@@ -26,7 +26,6 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDay
 import org.assertj.core.api.Assertions.assertThat
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import com.boardbuddy.boardbuddyserver.support.concurrentRequests
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -54,10 +53,6 @@ class ReservationAndGuestApiIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 
     @Autowired private lateinit var mockMvc: MockMvc

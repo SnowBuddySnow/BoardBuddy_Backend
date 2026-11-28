@@ -91,6 +91,7 @@ tasks.named('test') {
 }
 
 def runBrowserE2e = providers.gradleProperty('browserE2e').isPresent()
+def integrationForks = providers.gradleProperty('integrationForks').map { it.toInteger() }.orElse(1)
 
 def integrationTest = tasks.register('integrationTest', Test) {
     description = 'Runs the Spring integration tests.'
@@ -108,6 +109,7 @@ def integrationTest = tasks.register('integrationTest', Test) {
         }
     }
     maxHeapSize = '2g'
+    maxParallelForks = runBrowserE2e ? 1 : integrationForks.get()
     systemProperty 'spring.test.context.cache.maxSize', '4'
     // The browser suite builds an external Web checkout whose contents can change between runs.
     outputs.upToDateWhen { !runBrowserE2e }

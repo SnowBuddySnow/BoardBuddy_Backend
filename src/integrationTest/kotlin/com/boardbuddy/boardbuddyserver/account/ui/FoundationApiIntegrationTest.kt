@@ -33,7 +33,6 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDay
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.AfterAll
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -563,9 +562,5 @@ class FoundationApiIntegrationTest {
             registry.add("boardbuddy.web.allowed-origins") { "https://stg.boardbuddy.kr" }
             mysql.register(registry)
         }
-
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 }

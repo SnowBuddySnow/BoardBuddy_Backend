@@ -26,7 +26,6 @@ class SignupSchoolEmailIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("signup_email")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun close() = mysql.close()
     }
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var jwt: FoundationJwtService

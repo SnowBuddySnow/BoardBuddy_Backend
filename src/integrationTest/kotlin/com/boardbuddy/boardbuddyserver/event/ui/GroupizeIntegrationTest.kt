@@ -15,7 +15,6 @@ import com.boardbuddy.boardbuddyserver.event.domain.*
 import com.boardbuddy.boardbuddyserver.event.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.*
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -343,6 +342,5 @@ class GroupizeIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("groupize")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
 }

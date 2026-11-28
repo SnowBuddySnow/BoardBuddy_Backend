@@ -7,7 +7,6 @@ import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -30,7 +29,6 @@ class RefreshTokenIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("refresh_tokens")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
     @Autowired lateinit var accounts: AccountRepository
     @Autowired lateinit var refresh: RefreshTokenService

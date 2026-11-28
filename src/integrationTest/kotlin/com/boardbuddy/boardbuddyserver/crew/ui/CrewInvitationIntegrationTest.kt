@@ -9,7 +9,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.*
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -37,7 +36,6 @@ class CrewInvitationIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("crew_invitations")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
     @Autowired lateinit var accounts: AccountRepository
     @Autowired lateinit var crews: CoreCrewRepository
