@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 WORKFLOW_PATH = ".github/workflows/ci-cd.yml"
+RELEASE_BRANCHES = {"develop", "main"}
 
 
 def github_json(endpoint, *query):
@@ -30,9 +31,13 @@ def find_verified_run(repository, repository_id, current_run, tree):
                 or not isinstance(run_id, int) or run_id == current_run):
             continue
         run = github_json(f"{api}/runs/{run_id}")
+        commit = run.get("head_commit") or {}
+        head = run.get("head_sha")
+        # GitHub records the actual pushed tree independently of the artifact name.
         if (run["path"] == WORKFLOW_PATH and run["status"] == "completed" and run["conclusion"] == "success"
-                and run["event"] in {"pull_request", "push"}
-                and run["head_repository"]["id"] == repository_id):
+                and run["event"] == "push" and run["head_branch"] in RELEASE_BRANCHES
+                and run["head_repository"]["id"] == repository_id
+                and head and commit.get("id") == head and commit.get("tree_id") == tree):
             jobs = github_json(f"{api}/runs/{run_id}/attempts/{run['run_attempt']}/jobs", "per_page=30")
             validation_jobs = {"Backend Unit Tests", "Backend Integration Tests",
                                "BoardBuddy Full-Stack Browser Test", "Backend Schema and Operations",

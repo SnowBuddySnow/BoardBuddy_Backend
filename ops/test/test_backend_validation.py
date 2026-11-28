@@ -9,6 +9,7 @@ find_verified_run = LOOKUP["find_verified_run"]
 
 REPOSITORY = "example/backend"
 TREE = "a" * 40
+HEAD = "c" * 40
 ARTIFACT = {
     "name": f"backend-verified-tree-{TREE}",
     "expired": False,
@@ -18,7 +19,10 @@ RUN = {
     "path": ".github/workflows/ci-cd.yml",
     "status": "completed",
     "conclusion": "success",
-    "event": "pull_request",
+    "event": "push",
+    "head_branch": "develop",
+    "head_sha": HEAD,
+    "head_commit": {"id": HEAD, "tree_id": TREE},
     "head_repository": {"id": 1},
     "run_attempt": 2,
 }
@@ -45,7 +49,20 @@ class VerifiedBackendTreeTest(unittest.TestCase):
             return find_verified_run(REPOSITORY, 1, 9, TREE)
 
     def test_exact_tree_with_all_checks_passed_is_reused(self):
-        self.assertEqual(self.lookup(), 8)
+        for branch in ("develop", "main"):
+            with self.subTest(branch=branch):
+                self.assertEqual(self.lookup(run={**RUN, "head_branch": branch}), 8)
+
+    def test_pull_request_and_feature_push_cannot_supply_release_evidence(self):
+        for changes in ({"event": "pull_request"}, {"head_branch": "feature"}):
+            with self.subTest(changes=changes):
+                self.assertIsNone(self.lookup(run={**RUN, **changes}))
+
+    def test_matching_artifact_name_cannot_override_github_commit_metadata(self):
+        for commit in ({"id": HEAD, "tree_id": "b" * 40}, {"id": "d" * 40, "tree_id": TREE}, None):
+            with self.subTest(commit=commit):
+                self.assertIsNone(self.lookup(run={**RUN, "head_commit": commit}))
+        self.assertIsNone(self.lookup(run={**RUN, "head_sha": None, "head_commit": {"tree_id": TREE}}))
 
     def test_different_tree_or_expired_result_runs_checks(self):
         for overrides in ({"name": "backend-verified-tree-" + "b" * 40}, {"expired": True}):

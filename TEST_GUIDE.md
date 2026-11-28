@@ -39,9 +39,11 @@ Find HTML test reports under `build/reports/tests/`, JUnit XML under `build/test
 JaCoCo line and branch coverage under `build/reports/jacoco/`. CI uploads those reports per suite.
 Run `./gradlew check` to enforce the unit and integration coverage floors in `build.gradle`.
 Pushes to `develop` and `main`, and promotion PRs from the repository's `develop` to `main`, can
-reuse all four successful checks from the same workflow for an identical checked-out Git tree.
-The validation summary links to the original run. Feature PRs, changed trees, and missing or
-expired evidence run every check. Build and deployment still run on qualifying pushes.
+reuse all four checks from a successful push run on `develop` or `main`. GitHub's run metadata
+must identify the same Git tree as the checkout. Feature PRs, changed trees, and missing or
+expired evidence run every check. The validation summary links to the original run.
+If required checks are configured, require `Backend Validation`. It collects all test results or
+the qualifying push evidence. Build and deployment still run on qualifying pushes.
 
 ## Full-stack browser test
 
