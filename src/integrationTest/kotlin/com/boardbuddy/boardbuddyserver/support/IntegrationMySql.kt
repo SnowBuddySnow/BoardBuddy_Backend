@@ -3,7 +3,7 @@ package com.boardbuddy.boardbuddyserver.support
 import org.springframework.core.io.ClassPathResource
 import org.springframework.jdbc.datasource.init.ScriptUtils
 import org.springframework.test.context.DynamicPropertyRegistry
-import org.testcontainers.containers.MySQLContainer
+import org.testcontainers.mysql.MySQLContainer
 import java.nio.file.Path
 import java.sql.DriverManager
 import java.util.UUID
@@ -13,7 +13,7 @@ class IntegrationMySql(
     private val label: String,
     private val environment: (String) -> String? = System::getenv
 ) {
-    private class Configuration(val url: String, val password: String)
+    private class Configuration(val url: String, val username: String, val password: String)
     private val scripts = listOf("10_identity.sql", "20_organization.sql", "30_events.sql",
         "40_reservations.sql", "50_notifications.sql").map { "db/schema/$it" }
 
@@ -30,8 +30,8 @@ class IntegrationMySql(
 
     private val configuration by lazy {
         require(label.matches(Regex("[a-z0-9_]+"))) { "Invalid test database label" }
-        // MySQL database identifiers are limited to 64 characters. Keep all 32 UUID digits.
-        val name = "bb_test_${label.take(23)}_${UUID.randomUUID().toString().replace("-", "")}"
+        // Keep the full UUID within MySQL's 64-character limit. Alphanumeric names are literal in GRANT.
+        val name = "bbtest${label.replace("_", "").take(26)}${UUID.randomUUID().toString().replace("-", "")}"
         val portText = environment("BOARD_BUDDY_TEST_MYSQL_PORT")
         val directoryText = environment("BOARD_BUDDY_TEST_MYSQL_DIRECTORY")
         val password = environment("BOARD_BUDDY_TEST_MYSQL_PASSWORD")
@@ -54,9 +54,9 @@ class IntegrationMySql(
         }
     }
 
-    private fun initializeDatabase(base: String, name: String, password: String, directory: Path? = null): Configuration {
+    private fun initializeDatabase(base: String, name: String, rootPassword: String, directory: Path? = null): Configuration {
         val options = "?serverTimezone=Asia/Seoul&characterEncoding=UTF-8&allowPublicKeyRetrieval=true&useSSL=false"
-        DriverManager.getConnection(base + options, "root", password).use { connection ->
+        DriverManager.getConnection(base + options, "root", rootPassword).use { connection ->
             connection.createStatement().use { statement ->
                 if (directory != null) {
                     statement.executeQuery("SELECT @@datadir, VERSION()").use { result ->
@@ -71,16 +71,22 @@ class IntegrationMySql(
             }
         }
         val url = base + name + options
-        DriverManager.getConnection(url, "root", password).use { connection ->
+        val username = "bb" + name.takeLast(30)
+        val password = UUID.randomUUID().toString()
+        DriverManager.getConnection(url, "root", rootPassword).use { connection ->
             scripts.forEach { ScriptUtils.executeSqlScript(connection, ClassPathResource(it)) }
+            connection.createStatement().use { statement ->
+                statement.executeUpdate("CREATE USER '$username'@'%' IDENTIFIED BY '$password'")
+                statement.executeUpdate("GRANT ALL PRIVILEGES ON `$name`.* TO '$username'@'%'")
+            }
         }
-        return Configuration(url, password)
+        return Configuration(url, username, password)
     }
 
     fun register(registry: DynamicPropertyRegistry) {
         val config = configuration
         registry.add("spring.datasource.url") { config.url }
-        registry.add("spring.datasource.username") { "root" }
+        registry.add("spring.datasource.username") { config.username }
         registry.add("spring.datasource.password") { config.password }
         registry.add("spring.datasource.driver-class-name") { "com.mysql.cj.jdbc.Driver" }
         registry.add("spring.jpa.hibernate.ddl-auto") { "validate" }
