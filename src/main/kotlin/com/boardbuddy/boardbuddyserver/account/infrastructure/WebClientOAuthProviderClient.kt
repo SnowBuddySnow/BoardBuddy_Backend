@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.account.infrastructure
 import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.fasterxml.jackson.annotation.JsonProperty
+import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Component
 import org.springframework.util.LinkedMultiValueMap
@@ -16,6 +17,7 @@ class WebClientOAuthProviderClient(
     private val webClientBuilder: WebClient.Builder,
     private val authProperties: FoundationAuthProperties
 ) : OAuthProviderClient {
+    private val log = LoggerFactory.getLogger(javaClass)
 
     override fun exchangeAuthorizationCode(
         provider: SocialLoginProvider,
@@ -64,24 +66,48 @@ class WebClientOAuthProviderClient(
             add("state", normalizedState)
         }
 
-        val tokenResponse = try {
+        val response = try {
             webClientBuilder.build()
                 .post()
                 .uri(tokenUri)
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(BodyInserters.fromFormData(form))
                 .retrieve()
-                .bodyToMono(NaverTokenResponse::class.java)
+                .toEntity(NaverTokenResponse::class.java)
                 .block()
         } catch (ex: WebClientResponseException) {
+            val error = try {
+                ex.getResponseBodyAs(NaverTokenResponse::class.java)
+            } catch (_: RuntimeException) {
+                null
+            }
+            logNaverTokenFailure(ex.statusCode.value(), error)
             throw IllegalStateException("Naver authorization code exchange failed")
         }
 
+        val tokenResponse = response?.body
         val accessToken = tokenResponse?.accessToken?.takeIf { it.isNotBlank() }
         if (tokenResponse == null || !tokenResponse.error.isNullOrBlank() || accessToken == null) {
+            logNaverTokenFailure(response?.statusCode?.value(), tokenResponse)
             throw IllegalStateException("Naver authorization code exchange failed")
         }
         return accessToken
+    }
+
+    private fun logNaverTokenFailure(status: Int?, response: NaverTokenResponse?) {
+        val error = when (response?.error) {
+            "invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+            "unsupported_response_type", "access_denied", "server_error", "temporarily_unavailable" -> response.error
+            null, "" -> if (response == null) "missing_response" else "missing_access_token"
+            else -> "unrecognized_error"
+        }
+        val reason = when {
+            response?.errorDescription.equals("no valid data in session", ignoreCase = true) -> "no_valid_session"
+            response?.errorDescription?.contains("client secret", ignoreCase = true) == true -> "client_secret"
+            else -> "unspecified"
+        }
+        log.warn("Naver OAuth token exchange failed (providerStatus={}, providerError={}, providerReason={})",
+            status, error, reason)
     }
 
     private fun fetchKakaoUserInfo(accessToken: String): OAuthProviderUserInfo {
