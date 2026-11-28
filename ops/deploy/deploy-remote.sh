@@ -33,24 +33,68 @@ case "$(uname -m)" in
     ;;
 esac
 
-HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-60}
+HEALTH_ATTEMPTS=${HEALTH_ATTEMPTS:-120}
 HEALTH_SLEEP_SECONDS=${HEALTH_SLEEP_SECONDS:-3}
-HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-180}
+HEALTH_TIMEOUT_SECONDS=${HEALTH_TIMEOUT_SECONDS:-360}
 [[ ${HEALTH_ATTEMPTS} =~ ^[1-9][0-9]*$ && ${HEALTH_SLEEP_SECONDS} =~ ^[0-9]+$ && ${HEALTH_TIMEOUT_SECONDS} =~ ^[1-9][0-9]*$ ]] || exit 1
 
+diagnose_backend_failure() {
+  local container=$1 expected_revision=$2
+  echo "=== Pre-rollback diagnostics for ${container} (expected revision: ${expected_revision}) ===" >&2
+  docker inspect --format='{{json .State}}' "${container}" 2>&1 | python3 -c '
+import json, sys
+raw = sys.stdin.read().strip()
+try:
+    state = json.loads(raw)
+except Exception:
+    print(f"docker_state_raw={raw[:500]}")
+    sys.exit(0)
+health = state.get("Health") or {}
+logs = health.get("Log") or []
+summary = {
+    "status": state.get("Status"),
+    "running": state.get("Running"),
+    "oomKilled": state.get("OOMKilled"),
+    "exitCode": state.get("ExitCode"),
+    "startedAt": state.get("StartedAt"),
+    "healthStatus": health.get("Status"),
+    "failingStreak": health.get("FailingStreak"),
+    "recentHealthChecks": [
+        {
+            "start": item.get("Start"),
+            "exitCode": item.get("ExitCode"),
+            "output": (item.get("Output") or "").strip()[:300],
+        }
+        for item in logs[-3:]
+    ],
+}
+print("docker_state=" + json.dumps(summary, ensure_ascii=False))
+' >&2 || true
+  local path response
+  for path in /actuator/health /actuator/health/readiness /actuator/info; do
+    response=$(docker exec "${container}" curl -sS --max-time 5 -w '\nHTTP_STATUS=%{http_code}' "http://localhost:8080${path}" 2>&1 || true)
+    printf 'actuator %s => %s\n' "${path}" "$(printf '%s' "${response}" | tr '\n' ' ' | cut -c1-400)" >&2
+  done
+  echo "--- ${container} recent startup logs (last 80 lines) ---" >&2
+  docker logs --tail=80 "${container}" 2>&1 | tail -n 80 >&2 || true
+  echo "=== End diagnostics for ${container} ===" >&2
+}
+
 wait_for_backend() {
-  local revision=$1 attempt deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
+  local revision=$1 attempt started=$SECONDS deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   for ((attempt=0; attempt<HEALTH_ATTEMPTS; attempt++)); do
     (( SECONDS < deadline )) || break
     if [[ $(docker inspect --format='{{.State.Health.Status}}' boardbuddy-backend 2>/dev/null) == healthy ]] &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/health/readiness | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null &&
        docker exec boardbuddy-backend curl -fsS --max-time 5 http://localhost:8080/actuator/info | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("revision") != sys.argv[1])' "${revision}" 2>/dev/null; then
+      echo "==> Backend healthy, ready, and serving revision ${revision} after $((SECONDS - started))s."
       return 0
     fi
     sleep "${HEALTH_SLEEP_SECONDS}"
   done
-  echo 'ERROR: Backend health/readiness/revision checks failed; inspect application logs on the host.' >&2
+  echo "ERROR: Backend health/readiness/revision checks failed after $((SECONDS - started))s; collecting diagnostics before rollback." >&2
+  diagnose_backend_failure boardbuddy-backend "${revision}"
   return 1
 }
 

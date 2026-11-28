@@ -73,6 +73,13 @@ class SingleBackendReleaseTest(unittest.TestCase):
                 self.assertIn('rollback_backend', state['events'])
                 self.assertIn('restored and healthy', result.stdout)
                 self.assertEqual((host / '.env').read_text(), original_env)
+                if scenario in ['startup_failure', 'wrong_revision']:
+                    self.assertIn('Pre-rollback diagnostics for boardbuddy-backend', result.stderr)
+                    self.assertIn('docker_state=', result.stderr)
+                    self.assertIn('actuator /actuator/health =>', result.stderr)
+                    self.assertIn('actuator /actuator/health/readiness =>', result.stderr)
+                    self.assertIn('actuator /actuator/info =>', result.stderr)
+                    self.assertIn('Starting BoardBuddyServerApplicationKt', result.stderr)
 
     def test_schema_failure_preserves_the_serving_backend_without_restarting_it(self):
         result, state, host, original_env = self.deploy('schema_failure')

@@ -73,9 +73,9 @@ services:
       - backend_logs:/var/log/boardbuddy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
-      interval: 30s
+      interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 30
       start_period: 45s
     restart: unless-stopped
     networks:
