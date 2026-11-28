@@ -35,7 +35,7 @@ CREATE TABLE `school_email_domains` (
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_school_email_domains_domain` (`domain`),
+  UNIQUE KEY `uq_school_email_domains_school_domain` (`school_id`,`domain`),
   KEY `idx_school_email_domains_school` (`school_id`),
   CONSTRAINT `fk_school_email_domains_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

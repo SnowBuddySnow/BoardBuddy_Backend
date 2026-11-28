@@ -70,6 +70,26 @@ class SchoolImportServiceTest {
     }
 
     @Test
+    fun dryRunAcceptsTheSameDomainForSeparateSchools() {
+        `when`(developerAccess.isDeveloper(7L)).thenReturn(true)
+        `when`(schools.findByNameIgnoreCase("Seoul Campus")).thenReturn(Optional.empty())
+        `when`(schools.findByNameIgnoreCase("Global Campus")).thenReturn(Optional.empty())
+
+        val result = service.importSchools(
+            7L,
+            listOf(
+                SchoolImportService.SchoolInput(name = "Seoul Campus", emailDomains = listOf("hufs.ac.kr")),
+                SchoolImportService.SchoolInput(name = "Global Campus", emailDomains = listOf("@HUFS.AC.KR."))
+            ),
+            true
+        )
+
+        assertThat(result.schools.map { it.emailDomains })
+            .containsExactly(listOf("hufs.ac.kr"), listOf("hufs.ac.kr"))
+        verifyNoInteractions(domains)
+    }
+
+    @Test
     fun suppliedCodeCanOnlyAddressAnExistingSchool() {
         `when`(developerAccess.isDeveloper(7L)).thenReturn(true)
         `when`(schools.findByPublicCode("SC-1234ABCD")).thenReturn(Optional.empty())
