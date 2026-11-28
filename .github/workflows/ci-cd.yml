@@ -31,8 +31,42 @@ env:
   TEMURIN_CI_VERSION: '25.0.5+100000002.0.LTS'
 
 jobs:
+  validation-plan:
+    name: Plan Backend Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      reuse_run: ${{ steps.plan.outputs.reuse_run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: plan
+        name: Look for successful validation of the checked out tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          REUSE_ALLOWED: ${{ github.event_name == 'push' || (github.base_ref == 'main' && github.head_ref == 'develop' && format('{0}', github.event.pull_request.head.repo.id) == format('{0}', github.repository_id)) }}
+        run: |
+          tree="$(git rev-parse HEAD^{tree})"
+          reuse_run=
+          if [[ "$REUSE_ALLOWED" == true ]]; then
+            reuse_run="$(python3 ops/test/find-verified-backend-tree.py \
+              "$GITHUB_REPOSITORY" "$REPOSITORY_ID" "$GITHUB_RUN_ID" "$tree")"
+          fi
+          {
+            echo "tree=$tree"
+            echo "reuse_run=$reuse_run"
+          } >> "$GITHUB_OUTPUT"
+
   unit:
     name: Backend Unit Tests
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -53,10 +87,16 @@ jobs:
             build/reports/tests/test/
             build/reports/jacoco/test/
 
-  integration:
-    name: Backend Integration Tests
+  integration-shards:
+    name: Backend Integration Tests (${{ matrix.shard }})
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [account, event, reservation, other]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -64,19 +104,70 @@ jobs:
           distribution: temurin
           java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
-      - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification
-      - name: Upload integration test results and coverage
+      - name: Run integration test shard
+        env:
+          INTEGRATION_SHARD: ${{ matrix.shard }}
+        run: |
+          ./gradlew --no-daemon integrationTest -PintegrationShard="$INTEGRATION_SHARD"
+          test -s build/jacoco/integrationTest.exec
+      - name: Upload shard test results and coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-${{ matrix.shard }}
+          path: |
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/tests/integrationTest/
+            build/jacoco/integrationTest.exec
+          if-no-files-found: error
+      - name: Store the tested application classes
+        if: matrix.shard == 'account'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-classes
+          path: build/classes
+          if-no-files-found: error
+
+  integration:
+    name: Backend Integration Tests
+    needs: [validation-plan, integration-shards]
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require successful test shards
+        env:
+          SHARDS_RESULT: ${{ needs.integration-shards.result }}
+        run: test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
+          cache: gradle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-integration-*
+          path: build/integration-artifacts
+      - name: Verify combined integration coverage
+        run: |
+          mv build/integration-artifacts/backend-integration-classes build/classes
+          for shard in account event reservation other; do
+            test -s "build/integration-artifacts/backend-integration-$shard/jacoco/integrationTest.exec"
+          done
+          ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification jacocoIntegrationTestReport \
+            -PintegrationCoverageData=build/integration-artifacts
+      - name: Upload integration coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: backend-integration-results
-          path: |
-            build/test-results/integrationTest/TEST-*.xml
-            build/reports/tests/integrationTest/
-            build/reports/jacoco/jacocoIntegrationTestReport/
+          path: build/reports/jacoco/jacocoIntegrationTestReport
 
   browser:
     name: BoardBuddy Full-Stack Browser Test
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -119,6 +210,8 @@ jobs:
 
   verify:
     name: Backend Schema and Operations
+    needs: validation-plan
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -146,9 +239,9 @@ jobs:
         run: |
           while IFS= read -r -d '' script; do bash -n "$script"; done < <(find ops -type f -name '*.sh' -print0)
           bash ops/test/school-email-env-test.sh
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/test -p 'test_backend_validation.py' -v
           bash ops/deploy/test/smoke-test.sh
           ops/backup/test/smoke-test.sh
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/deploy/test -p 'test_*.py' -v
 
       - name: Test Readiness Handoff and Recovery
         run: |
@@ -169,9 +262,44 @@ jobs:
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/backup/test -p 'test_*.py' -v
           PYTHONDONTWRITEBYTECODE=1 python3 ops/backup/test/restore-drill-integration.py
 
+  validation:
+    name: Backend Validation
+    needs: [validation-plan, unit, integration, browser, verify]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require successful validation or reusable evidence
+        env:
+          PLAN_RESULT: ${{ needs.validation-plan.result }}
+          REUSE_RUN: ${{ needs.validation-plan.outputs.reuse_run }}
+          TREE: ${{ needs.validation-plan.outputs.tree }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          test "$PLAN_RESULT" = success
+          if [[ -n "$REUSE_RUN" ]]; then
+            printf 'Reused successful backend validation for Git tree `%s` from [%s](%s/%s/actions/runs/%s).\n' \
+              "$TREE" "$REUSE_RUN" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$REUSE_RUN" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$UNIT_RESULT $INTEGRATION_RESULT $BROWSER_RESULT $VERIFY_RESULT" = 'success success success success'
+          printf '%s\n' "$TREE" > verified-tree.txt
+      - name: Record the tree that passed all checks
+        if: github.event_name == 'push' && needs.validation-plan.outputs.reuse_run == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verified-tree-${{ needs.validation-plan.outputs.tree }}
+          path: verified-tree.txt
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   deploy:
     name: Build & Deploy
-    needs: [unit, integration, browser, verify]
+    needs: validation
     permissions:
       contents: read
       packages: write

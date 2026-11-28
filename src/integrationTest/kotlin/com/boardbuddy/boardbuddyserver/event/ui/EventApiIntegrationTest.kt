@@ -26,7 +26,6 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.RepeatedTest
 import org.junit.jupiter.api.Test
@@ -80,10 +79,6 @@ class EventApiIntegrationTest {
         fun database(registry: DynamicPropertyRegistry) {
             mysql.register(registry)
         }
-
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 
     class ScenarioClock : Clock() {

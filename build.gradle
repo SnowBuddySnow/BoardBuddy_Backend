@@ -91,6 +91,12 @@ tasks.named('test') {
 }
 
 def runBrowserE2e = providers.gradleProperty('browserE2e').isPresent()
+def integrationForks = providers.gradleProperty('integrationForks').map { it.toInteger() }.orElse(1)
+def integrationShard = providers.gradleProperty('integrationShard')
+def integrationCoverageData = providers.gradleProperty('integrationCoverageData')
+def accountTests = 'com.boardbuddy.boardbuddyserver.account.*'
+def eventTests = 'com.boardbuddy.boardbuddyserver.event.*'
+def reservationTests = 'com.boardbuddy.boardbuddyserver.reservation.*'
 
 def integrationTest = tasks.register('integrationTest', Test) {
     description = 'Runs the Spring integration tests.'
@@ -107,7 +113,30 @@ def integrationTest = tasks.register('integrationTest', Test) {
             excludeTags 'browser-e2e'
         }
     }
+    if (integrationShard.isPresent()) {
+        filter {
+            switch (integrationShard.get()) {
+                case 'account':
+                    includeTestsMatching accountTests
+                    break
+                case 'event':
+                    includeTestsMatching eventTests
+                    break
+                case 'reservation':
+                    includeTestsMatching reservationTests
+                    break
+                case 'other':
+                    excludeTestsMatching accountTests
+                    excludeTestsMatching eventTests
+                    excludeTestsMatching reservationTests
+                    break
+                default:
+                    throw new GradleException("Unknown integration test shard: ${integrationShard.get()}")
+            }
+        }
+    }
     maxHeapSize = '2g'
+    maxParallelForks = runBrowserE2e ? 1 : integrationForks.get()
     systemProperty 'spring.test.context.cache.maxSize', '4'
     // The browser suite builds an external Web checkout whose contents can change between runs.
     outputs.upToDateWhen { !runBrowserE2e }
@@ -137,21 +166,34 @@ tasks.named('jacocoTestCoverageVerification', JacocoCoverageVerification) {
 }
 
 def integrationCoverage = tasks.register('jacocoIntegrationTestReport', JacocoReport) {
-    executionData integrationTest.get()
     sourceSets sourceSets.main
+    if (integrationCoverageData.isPresent()) {
+        executionData fileTree(integrationCoverageData.get()) { include '**/*.exec' }
+        // The aggregate job downloads the classes from the tested build.
+        classDirectories.setFrom(sourceSets.main.output.classesDirs.files)
+    } else {
+        executionData integrationTest.get()
+    }
     reports {
         xml.required = true
     }
 }
 
 integrationTest.configure {
-    finalizedBy integrationCoverage
+    if (!integrationShard.isPresent()) {
+        finalizedBy integrationCoverage
+    }
 }
 
 def verifyIntegrationCoverage = tasks.register('jacocoIntegrationTestCoverageVerification', JacocoCoverageVerification) {
-    dependsOn integrationTest
-    executionData integrationTest.get()
     sourceSets sourceSets.main
+    if (integrationCoverageData.isPresent()) {
+        executionData fileTree(integrationCoverageData.get()) { include '**/*.exec' }
+        classDirectories.setFrom(sourceSets.main.output.classesDirs.files)
+    } else {
+        dependsOn integrationTest
+        executionData integrationTest.get()
+    }
     onlyIf { !runBrowserE2e }
     violationRules {
         rule {

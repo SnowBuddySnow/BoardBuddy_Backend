@@ -32,7 +32,6 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
@@ -67,9 +66,6 @@ class NonMemberEventRenewalIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 
     @Autowired private lateinit var mvc: MockMvc

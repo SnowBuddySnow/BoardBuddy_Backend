@@ -5,7 +5,6 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
@@ -31,7 +30,6 @@ class SeasonHouseAvailabilityIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("season_hold")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var accounts: AccountRepository

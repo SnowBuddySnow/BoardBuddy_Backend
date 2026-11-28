@@ -9,7 +9,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.*
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -141,7 +140,5 @@ class UserAdminCrewApplicationIntegrationTest {
         private val mysql = IntegrationMySql("developer_members")
         @JvmStatic @DynamicPropertySource
         fun properties(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 }

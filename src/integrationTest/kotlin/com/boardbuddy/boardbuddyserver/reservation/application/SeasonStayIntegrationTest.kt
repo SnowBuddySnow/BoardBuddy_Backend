@@ -29,7 +29,6 @@ class SeasonStayIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("season_stay")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
     @TestConfiguration class TimeConfig {
         @Bean @Primary fun stayClock(): Clock = Clock.fixed(Instant.parse("2026-11-15T03:00:00Z"), ZoneId.of("Asia/Seoul"))

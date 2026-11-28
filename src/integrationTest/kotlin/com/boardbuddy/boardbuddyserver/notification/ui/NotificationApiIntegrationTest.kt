@@ -12,7 +12,6 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -40,12 +39,6 @@ class NotificationApiIntegrationTest {
         @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
             mysql.register(registry)
-        }
-
-        @JvmStatic
-        @AfterAll
-        fun closeMysql() {
-            mysql.close()
         }
     }
 
