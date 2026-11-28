@@ -20,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.hibernate.SessionFactory
+import java.time.Clock
 import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -38,6 +39,10 @@ class SeasonCalendarIntegrationTest {
     @Autowired lateinit var crewService: CrewService
     @Autowired lateinit var service: ReservationBookingService
     @Autowired lateinit var emf: EntityManagerFactory
+    // The application clock (Asia/Seoul). Stay dates must follow it: the member cancel cutoff is
+    // 04:00 KST on the stay date, so a UTC-based "tomorrow" is already past it from 19:00 UTC.
+    @Autowired lateinit var clock: Clock
+    private fun tomorrow(): LocalDate = LocalDate.now(clock).plusDays(1)
 
     private fun member(crew: CoreCrew): Account {
         val account = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
@@ -50,7 +55,7 @@ class SeasonCalendarIntegrationTest {
         val crew = crews.saveAndFlush(CoreCrew(name = "Teaching opt in", status = CrewStatus.ACTIVE, dailyCapacity = 2, capacityLimited = true, reservationPeriodLimitDays = 7, crewPin = "1234", crewPinHash = "test-hash"))
         val account = member(crew)
         val other = member(crew)
-        val date = LocalDate.now().plusDays(1)
+        val date = tomorrow()
         val result = service.reserveMember(account.id!!, crew.id!!, date, stayPolicyVersion = 1)
         assertThatThrownBy { service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, true) }.isInstanceOf(IllegalStateException::class.java)
         val settings = CrewService.UpdateCrewCommand(null, null, null, null, null, null, null, null, null, teachingEnabled = true)
@@ -107,7 +112,7 @@ class SeasonCalendarIntegrationTest {
     fun simultaneousMysqlApplicationsPreserveCapacityAndPromoteFirstWaitingMember() {
         val crew = crews.saveAndFlush(CoreCrew(name = "Concurrent booking fixture", status = CrewStatus.ACTIVE, dailyCapacity = 2, capacityLimited = true, reservationPeriodLimitDays = 7, crewPin = "1234", crewPinHash = "test-hash"))
         val members = (1..10).map { member(crew) }
-        val date = LocalDate.now().plusDays(1)
+        val date = tomorrow()
         val executor = Executors.newFixedThreadPool(10)
         val gate = java.util.concurrent.CountDownLatch(1)
         try {
