@@ -26,6 +26,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Adoptium's SemVer representation of Temurin 25.0.5.1+2 (CVE-2026-114938).
+  TEMURIN_CI_VERSION: '25.0.5+100000002.0.LTS'
+
 jobs:
   unit:
     name: Backend Unit Tests
@@ -36,7 +40,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
       - run: ./gradlew --no-daemon jacocoTestCoverageVerification
       - name: Upload unit test results and coverage
@@ -58,7 +62,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
       - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification
       - name: Upload integration test results and coverage
@@ -87,7 +91,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
       - uses: actions/setup-node@v4
         with:
@@ -189,11 +193,11 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v5
 
-      - name: Set up Java 25
+      - name: Set up patched Temurin 25
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
 
       - name: Build Backend Jar

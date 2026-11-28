@@ -1,4 +1,4 @@
-FROM eclipse-temurin:25-jdk AS build
+FROM eclipse-temurin:25.0.5.1_2-jdk AS build
 
 WORKDIR /workspace
 
@@ -9,7 +9,7 @@ RUN chmod +x gradlew && ./gradlew --no-daemon dependencies
 COPY src ./src
 RUN ./gradlew --no-daemon bootJar -x test
 
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:25.0.5.1_2-jre
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- JDK 25, selected with `JAVA_HOME`; Gradle's wrapper is committed.
+- Temurin JDK 25.0.5.1+2 or a newer Java 25 security update, selected with `JAVA_HOME`.
 - Docker running locally for Testcontainers' disposable MySQL 8.4 instances.
 - Network access for the first dependency/image download.
 
