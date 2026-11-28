@@ -44,11 +44,16 @@ class EventListingService(
         if (page.isEmpty) return Listing(emptyList(), false)
         val ids = page.content.map { it.id!! }
         val parentIds = page.content.mapNotNull { it.parentEvent?.id }
-        val rootIds = page.content.map { (it.parentEvent ?: it).id!! }.distinct()
+        val crewHostedRootIds = page.content
+            .map { it.parentEvent ?: it }
+            .filter { it.hostCrew != null }
+            .mapNotNull { it.id }
+            .distinct()
         val counts = participants.occupancyForEvents(ids, GroupizeService.ACTIVE_POOL).associate { it.eventId to it.occupied }
         val guestCounts = guests.occupancy(ids, ParticipantStatus.JOINED).associate { it.eventId to it.occupied }
         val nonMemberCounts = nonMembers?.occupancy(ids, ParticipantStatus.JOINED)?.associate { it.eventId to it.occupied } ?: emptyMap()
-        val coHosts = collaboration?.acceptedCrewsByRootEventId(rootIds) ?: emptyMap()
+        val coHosts = if (crewHostedRootIds.isEmpty()) emptyMap()
+            else collaboration?.acceptedCrewsByRootEventId(crewHostedRootIds) ?: emptyMap()
         val statuses = participants.findByAccountIdAndEventIdIn(accountId, (ids + parentIds).distinct())
             .associate { it.event.id!! to it.status }
         val assigned = if (parentIds.isEmpty()) emptySet() else participants.assignedChildIds(accountId, ids).toSet()
