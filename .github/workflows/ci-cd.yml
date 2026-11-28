@@ -87,12 +87,16 @@ jobs:
             build/reports/tests/test/
             build/reports/jacoco/test/
 
-  integration:
-    name: Backend Integration Tests
+  integration-shards:
+    name: Backend Integration Tests (${{ matrix.shard }})
     needs: validation-plan
     if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [account, event, other]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -100,16 +104,65 @@ jobs:
           distribution: temurin
           java-version: ${{ env.TEMURIN_CI_VERSION }}
           cache: gradle
-      - run: ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification -PintegrationForks=2
-      - name: Upload integration test results and coverage
+      - name: Run integration test shard
+        env:
+          INTEGRATION_SHARD: ${{ matrix.shard }}
+        run: |
+          ./gradlew --no-daemon integrationTest -PintegrationShard="$INTEGRATION_SHARD"
+          test -s build/jacoco/integrationTest.exec
+      - name: Upload shard test results and coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-${{ matrix.shard }}
+          path: |
+            build/test-results/integrationTest/TEST-*.xml
+            build/reports/tests/integrationTest/
+            build/jacoco/integrationTest.exec
+          if-no-files-found: error
+      - name: Store the tested application classes
+        if: matrix.shard == 'account'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-integration-classes
+          path: build/classes
+          if-no-files-found: error
+
+  integration:
+    name: Backend Integration Tests
+    needs: [validation-plan, integration-shards]
+    if: ${{ !cancelled() && needs.validation-plan.outputs.reuse_run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require successful test shards
+        env:
+          SHARDS_RESULT: ${{ needs.integration-shards.result }}
+        run: test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.TEMURIN_CI_VERSION }}
+          cache: gradle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: backend-integration-*
+          path: build/integration-artifacts
+      - name: Verify combined integration coverage
+        run: |
+          mv build/integration-artifacts/backend-integration-classes build/classes
+          for shard in account event other; do
+            test -s "build/integration-artifacts/backend-integration-$shard/jacoco/integrationTest.exec"
+          done
+          ./gradlew --no-daemon jacocoIntegrationTestCoverageVerification jacocoIntegrationTestReport \
+            -PintegrationCoverageData=build/integration-artifacts
+      - name: Upload integration coverage report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: backend-integration-results
-          path: |
-            build/test-results/integrationTest/TEST-*.xml
-            build/reports/tests/integrationTest/
-            build/reports/jacoco/jacocoIntegrationTestReport/
+          path: build/reports/jacoco/jacocoIntegrationTestReport
 
   browser:
     name: BoardBuddy Full-Stack Browser Test
