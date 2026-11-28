@@ -8,6 +8,9 @@ After an authorized merge, follow the staging deployment to completion, verify i
 test the affected journeys before handing the result back. A production promotion to `main` is
 a separate operation and must not be inferred from a staging implementation request.
 
+When adding or reviewing backend tests or changing their CI jobs, read the
+[backend integration tests skill](skills/backend-integration-tests/SKILL.md).
+
 Before changing database schema or deployment behavior, read
 `docs/architecture-decisions/0001-atlas-without-database-views.md` and acknowledge its constraints
 in your working update.

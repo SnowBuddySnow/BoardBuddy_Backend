@@ -8,7 +8,15 @@ import java.nio.file.Path
 import java.sql.DriverManager
 import java.util.UUID
 
-/** Each test class gets a private database on its worker's disposable MySQL server. */
+/**
+ * Keep one fixture in each MySQL-backed Spring test class's companion object and
+ * register it through `@DynamicPropertySource`. The fixture initializes the Atlas
+ * schema once in a dedicated database and gives the application a database-scoped account.
+ *
+ * A worker's MySQL container and its databases live until the worker exits. Cached
+ * Spring contexts may still hold their connections after a class finishes. Keep the
+ * container and databases available and reset only scenario data between test methods.
+ */
 class IntegrationMySql(
     private val label: String,
     private val environment: (String) -> String? = System::getenv
@@ -18,8 +26,7 @@ class IntegrationMySql(
         "40_reservations.sql", "50_notifications.sql").map { "db/schema/$it" }
 
     companion object {
-        // Testcontainers removes the server when the worker exits. The DBs stay
-        // available while Spring still has their application contexts cached.
+        // Lazy startup keeps in-memory slices and native MySQL runs from starting Docker.
         private val workerMySql by lazy {
             MySQLContainer("mysql:8.4.10")
                 .withUsername("root")
