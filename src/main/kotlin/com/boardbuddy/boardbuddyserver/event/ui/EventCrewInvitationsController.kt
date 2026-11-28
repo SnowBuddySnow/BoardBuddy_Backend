@@ -4,6 +4,8 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.event.application.EventCrewCollaborationService
 import com.boardbuddy.boardbuddyserver.event.application.EventCrewCollaborationService.InvitationView
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -28,6 +30,12 @@ class EventCrewInvitationsController(private val collaboration: EventCrewCollabo
     fun respond(@CurrentAccount accountId: Long, @PathVariable eventId: Long, @PathVariable invitationId: Long,
                 @RequestBody request: RespondRequest): ApiResponse<InvitationView> =
         ApiResponse.success(200, "Event crew invitation answered", collaboration.respond(accountId, eventId, invitationId, requireNotNull(request.accept)))
+
+    @DeleteMapping("/api/dashboard/events/{eventId}/crew-invitations/{invitationId}")
+    fun cancel(@CurrentAccount accountId: Long, @PathVariable eventId: Long, @PathVariable invitationId: Long): ResponseEntity<Void> {
+        collaboration.cancel(accountId, eventId, invitationId)
+        return ResponseEntity.noContent().build()
+    }
 
     data class InviteRequest(val crewId: Long)
     data class RespondRequest(val accept: Boolean?)

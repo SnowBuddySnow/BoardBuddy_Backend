@@ -11,6 +11,12 @@ interface EventCrewInvitationRepository : JpaRepository<EventCrewInvitation, Lon
     fun findByEventIdAndStatus(eventId: Long, status: EventCrewInvitationStatus): EventCrewInvitation?
 
     @EntityGraph(attributePaths = ["crew"])
+    fun findByEventIdInAndStatus(
+        eventIds: Collection<Long>,
+        status: EventCrewInvitationStatus
+    ): List<EventCrewInvitation>
+
+    @EntityGraph(attributePaths = ["crew"])
     fun findByEventIdOrderByIdDesc(eventId: Long): List<EventCrewInvitation>
 
     @EntityGraph(attributePaths = ["event", "event.hostCrew", "crew"])

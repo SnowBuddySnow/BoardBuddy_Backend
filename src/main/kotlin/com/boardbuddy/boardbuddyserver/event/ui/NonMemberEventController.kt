@@ -1,0 +1,165 @@
+package com.boardbuddy.boardbuddyserver.event.ui
+
+import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
+import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
+import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.event.application.NonMemberEventService
+import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
+import jakarta.validation.Valid
+import jakarta.validation.constraints.NotBlank
+import jakarta.validation.constraints.Pattern
+import jakarta.validation.constraints.Size
+import org.springframework.http.CacheControl
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PatchMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+class NonMemberEventController(
+    private val service: NonMemberEventService
+) {
+    @GetMapping("/api/public/events/{eventCode}")
+    fun preview(@PathVariable eventCode: String): ResponseEntity<ApiResponse<NonMemberEventService.PublicEventPreview>> =
+        privateResponse("Public event preview", service.previewPublicEvent(eventCode))
+
+    @PostMapping("/api/public/events/{eventCode}/non-member/phone")
+    fun startApplyPhone(
+        @PathVariable eventCode: String,
+        @Valid @RequestBody request: StartPhoneRequest
+    ): ResponseEntity<ApiResponse<PhoneVerificationService.ChallengeStarted>> =
+        privateResponse("Verification code sent", service.startApplyPhoneVerification(eventCode, request.phoneNumber))
+
+    @PostMapping("/api/public/events/{eventCode}/non-member/phone/confirm")
+    fun confirmApplyPhone(
+        @PathVariable eventCode: String,
+        @Valid @RequestBody request: ConfirmPhoneRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.PhoneVerifiedResult>> =
+        privateResponse("Phone verified", service.confirmApplyPhoneVerification(eventCode, request.challengeId, request.code))
+
+    @PostMapping("/api/public/events/{eventCode}/non-member/apply")
+    fun apply(
+        @PathVariable eventCode: String,
+        @Valid @RequestBody request: ApplyRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.NonMemberReceiptView>> =
+        privateResponse(
+            "Non-member application submitted",
+            service.apply(
+                eventCode,
+                NonMemberEventService.ApplyCommand(
+                    proofToken = request.proofToken,
+                    phoneNumber = request.phoneNumber,
+                    name = request.name,
+                    schoolId = request.schoolId,
+                    schoolName = request.schoolName,
+                    crewName = request.crewName,
+                    privacyAccepted = request.privacyAccepted,
+                    privacyVersion = request.privacyVersion,
+                    consentResponses = request.consentResponses.map {
+                        NonMemberEventService.ConsentResponseInput(it.consentItemId, it.agreed, it.responseText)
+                    }
+                )
+            )
+        )
+
+    @PostMapping("/api/public/non-member-applications/lookup/phone")
+    fun startLookupPhone(
+        @Valid @RequestBody request: StartLookupRequest
+    ): ResponseEntity<ApiResponse<PhoneVerificationService.ChallengeStarted>> =
+        privateResponse("Lookup verification code sent", service.startLookupPhoneVerification(request.receiptCode, request.phoneNumber))
+
+    @PostMapping("/api/public/non-member-applications/lookup/confirm")
+    fun confirmLookupPhone(
+        @Valid @RequestBody request: ConfirmLookupRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.LookupVerifiedResult>> =
+        privateResponse("Lookup verified", service.confirmLookupPhoneVerification(request.receiptCode, request.challengeId, request.code))
+
+    @PostMapping("/api/public/non-member-applications/cancel")
+    fun cancel(
+        @Valid @RequestBody request: CancelRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.NonMemberReceiptView>> =
+        privateResponse("Application cancelled", service.cancelApplication(request.receiptCode, request.proofToken))
+
+    @GetMapping("/api/dashboard/events/{eventId}/roster")
+    fun unifiedRoster(
+        @CurrentAccount accountId: Long,
+        @PathVariable eventId: Long
+    ): ResponseEntity<ApiResponse<List<NonMemberEventService.UnifiedRosterItem>>> =
+        privateResponse("Unified event roster", service.unifiedRoster(accountId, eventId))
+
+    @PatchMapping("/api/dashboard/events/{eventId}/non-members/{receiptCode}/status")
+    fun updateNonMemberStatus(
+        @CurrentAccount accountId: Long,
+        @PathVariable eventId: Long,
+        @PathVariable receiptCode: String,
+        @RequestBody request: UpdateStatusRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.UnifiedRosterItem>> =
+        privateResponse("Non-member status updated", service.updateNonMemberStatus(accountId, eventId, receiptCode, request.status))
+
+    @PatchMapping("/api/dashboard/events/{eventId}/non-members/{receiptCode}/management")
+    fun updateNonMemberManagement(
+        @CurrentAccount accountId: Long,
+        @PathVariable eventId: Long,
+        @PathVariable receiptCode: String,
+        @Valid @RequestBody request: UpdateManagementRequest
+    ): ResponseEntity<ApiResponse<NonMemberEventService.UnifiedRosterItem>> =
+        privateResponse(
+            "Non-member management updated",
+            service.updateNonMemberManagement(accountId, eventId, receiptCode, request.paymentStatus, request.managerMemo)
+        )
+
+    private fun <T> privateResponse(message: String, data: T): ResponseEntity<ApiResponse<T>> =
+        ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(200, message, data))
+
+    data class StartPhoneRequest(@field:NotBlank @field:Size(max = 32) val phoneNumber: String)
+
+    data class ConfirmPhoneRequest(
+        @field:NotBlank @field:Size(max = 36) val challengeId: String,
+        @field:Pattern(regexp = "[0-9]{6}") val code: String
+    )
+
+    data class ConsentResponseItem(
+        val consentItemId: Long,
+        val agreed: Boolean? = null,
+        @field:Size(max = 5000) val responseText: String? = null
+    )
+
+    data class ApplyRequest(
+        @field:NotBlank @field:Size(max = 64) val proofToken: String,
+        @field:NotBlank @field:Size(max = 32) val phoneNumber: String,
+        @field:NotBlank @field:Size(max = 100) val name: String,
+        val schoolId: Long? = null,
+        @field:NotBlank @field:Size(max = 120) val schoolName: String,
+        @field:NotBlank @field:Size(max = 120) val crewName: String,
+        val privacyAccepted: Boolean = false,
+        val privacyVersion: Int = 1,
+        val consentResponses: List<@Valid ConsentResponseItem> = emptyList()
+    )
+
+    data class StartLookupRequest(
+        @field:NotBlank @field:Size(max = 11) val receiptCode: String,
+        @field:NotBlank @field:Size(max = 32) val phoneNumber: String
+    )
+
+    data class ConfirmLookupRequest(
+        @field:NotBlank @field:Size(max = 11) val receiptCode: String,
+        @field:NotBlank @field:Size(max = 36) val challengeId: String,
+        @field:Pattern(regexp = "[0-9]{6}") val code: String
+    )
+
+    data class CancelRequest(
+        @field:NotBlank @field:Size(max = 11) val receiptCode: String,
+        @field:NotBlank @field:Size(max = 64) val proofToken: String
+    )
+
+    data class UpdateStatusRequest(val status: ParticipantStatus)
+
+    data class UpdateManagementRequest(
+        val paymentStatus: PaymentStatus? = null,
+        @field:Size(max = 1000) val managerMemo: String? = null
+    )
+}
