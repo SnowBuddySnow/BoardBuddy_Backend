@@ -18,6 +18,7 @@ test -f "${INCOMING_DIR}/ops/deploy/readiness-bridge.sh"
 PROXY_HELPER="${INCOMING_DIR}/ops/deploy/caddy-upstream.py"
 test -f "${PROXY_HELPER}"
 source "${INCOMING_DIR}/ops/deploy/readiness-bridge.sh"
+source "${INCOMING_DIR}/ops/deploy/cleanup-images.sh"
 
 case "$(uname -m)" in
   x86_64|amd64) ;;
@@ -32,7 +33,7 @@ esac
 # for a complete application rollback.
 ROLLBACK_COMPOSE="${DEPLOY_DIR}/.docker-compose.yml.rollback"
 ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
-PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend 2>/dev/null || true)
+PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_REVISION=$(docker exec boardbuddy-backend sh -lc 'printf %s "$APP_REVISION"')
 case "${ENV_NAME}" in
@@ -42,10 +43,19 @@ case "${ENV_NAME}" in
 esac
 # Fail before modifying definitions, database state or traffic when the host
 # cannot safely overlap the old backend and the new candidate.
+prepare_deployment_disk "${PREVIOUS_BACKEND_IMAGE_ID}"
 bridge_preflight
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Pre-pull cleanup was incomplete.' >&2
+require_deployment_disk_space
+
+echo "==> Pulling target image..."
+printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+unset GHCR_AUTH_TOKEN
+docker pull "${TARGET_IMAGE}"
+require_deployment_disk_space
+
 cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
 cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
-cp "${INCOMING_COMPOSE}" docker-compose.yml
 
 DEPLOY_SUCCEEDED=0
 ATLAS_USER_VALUE=""
@@ -76,12 +86,7 @@ rollback_on_exit() {
 trap rollback_on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
-
-# 1. Pull immutable image
-echo "==> Pulling target image..."
-printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
-unset GHCR_AUTH_TOKEN
-docker pull "${TARGET_IMAGE}"
+cp "${INCOMING_COMPOSE}" docker-compose.yml
 
 # 2. Keep non-secret environment routing aligned with the branch.
 case "${ENV_NAME}" in
@@ -231,7 +236,6 @@ cd "${DEPLOY_DIR}"
 # Background jobs only run on the canonical backend, never on the HTTP bridge.
 bridge_upgrade
 
-# Retain tagged rollback images; do not prune every unused image by age.
-docker image prune -f --filter "until=72h" || true
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Post-deploy cleanup was incomplete.' >&2
 DEPLOY_SUCCEEDED=1
 echo "==> Deployment completed successfully."

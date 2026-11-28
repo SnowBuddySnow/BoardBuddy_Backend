@@ -24,6 +24,7 @@ INCOMING_COMPOSE="${INCOMING_DIR}/docker-compose.yml"
 test -f "${INCOMING_COMPOSE}"
 test -f "${INCOMING_DIR}/atlas.hcl"
 test -x "${INCOMING_DIR}/atlas"
+source "${INCOMING_DIR}/ops/deploy/cleanup-images.sh"
 
 case "$(uname -m)" in
   x86_64|amd64) ;;
@@ -119,7 +120,20 @@ ROLLBACK_ENV="${DEPLOY_DIR}/.env.rollback"
 PREVIOUS_BACKEND_IMAGE_ID=$(docker inspect --format='{{.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
 PREVIOUS_BACKEND_REVISION=$(docker exec boardbuddy-backend sh -lc 'printf %s "$APP_REVISION"')
+prepare_deployment_disk "${PREVIOUS_BACKEND_IMAGE_ID}"
 wait_for_backend "${PREVIOUS_BACKEND_REVISION}"
+docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "boardbuddy-backend-rollback:${ENV_NAME}"
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Pre-pull cleanup was incomplete.' >&2
+require_deployment_disk_space
+
+# Pull before touching the deployment files. A full disk during a pull
+# must not leave rollback dependent on rewriting those files.
+echo "==> Pulling target image..."
+printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+unset GHCR_AUTH_TOKEN
+docker pull "${TARGET_IMAGE}"
+require_deployment_disk_space
+
 cp "${DEPLOY_DIR}/docker-compose.yml" "${ROLLBACK_COMPOSE}"
 cp "${DEPLOY_DIR}/.env" "${ROLLBACK_ENV}"
 
@@ -154,14 +168,6 @@ trap rollback_on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 cp "${INCOMING_COMPOSE}" docker-compose.yml
-# Retain the known previous image without pruning tagged rollback images.
-docker tag "${PREVIOUS_BACKEND_IMAGE_ID}" "boardbuddy-backend-rollback:${ENV_NAME}"
-
-# 1. Pull immutable image
-echo "==> Pulling target image..."
-printf '%s\n' "${GHCR_AUTH_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
-unset GHCR_AUTH_TOKEN
-docker pull "${TARGET_IMAGE}"
 
 # 2. Keep non-secret environment routing aligned with the branch.
 case "${ENV_NAME}" in
@@ -313,7 +319,6 @@ docker compose up -d --no-deps --no-build boardbuddy-backend
 RUNNING_IMAGE=$(docker inspect --format='{{.Config.Image}}' boardbuddy-backend)
 [[ ${RUNNING_IMAGE} == "${TARGET_IMAGE}" ]] || { echo 'ERROR: Backend image mismatch.' >&2; exit 1; }
 wait_for_backend "${APP_REVISION}"
-# Preserve previous tagged images needed by rollback.
-docker image prune -f --filter "until=72h" || true
 DEPLOY_SUCCEEDED=1
+cleanup_deployment_storage "${PREVIOUS_BACKEND_IMAGE_ID}" || echo 'WARNING: Post-deploy cleanup was incomplete.' >&2
 echo '==> Deployment completed successfully.'
