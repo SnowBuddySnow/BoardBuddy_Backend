@@ -22,7 +22,12 @@ class SeasonPassService(
     private val accounts: com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository,
     private val clock: Clock
 ) {
-    companion object { const val STAY_POLICY_VERSION = 1 }
+    companion object {
+        const val STAY_POLICY_VERSION = 1
+        /** Default pass period when none is given: October 1 through March 31 of the next year. */
+        const val SEASON_START_MONTH = 10
+        const val SEASON_END_MONTH = 3
+    }
 
     fun requireManager(accountId: Long, crewId: Long) {
         if (memberships.findAllByAccountIdAndStatus(accountId, CrewMembershipStatus.ACTIVE)
@@ -81,13 +86,15 @@ class SeasonPassService(
             registered.firstOrNull { today >= it.startsOn && today <= it.endsOn }
                 ?: registered.filter { it.startsOn > today }.minByOrNull { it.startsOn }
         }
-        val seasonYear = if (today.monthValue < 6) today.year - 1 else today.year
-        val seasonStart = LocalDate.of(seasonYear, 10, 1)
+        // Reservation season: October 1 – March 31. January–March belong to the season that began the
+        // previous October; from April a new pass targets the coming season.
+        val seasonYear = if (today.monthValue <= SEASON_END_MONTH) today.year - 1 else today.year
+        val seasonStart = LocalDate.of(seasonYear, SEASON_START_MONTH, 1)
         // Legacy passes could expire mid-season. Renewal starts after that window
         // rather than overlapping it, while preserving its historical accounting.
         val afterExpired = registered.filter { it.endsOn < today }.maxOfOrNull { it.endsOn }?.plusDays(1) ?: seasonStart
         val startsOn = command.startsOn ?: existing?.startsOn ?: maxOf(seasonStart, afterExpired)
-        val endsOn = command.endsOn ?: existing?.endsOn ?: LocalDate.of(seasonYear + 1, 5, 31)
+        val endsOn = command.endsOn ?: existing?.endsOn ?: LocalDate.of(seasonYear + 1, SEASON_END_MONTH, 31)
         require(startsOn <= endsOn && endsOn <= startsOn.plusYears(1)) { "이용 기간은 1년 이내로 설정해 주세요." }
         require(registered.none { it.id != existing?.id && it.startsOn <= endsOn && it.endsOn >= startsOn }) {
             "기존 이용권과 기간이 겹칠 수 없습니다."
