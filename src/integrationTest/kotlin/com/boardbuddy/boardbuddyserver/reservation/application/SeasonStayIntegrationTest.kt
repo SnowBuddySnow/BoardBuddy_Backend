@@ -218,7 +218,8 @@ class SeasonStayIntegrationTest {
         delivery.deliver(job.id!!); delivery.deliver(job.id!!)
         val feed = notifications.feed(next.id!!,100)
         assertThat(feed.items.count { it.type == "RESERVATION_PROMOTED" }).isEqualTo(1)
-        assertThat(feed.items.single().actionUrl).isEqualTo("?view=my_reservations")
+        assertThat(feed.items.single().actionUrl).isEqualTo("?view=my_reservations&date=${today.plusDays(1)}")
+        assertThat(feed.items.single().contextDate).isEqualTo(today.plusDays(1))
         assertThat(notifications.feed(exhausted.id!!,100).items).isEmpty()
     }
 

@@ -46,7 +46,7 @@ class StayNotificationService(
                 body = "${booking.reservationDay.crew.name} · ${date.monthValue}월 ${date.dayOfMonth}일 숙박 예약" +
                     (if (promoted) "이 대기에서 확정으로 변경됐어요. " else "을 확인해 주세요. ") +
                     "자정 이후 입실해도 밤을 보내는 숙박일의 예약이 필요합니다.",
-                actionUrl = "?view=my_reservations", publishedAt = LocalDateTime.now(clock), channels = linkedSetOf(NotificationChannel.IN_APP)))
+                contextCrewId = booking.reservationDay.crew.id, contextDate = date, actionUrl = "?view=my_reservations&date=$date", publishedAt = LocalDateTime.now(clock), channels = linkedSetOf(NotificationChannel.IN_APP)))
             targets.save(NotificationAccountTarget(message, booking.participantAccount ?: booking.requestedByAccount))
         }
         job.processedAt = LocalDateTime.now(clock)

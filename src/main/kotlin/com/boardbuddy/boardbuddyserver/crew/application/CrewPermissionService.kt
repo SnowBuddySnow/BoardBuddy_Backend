@@ -49,7 +49,8 @@ class CrewPermissionService(
                 accountProfileRepository.findByAccount(membership.account)
                     .map { it.displayName }
                     .orElse(null),
-                membership.role
+                membership.role,
+                membership.id
             )
         }
     }
@@ -105,6 +106,7 @@ class CrewPermissionService(
     data class CrewMemberAccess(
         val accountId: Long?,
         val displayName: String?,
-        val crewRole: CrewRole
+        val crewRole: CrewRole,
+        val membershipId: Long? = null
     )
 }

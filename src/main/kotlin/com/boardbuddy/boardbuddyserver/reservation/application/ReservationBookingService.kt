@@ -116,7 +116,7 @@ class ReservationBookingService(
         val reservationDay = reservationDayRepository.findByBookingId(reservationId)
             .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
         require(reservationDay.crew.id == crewId) { "Reservation does not belong to crew: $crewId" }
-        val now = LocalDateTime.now(clock)
+        val now = nowKst()
         val updated = if (approve) {
             reservationDay.approvePendingBooking(reservationId, manager, now)
         } else {
@@ -163,12 +163,13 @@ class ReservationBookingService(
         val canManage = canManageReservations(requester, crew)
         val reservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate).orElse(null)
         val availability = availability(crew, reservationDate)
+        val settlements = if (canManage && reservationDay != null) loadReservationSettlements(reservationDay.bookings) else emptyMap()
         val chargePayments = if (canManage && reservationDay != null) {
-            loadReservationPayments(reservationDay.bookings)
+            settlements.mapNotNull { (id, charge) -> charge.paymentStatus.toLegacyPaymentStatus()?.let { id to it } }.toMap()
         } else {
             emptyMap()
         }
-        val view = (reservationDay?.let { ReservationDayView.from(it, canManage, chargePayments) }
+        val view = (reservationDay?.let { ReservationDayView.from(it, canManage, chargePayments, settlements) }
             ?: ReservationDayView(null, crew.id, reservationDate, crew.capacityLimited, crew.dailyCapacity, 0, 0, canManage, emptyList()))
             .copy(bookable = availability.first, opensAt = availability.second, unavailableReason = availability.third)
         val ids = view.reservations.mapNotNull { it.participantAccountId }
@@ -184,18 +185,18 @@ class ReservationBookingService(
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
         validateBookableMember(requester, crew)
-        validateSeasonHouseActive(crew)
         if (from.isAfter(to)) {
             throw IllegalArgumentException("from must be on or before to")
         }
         val canManage = canManageReservations(requester, crew)
         val days = reservationDayRepository.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, from, to)
+        val settlements = if (canManage) loadReservationSettlements(days.flatMap { it.bookings }) else emptyMap()
         val chargePayments = if (canManage) {
-            loadReservationPayments(days.flatMap { it.bookings })
+            settlements.mapNotNull { (id, charge) -> charge.paymentStatus.toLegacyPaymentStatus()?.let { id to it } }.toMap()
         } else {
             emptyMap()
         }
-        return days.map { day -> ReservationDayView.from(day, canManage, chargePayments) }
+        return days.map { day -> ReservationDayView.from(day, canManage, chargePayments, settlements) }
     }
 
     @Transactional
@@ -211,7 +212,7 @@ class ReservationBookingService(
         if (!canManageReservations(requester, crew)) {
             throw IllegalStateException("Reservation management requires a crew manager role")
         }
-        val booking = reservationBookingRepository.findById(reservationId)
+        val booking = reservationBookingRepository.lockForCompletion(reservationId)
             .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
         if (booking.reservationDay.crew.id != crewId) {
             throw IllegalArgumentException("Reservation does not belong to this crew")
@@ -221,9 +222,12 @@ class ReservationBookingService(
 
         // 1.3: Both regular members (실제 이용금) and external guests can record per-reservation StayCharge settlements.
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)
+        if (paymentStatus != null && existingCharge?.paymentStatus in setOf(StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED)) {
+            throw jakarta.persistence.OptimisticLockException("면제·환불은 전체 정산 상태를 확인한 뒤 변경해 주세요.")
+        }
         val resolvedPaymentStatus: PaymentStatus? = if (paymentStatus != null) {
             val targetStatus = if (paymentStatus == PaymentStatus.PAID) StayChargeStatus.PAID else StayChargeStatus.UNPAID
-            val now = LocalDateTime.now(clock)
+            val now = nowKst()
             val charge = existingCharge ?: StayCharge(
                 chargeKind = StayChargeKind.STAY_USAGE_FEE,
                 reservation = savedBooking,
@@ -275,7 +279,6 @@ class ReservationBookingService(
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
         validateBookableMember(requester, crew)
-        validateSeasonHouseActive(crew)
         if (from.isAfter(to)) {
             throw IllegalArgumentException("from must be on or before to")
         }
@@ -332,7 +335,7 @@ class ReservationBookingService(
             throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
         }
         validateReservationWindow(crew, reservationDate)
-        if (guestId == null) crewMembershipRepository.lockActiveMember(crewId, accountId).orElseThrow()
+        crewMembershipRepository.lockActiveMember(crewId, accountId).orElseThrow { IllegalStateException("활성 크루 소속이 필요합니다.") }
         val reservationDay = findOrCreateReservationDay(crew, reservationDate)
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
@@ -435,16 +438,9 @@ class ReservationBookingService(
         }
     }
 
-    private fun loadReservationPayments(bookings: Collection<ReservationBooking>): Map<Long, PaymentStatus> {
+    private fun loadReservationSettlements(bookings: Collection<ReservationBooking>): Map<Long, StayCharge> {
         val ids = bookings.mapNotNull { it.id }
-        if (ids.isEmpty()) return emptyMap()
-        return stayChargeRepository.findAllByReservationIdIn(ids)
-            .mapNotNull { charge ->
-                val resId = charge.reservation?.id ?: return@mapNotNull null
-                val legacy = charge.paymentStatus.toLegacyPaymentStatus() ?: return@mapNotNull null
-                resId to legacy
-            }
-            .toMap()
+        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).associateBy { it.reservation!!.id!! }
     }
 
     private fun StayChargeStatus.toLegacyPaymentStatus(): PaymentStatus? = when (this) {
@@ -526,7 +522,7 @@ class ReservationBookingService(
     }
 
     private fun validateReservationWindow(crew: CoreCrew, reservationDate: LocalDate) {
-        val now = LocalDateTime.now(clock)
+        val now = nowKst()
         if (reservationDate.isBefore(now.toLocalDate())) throw IllegalStateException("Reservation date is in the past")
         val window = currentReservationWindow(crew, now)
         if (reservationDate.isBefore(window.earliestReservationDate)) {
@@ -537,55 +533,17 @@ class ReservationBookingService(
         }
     }
 
-    private fun availability(crew: CoreCrew, date: LocalDate): Triple<Boolean, LocalDateTime?, String?> {
-        val now = LocalDateTime.now(clock)
-        if (!crew.seasonHouseActive) return Triple(false, null, "CREW_CLOSED")
-        if (date.isBefore(now.toLocalDate())) return Triple(false, null, "PAST_DATE")
-        val window = currentReservationWindow(crew, now)
-        if (!date.isBefore(window.earliestReservationDate) && !date.isAfter(window.latestReservationDate)) return Triple(true, null, null)
-        val policy = crew.requirePolicy()
-        val span = if (policy.bookingWindowDays <= 0) 0 else policy.bookingWindowDays - 1
-        val day = policy.openDayOfWeek
-        val time = policy.openTimeKst
-        if (day == null || time == null) return Triple(false, date.minusDays(span.toLong()).atStartOfDay(), "NOT_OPEN_YET")
-        var candidate = date.minusDays(policy.openOffsetDays.toLong() + span)
-            .with(java.time.temporal.TemporalAdjusters.nextOrSame(day)).atTime(time)
-        if (!candidate.isAfter(now)) candidate = mostRecentOpenDate(day, now).atTime(time).let { if (it.isAfter(now)) it else it.plusWeeks(1) }
-        val first = candidate.toLocalDate().plusDays(policy.openOffsetDays.toLong())
-        return if (!date.isBefore(first) && !date.isAfter(first.plusDays(span.toLong()))) Triple(false, candidate, "NOT_OPEN_YET") else Triple(false, null, "OUTSIDE_WINDOW")
-    }
+    private fun availability(crew: CoreCrew, date: LocalDate): Triple<Boolean, LocalDateTime?, String?> =
+        ReservationSchedule.availability(crew.requirePolicy(), date, nowKst())
 
     private fun currentReservationWindow(crew: CoreCrew, now: LocalDateTime): ReservationWindow {
-        val policy = crew.requirePolicy()
-        val offsetDays = policy.openOffsetDays
-        val periodLimitDays = if (policy.bookingWindowDays <= 0) 0 else policy.bookingWindowDays - 1
-
-        if (policy.openDayOfWeek == null || policy.openTimeKst == null) {
-            val earliest = now.toLocalDate()
-            val latest = if (policy.bookingWindowDays <= 0) LocalDate.MAX else earliest.plusDays(policy.bookingWindowDays.toLong())
-            return ReservationWindow(earliest, latest)
-        }
-
-        var openDate = mostRecentOpenDate(policy.openDayOfWeek!!, now)
-        val openAt = openDate.atTime(policy.openTimeKst)
-        if (openAt.isAfter(now)) {
-            openDate = openDate.minusWeeks(1)
-        }
-
-        val earliest = openDate.plusDays(offsetDays.toLong())
-        val latest = if (policy.bookingWindowDays <= 0) LocalDate.MAX else earliest.plusDays(periodLimitDays.toLong())
-        return ReservationWindow(earliest, latest)
+        val range = ReservationSchedule.window(crew.requirePolicy(), now)
+        return ReservationWindow(range.startsOn, range.endsOn ?: LocalDate.MAX)
     }
 
-    private fun mostRecentOpenDate(openDay: DayOfWeek, now: LocalDateTime): LocalDate {
-        val daysSinceOpenDay = Math.floorMod(now.dayOfWeek.value - openDay.value, 7)
-        return now.toLocalDate().minusDays(daysSinceOpenDay.toLong())
-    }
+    private fun nowKst(): LocalDateTime = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
 
-    private data class ReservationWindow(
-        val earliestReservationDate: LocalDate,
-        val latestReservationDate: LocalDate
-    )
+    private data class ReservationWindow(val earliestReservationDate: LocalDate, val latestReservationDate: LocalDate)
 
     companion object {
         private const val MAX_CONTENTION_RETRIES = 200

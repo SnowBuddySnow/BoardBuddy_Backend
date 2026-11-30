@@ -4,6 +4,9 @@ import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayCharge
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
+import java.time.LocalDateTime
 import java.time.LocalDate
 
 data class ReservationDayView(
@@ -24,7 +27,8 @@ data class ReservationDayView(
         fun from(
             reservationDay: ReservationDay,
             canManageReservations: Boolean,
-            chargePayments: Map<Long, PaymentStatus> = emptyMap()
+            chargePayments: Map<Long, PaymentStatus> = emptyMap(),
+            settlements: Map<Long, StayCharge> = emptyMap()
         ): ReservationDayView {
             return ReservationDayView(
                 reservationDayId = reservationDay.id,
@@ -46,7 +50,8 @@ data class ReservationDayView(
                         ReservationBookingView.from(
                             booking,
                             canManageReservations,
-                            booking.id?.let { chargePayments[it] }
+                            booking.id?.let { chargePayments[it] },
+                            booking.id?.let { settlements[it] }
                         )
                     }
             )
@@ -66,13 +71,16 @@ data class ReservationDayView(
         val memberRole: String? = null,
         val teachingRequested: Boolean = false,
         val participantName: String? = null,
-        val stayCompleted: Boolean = false
+        val stayCompleted: Boolean = false,
+        val settlementStatus: StayChargeStatus? = null,
+        val settlementUpdatedAt: LocalDateTime? = null
     ) {
         companion object {
             fun from(
                 booking: ReservationBooking,
                 includeManagementDetails: Boolean,
-                paymentStatus: PaymentStatus? = null
+                paymentStatus: PaymentStatus? = null,
+                settlement: StayCharge? = null
             ): ReservationBookingView {
                 return ReservationBookingView(
                     reservationId = booking.id,
@@ -86,7 +94,9 @@ data class ReservationDayView(
                     managerMemo = if (includeManagementDetails) booking.managerMemo else null,
                     teachingRequested = booking.teachingRequested,
                     participantName = booking.guest?.name,
-                    stayCompleted = booking.stayCompleted
+                    stayCompleted = booking.stayCompleted,
+                    settlementStatus = if (includeManagementDetails) settlement?.paymentStatus else null,
+                    settlementUpdatedAt = if (includeManagementDetails) settlement?.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS) else null
                 )
             }
         }

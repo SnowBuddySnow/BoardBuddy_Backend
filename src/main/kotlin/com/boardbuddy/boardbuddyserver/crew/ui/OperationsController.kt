@@ -32,7 +32,7 @@ class OperationsController(
     ): ResponseEntity<ApiResponse<List<CrewMemberAccessResponse>>> {
         val members = crewPermissionService.listCrewMemberAccess(accountId, crewId).map { member ->
             CrewMemberAccessResponse(
-                member.accountId, member.displayName, member.crewRole.name
+                member.accountId, member.displayName, member.crewRole.name, member.membershipId
             )
         }
         return ResponseEntity.ok(ApiResponse.success(200, "Crew access retrieved", members))
@@ -41,7 +41,8 @@ class OperationsController(
     data class CrewMemberAccessResponse(
         val accountId: Long?,
         val displayName: String?,
-        val crewRole: String
+        val crewRole: String,
+        val membershipId: Long? = null
     )
 
     data class OperationsContextResponse(

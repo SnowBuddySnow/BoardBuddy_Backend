@@ -209,7 +209,8 @@ class NotificationService(
         val actionUrl: String?,
         val channels: Set<NotificationChannel>,
         val publishedAt: LocalDateTime,
-        val read: Boolean
+        val read: Boolean,
+        val contextDate: java.time.LocalDate? = null
     ) {
         companion object {
             fun from(n: NotificationMessage, r: NotificationReceipt?, audienceType: NotificationAudienceType): Item {
@@ -224,7 +225,8 @@ class NotificationService(
                     actionUrl = n.actionUrl,
                     channels = n.channels,
                     publishedAt = n.publishedAt,
-                    read = r != null && r.readAt != null
+                    read = r != null && r.readAt != null,
+                    contextDate = n.contextDate
                 )
             }
         }
