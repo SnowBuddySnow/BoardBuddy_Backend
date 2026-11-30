@@ -1,0 +1,30 @@
+meta {
+  name: Get season house usage summary
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/usage-summary?from=2027-01-16&to=2027-01-17
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+params:query {
+  from: 2027-01-16
+  to: 2027-01-17
+  ~sort: name
+}
+
+docs {
+  Returns member and guest stay counts for an inclusive range of 1 to 366 days. Set sort to name or completed. Requires crew manager access.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Query parameters are `from` (required, YYYY-MM-DD), `to` (required, YYYY-MM-DD), `sort` (optional, default `name`).
+}

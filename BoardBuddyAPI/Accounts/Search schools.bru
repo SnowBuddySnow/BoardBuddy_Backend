@@ -7,7 +7,7 @@ meta {
 get {
   url: {{baseUrl}}/api/schools
   body: none
-  auth: inherit
+  auth: none
 }
 
 params:query {
@@ -15,7 +15,7 @@ params:query {
 }
 
 docs {
-  - Send a BoardBuddy access token.
+  - Public endpoint.
   - Returns HTTP 200.
   - Query parameters are `query` (optional).
 }

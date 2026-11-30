@@ -23,11 +23,11 @@ body:json {
 }
 
 docs {
-  Use the signed-in account ID. Include the school, student number and school email challenge as required by the selected profile and verification policy.
+  Use the signed-in account ID. Include the school, student number and school email challenge as required by the selected profile and verification policy. Include nonMemberConversionToken from the non-member receipt to link eligible applications during signup.
 
   - Send a BoardBuddy access token.
   - Returns HTTP 200.
   - Path parameters are `accountId`.
   - Send a JSON body.
-  - Additional JSON fields include `userType`, `email`, `schoolId`, `studentNumber`, `schoolEmailChallengeId`.
+  - Additional JSON fields include `userType`, `email`, `schoolId`, `studentNumber`, `schoolEmailChallengeId`, `nonMemberConversionToken`.
 }

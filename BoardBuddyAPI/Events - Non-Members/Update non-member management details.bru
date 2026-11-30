@@ -1,0 +1,32 @@
+meta {
+  name: Update non-member management details
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/non-members/:receiptCode/management
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+  receiptCode: REPLACE-ME
+}
+
+body:json {
+  {
+    "paymentStatus": "UNPAID",
+    "managerMemo": "Example note"
+  }
+}
+
+docs {
+  Event managers can update the payment status and manager memo for the indicated receipt.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`, `receiptCode`.
+  - Send a JSON body.
+}

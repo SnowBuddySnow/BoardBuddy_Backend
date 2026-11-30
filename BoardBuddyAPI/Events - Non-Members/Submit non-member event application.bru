@@ -1,0 +1,43 @@
+meta {
+  name: Submit non-member event application
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/public/events/:eventCode/non-member/apply
+  body: json
+  auth: none
+}
+
+params:path {
+  eventCode: replace-with-event-code
+}
+
+body:json {
+  {
+    "proofToken": "replace-with-proof-token",
+    "phoneNumber": "01000000000",
+    "name": "Sample Rider",
+    "schoolName": "Example University",
+    "crewName": "Sample Crew",
+    "privacyAccepted": true,
+    "privacyVersion": 1,
+    "consentResponses": [
+      {
+        "consentItemId": 1,
+        "agreed": true
+      }
+    ]
+  }
+}
+
+docs {
+  Use the verified phone number and data.proofToken from phone confirmation. Supply the current privacy version and any required responses using consent item IDs from Preview public event. Save data.receiptCode for later lookup.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Path parameters are `eventCode`.
+  - Send a JSON body.
+  - Additional JSON fields include `schoolId`.
+}

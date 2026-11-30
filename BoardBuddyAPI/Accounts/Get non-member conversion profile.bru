@@ -1,0 +1,25 @@
+meta {
+  name: Get non-member conversion profile
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/non-member-conversion/prefill
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "conversionToken": "replace-with-conversion-token"
+  }
+}
+
+docs {
+  Use the conversion token from the application receipt to retrieve signup prefill and check account-linking eligibility.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

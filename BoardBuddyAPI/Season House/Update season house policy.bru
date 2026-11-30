@@ -16,14 +16,18 @@ params:path {
 
 body:json {
   {
-    "dailyCapacity": 10
+    "alwaysOpen": true,
+    "bookingWindowDays": 14,
+    "windowCountVersion": 2
   }
 }
 
 docs {
+  Use windowCountVersion=2 when saving an exact booking window that includes its first date. Preview proposed schedule changes before saving them.
+
   - Send a BoardBuddy access token.
   - Returns HTTP 200.
   - Path parameters are `crewId`.
   - Send a JSON body.
-  - Additional JSON fields include `active`, `capacityLimited`, `teachingEnabled`, `alwaysOpen`, `openDayOfWeek`, `openTimeKst`, `openOffsetDays`, `bookingWindowDays`, `cancelCutoffDayOffset`, `cancelCutoffTimeKst`, `guestEnabled`, `guestApprovalMode`, `guestDailyCapacity`, `clearGuestDailyCapacity`, `guestPerNightFeeKrw`.
+  - Additional JSON fields include `active`, `dailyCapacity`, `capacityLimited`, `teachingEnabled`, `openDayOfWeek`, `openTimeKst`, `openOffsetDays`, `cancelCutoffDayOffset`, `cancelCutoffTimeKst`, `guestEnabled`, `guestApprovalMode`, `guestDailyCapacity`, `clearGuestDailyCapacity`, `guestPerNightFeeKrw`.
 }

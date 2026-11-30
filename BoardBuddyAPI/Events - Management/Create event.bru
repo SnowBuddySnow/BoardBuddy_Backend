@@ -22,10 +22,10 @@ body:json {
 }
 
 docs {
-  Set startsAt and any other date-time fields in Korean local time without an offset. Supply exactly one of hostCrewId or organizerGroupId for a host you can manage.
+  Set startsAt and any other date-time fields in Korean local time without an offset. Supply exactly one of hostCrewId or organizerGroupId for a host you can manage. Set allowNonMemberApplications to enable non-member applications for an eligible event. For a crew-hosted event, invitedCrewId can send a co-host invitation.
 
   - Send a BoardBuddy access token.
   - Returns HTTP 201.
   - Send a JSON body.
-  - Additional JSON fields include `description`, `activityType`, `planningMode`, `applicationStartsAt`, `endsAt`, `locationName`, `locationAddress`, `crewMemberLimit`, `kusbfAssociated`, `organizerGroupId`, `capacityLimited`, `showOnSeasonCalendar`.
+  - Additional JSON fields include `description`, `activityType`, `planningMode`, `applicationStartsAt`, `endsAt`, `locationName`, `locationAddress`, `crewMemberLimit`, `kusbfAssociated`, `organizerGroupId`, `capacityLimited`, `showOnSeasonCalendar`, `allowNonMemberApplications`, `invitedCrewId`.
 }

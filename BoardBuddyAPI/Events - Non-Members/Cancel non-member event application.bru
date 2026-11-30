@@ -1,0 +1,26 @@
+meta {
+  name: Cancel non-member event application
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/public/non-member-applications/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "receiptCode": "REPLACE-ME",
+    "proofToken": "replace-with-proof-token"
+  }
+}
+
+docs {
+  Use the receipt code and the fresh proof token from Confirm non-member application lookup.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}
