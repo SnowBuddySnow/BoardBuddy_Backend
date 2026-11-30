@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from fake_deploy_storage import release_ref
 
 REPO = Path(__file__).resolve().parents[3]
 FAKE = Path(__file__).with_name('fake-single-host.py')
@@ -21,6 +22,8 @@ class SingleBackendReleaseTest(unittest.TestCase):
         for source in (REPO / 'src/main/resources/db/schema').glob('*.sql'):
             shutil.copy(source, incoming / 'src/main/resources/db/schema')
         (incoming / 'ops').mkdir(exist_ok=True)
+        (incoming / 'ops/deploy').mkdir()
+        shutil.copy(REPO / 'ops/deploy/cleanup-images.sh', incoming / 'ops/deploy')
         shutil.copy(REPO / 'ops/validate-school-email-env.sh', incoming / 'ops')
         shutil.copy(REPO / 'docker-compose.yml', incoming / 'docker-compose.yml')
         shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
@@ -35,11 +38,11 @@ class SingleBackendReleaseTest(unittest.TestCase):
         state_path.write_text(json.dumps({'old': old, 'new': new, 'revision': old, 'scenario': scenario, 'events': []}))
         commands = root / 'bin'
         commands.mkdir()
-        for name in ['docker', 'uname', 'flock', 'sleep']:
+        for name in ['docker', 'df', 'uname', 'flock', 'sleep']:
             target = commands / name
             shutil.copy(FAKE, target)
             target.chmod(0o755)
-        env = os.environ | {'BACKEND_DEPLOYMENT_MODE': mode, 'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'DEPLOY_DIR': str(host),
+        env = os.environ | {'BACKEND_DEPLOYMENT_MODE': mode, 'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'PYTHONPATH': str(FAKE.parent), 'DEPLOY_DIR': str(host),
                             'RELEASE_TEST_STATE': str(state_path), 'APP_REVISION': new, 'TARGET_IMAGE': 'backend:new',
                             'ENV_NAME': 'stg', 'GHCR_ACTOR': 'test', 'GHCR_AUTH_TOKEN': 'private-test-registry',
                             'HEALTH_ATTEMPTS': '2', 'HEALTH_SLEEP_SECONDS': '0', 'HEALTH_TIMEOUT_SECONDS': '10'}
@@ -64,6 +67,41 @@ class SingleBackendReleaseTest(unittest.TestCase):
         self.assertEqual(state['revision'], state['new'])
         self.assertEqual((host / '.env').stat().st_mode & 0o777, 0o600)
 
+    def test_recovers_disk_space_before_pull_and_cleans_after_successful_rollout(self):
+        result, state, _, _ = self.deploy('disk_recovers')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        events = state['events']
+        self.assertEqual(state['removed_image_tags'], [release_ref('d'), release_ref('e')])
+        self.assertLess(events.index('stale_image_removed'), events.index('tag_preserved'))
+        self.assertLess(events.index('tag_preserved'), events.index('image_pulled'))
+        self.assertLess(events.index('atlas_container_removed'), events.index('image_pulled'))
+        self.assertEqual(events[-2:], ['anonymous_volume_cleanup', 'dangling_cleanup'])
+
+    def test_disk_or_pull_failure_leaves_deployment_files_and_database_untouched(self):
+        for scenario in ['disk_full_docker', 'disk_full_deploy', 'pull_failure', 'pull_consumes_space']:
+            with self.subTest(scenario=scenario):
+                result, state, host, original_env = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn('mysql_preserved', state['events'])
+                self.assertNotIn('backup', state['events'])
+                self.assertNotIn('new_backend', state['events'])
+                self.assertNotIn('rollback_backend', state['events'])
+                self.assertEqual((host / '.env').read_text(), original_env)
+                self.assertEqual((host / 'docker-compose.yml').read_text(), 'previous-compose\n')
+                self.assertFalse((host / '.env.rollback').exists())
+                self.assertFalse((host / '.docker-compose.yml.rollback').exists())
+                if scenario.startswith('disk_full'):
+                    self.assertNotIn('image_pulled', state['events'])
+                if scenario != 'pull_failure':
+                    self.assertIn('Insufficient or unknown deployment disk space', result.stderr)
+
+    def test_volume_prune_is_skipped_on_an_older_docker_client(self):
+        result, state, _, _ = self.deploy('old_docker_api')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('atlas_container_removed', state['events'])
+        self.assertNotIn('anonymous_volume_cleanup', state['events'])
+        self.assertIn('Docker API 1.42+ could not be confirmed', result.stderr)
+
     def test_startup_revision_and_interruption_failures_restore_previous_image_and_revision(self):
         for scenario in ['startup_failure', 'wrong_revision', 'interruption']:
             with self.subTest(scenario=scenario):
@@ -73,6 +111,13 @@ class SingleBackendReleaseTest(unittest.TestCase):
                 self.assertIn('rollback_backend', state['events'])
                 self.assertIn('restored and healthy', result.stdout)
                 self.assertEqual((host / '.env').read_text(), original_env)
+                if scenario in ['startup_failure', 'wrong_revision']:
+                    self.assertIn('Pre-rollback diagnostics for boardbuddy-backend', result.stderr)
+                    self.assertIn('docker_state=', result.stderr)
+                    self.assertIn('actuator /actuator/health =>', result.stderr)
+                    self.assertIn('actuator /actuator/health/readiness =>', result.stderr)
+                    self.assertIn('actuator /actuator/info =>', result.stderr)
+                    self.assertIn('Starting BoardBuddyServerApplicationKt', result.stderr)
 
     def test_schema_failure_preserves_the_serving_backend_without_restarting_it(self):
         result, state, host, original_env = self.deploy('schema_failure')

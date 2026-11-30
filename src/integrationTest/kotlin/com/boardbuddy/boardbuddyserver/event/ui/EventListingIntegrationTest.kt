@@ -9,7 +9,6 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.EntityManagerFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.hibernate.SessionFactory
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -30,7 +29,6 @@ class EventListingIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("event_listing")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun stopDatabase() = mysql.close()
     }
     @Autowired lateinit var em: EntityManager
     @Autowired lateinit var emf: EntityManagerFactory

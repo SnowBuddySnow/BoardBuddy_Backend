@@ -6,6 +6,8 @@ from pathlib import Path
 import signal
 import sys
 
+from fake_deploy_storage import handle_storage
+
 path = Path(os.environ['RELEASE_TEST_STATE'])
 state = json.loads(path.read_text())
 args = sys.argv[1:]
@@ -51,6 +53,7 @@ if name == 'atlas':
         finish(code=30)
     state['applied'] = True
     finish()
+handle_storage(name, args, state, 'sha256:old', finish, event)
 assert name == 'docker', name
 if args[0] == 'inspect':
     fmt = next(value.split('=', 1)[1] for value in args if value.startswith('--format='))
@@ -62,28 +65,45 @@ if args[0] == 'inspect':
         finish('sha256:old')
     if '.State.Health' in fmt:
         finish('healthy' if args[-1] == 'boardbuddy-mysql' or healthy() else 'unhealthy')
+    if 'json .State' in fmt:
+        status_str = 'healthy' if args[-1] == 'boardbuddy-mysql' or healthy() else 'unhealthy'
+        finish(json.dumps({
+            'Status': 'running',
+            'Running': True,
+            'OOMKilled': False,
+            'ExitCode': 0,
+            'StartedAt': '2026-11-28T07:43:32Z',
+            'Health': {
+                'Status': status_str,
+                'FailingStreak': 0 if status_str == 'healthy' else 3,
+                'Log': [{'Start': '2026-11-28T07:46:30Z', 'ExitCode': 0 if status_str == 'healthy' else 7, 'Output': 'ok' if status_str == 'healthy' else 'curl: (7) Failed to connect'}],
+            },
+        }))
     if '.NetworkSettings.Ports' in fmt:
         finish('3306')
     raise AssertionError(fmt)
-if args[0] in ['tag', 'pull']:
+if args[0] == 'logs':
+    finish('2026-11-28T07:43:35Z INFO Starting BoardBuddyServerApplicationKt')
+if args[0] == 'tag':
     finish()
 if args[0] == 'login':
     sys.stdin.read()
-    finish()
-if args[0] == 'image':
-    assert '-af' not in args
     finish()
 if args[0] == 'exec':
     command = ' '.join(args[2:])
     if 'printf %s "$APP_REVISION"' in command:
         finish(state['old'])
     if 'actuator' in command:
+        with_status = 'HTTP_STATUS=' in command
         if not healthy():
+            if with_status:
+                finish('curl: (7) Failed to connect\nHTTP_STATUS=000', code=7)
             finish(code=22)
         if '/info' in command:
             revision = 'wrong' if state['revision'] == state['new'] and scenario == 'wrong_revision' else state['revision']
-            finish(json.dumps({'revision': revision}))
-        finish('{"status":"UP"}')
+            body = json.dumps({'revision': revision})
+            finish(f'{body}\nHTTP_STATUS=200' if with_status else body)
+        finish('{"status":"UP"}\nHTTP_STATUS=200' if with_status else '{"status":"UP"}')
     finish()
 assert args[0] == 'compose', args
 if 'config' in args:

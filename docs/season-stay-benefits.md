@@ -62,6 +62,14 @@ After local review and permission to publish PRs, coordinate rollout: deploy the
 
 ## Date-free pass management (2026-11-17)
 
-The individual and bulk pass request periods are optional as a pair. Existing clients may continue sending both dates; supplying only one date is rejected. Date-free requests preserve each member's active or next pass period, so changing an allowance retains completed and committed nights. When no active/upcoming pass exists, the server selects the reservation season (October 1–May 31, the coming season for June–September). For a legacy pass that expired mid-season, renewal begins after its previous end date to avoid an overlap. Historical passes remain unchanged. Bulk assignments resolve periods per member under the existing ordered membership locks and roll back all writes on a quota or authorization failure.
+The individual and bulk pass request periods are optional as a pair. Existing clients may continue sending both dates; supplying only one date is rejected. Date-free requests preserve each member's active or next pass period, so changing an allowance retains completed and committed nights. When no active/upcoming pass exists, the server selects the reservation season (October 1–March 31, the coming season for April–September). For a legacy pass that expired mid-season, renewal begins after its previous end date to avoid an overlap. Historical passes remain unchanged. Bulk assignments resolve periods per member under the existing ordered membership locks and roll back all writes on a quota or authorization failure.
 
 The frontend no longer asks for or displays start/end dates. Deploy this backward-compatible backend before the date-free frontend. No schema or production deployment changes are included.
+
+## Season ends March 31 (2026-11-28)
+
+The automatic pass period now ends on March 31 instead of May 31, matching the web reservation calendar
+(October 1–March 31). From April a date-free assignment targets the coming October–March season. Passes that
+already exist keep their stored period: date-free edits preserve it, so passes assigned earlier with a May 31
+end are unchanged unless a manager re-registers them with explicit dates. Converting stored periods would be a
+separate, explicitly approved data operation. No schema change.

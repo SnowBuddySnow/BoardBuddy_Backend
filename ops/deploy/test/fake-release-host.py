@@ -6,6 +6,8 @@ from pathlib import Path
 import signal
 import sys
 
+from fake_deploy_storage import handle_storage
+
 path = Path(os.environ['RELEASE_TEST_STATE'])
 s = json.loads(path.read_text())
 args = sys.argv[1:]
@@ -69,6 +71,7 @@ if name=='curl':
     revision=s['revision'] if s['proxy']==8080 else s['candidate_revision']
     assert (s['proxy']==8080 and health('boardbuddy-backend')=='healthy') or (s['proxy']==8081 and s['candidate'])
     finish(json.dumps({'revision':revision}))
+handle_storage(name, args, s, 'sha256:old-image', finish, event)
 if name!='docker': raise AssertionError(name)
 
 if args[0]=='inspect':
@@ -78,20 +81,20 @@ if args[0]=='inspect':
     if not fmt: finish('{}')
     if '.Config.Labels' in fmt: finish('boardbuddy/boardbuddy-backend-candidate')
     if '.State.Health' in fmt: finish(health(container))
+    if 'json .State' in fmt:
+        h = health(container)
+        finish(json.dumps({'Status': 'running', 'Running': True, 'OOMKilled': False, 'ExitCode': 0,
+                           'Health': {'Status': h, 'FailingStreak': 0 if h == 'healthy' else 2,
+                                      'Log': [{'Start': '2026-11-28T07:46:30Z', 'ExitCode': 0 if h == 'healthy' else 7, 'Output': h}]}}))
     if '.NetworkSettings.Ports' in fmt: finish('3306' if container=='boardbuddy-mysql' else '8080')
     if '.Mounts' in fmt: finish('boardbuddy_backend_db_data')
     if '.Config.Image' in fmt:
         finish('mysql:8.4.10' if container=='boardbuddy-mysql' else ('ghcr.io/test/backend:new' if container.endswith('candidate') or s['revision']==s['new'] else 'ghcr.io/test/backend:old'))
     if '.Image' in fmt: finish('sha256:old-image')
     raise AssertionError(fmt)
+if args[0]=='logs': finish('2026-11-28T07:43:35Z INFO Starting BoardBuddyServerApplicationKt')
 if args[0]=='tag': event('tag_preserved'); finish()
 if args[0]=='login': sys.stdin.read(); finish()
-if args[0]=='pull': event('image_pulled'); finish()
-if args[0]=='image':
-    if args[1]=='prune':
-        assert '-af' not in args
-        event('dangling_cleanup')
-    finish()
 if args[0] in ['stop','rm']:
     assert args[-1]=='boardbuddy-backend-candidate'
     assert s['proxy']==8080 and health('boardbuddy-backend')=='healthy', 'Cannot stop the serving bridge'
@@ -104,13 +107,17 @@ if args[0]=='exec':
     command=' '.join(args[2:])
     if 'printf %s "$APP_REVISION"' in command: finish(s['old'])
     if 'actuator' in command:
-        if health(container)!='healthy': finish(code=22)
+        with_status = 'HTTP_STATUS=' in command
+        if health(container)!='healthy':
+            if with_status: finish('curl: (7) Failed to connect\nHTTP_STATUS=000', code=7)
+            finish(code=22)
         if '/info' in command:
             revision=s['candidate_revision'] if container.endswith('candidate') else s['revision']
             event('probe_revision_'+container)
-            finish(json.dumps({'revision':revision}))
+            body = json.dumps({'revision':revision})
+            finish(f'{body}\nHTTP_STATUS=200' if with_status else body)
         event('probe_readiness_'+container)
-        finish('{"status":"UP"}')
+        finish('{"status":"UP"}\nHTTP_STATUS=200' if with_status else '{"status":"UP"}')
     finish()
 assert args[0]=='compose',args
 if 'config' in args:

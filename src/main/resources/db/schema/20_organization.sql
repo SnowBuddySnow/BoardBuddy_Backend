@@ -35,7 +35,7 @@ CREATE TABLE `school_email_domains` (
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_school_email_domains_domain` (`domain`),
+  UNIQUE KEY `uq_school_email_domains_school_domain` (`school_id`,`domain`),
   KEY `idx_school_email_domains_school` (`school_id`),
   CONSTRAINT `fk_school_email_domains_school` FOREIGN KEY (`school_id`) REFERENCES `schools` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -117,6 +117,7 @@ CREATE TABLE `season_house_policies` (
   `open_time_kst` time DEFAULT NULL,
   `open_offset_days` int NOT NULL DEFAULT '0',
   `booking_window_days` int NOT NULL DEFAULT '7',
+  `window_count_version` int NOT NULL DEFAULT '1',
   `cancel_cutoff_day_offset` int NOT NULL DEFAULT '0',
   `cancel_cutoff_time_kst` time NOT NULL DEFAULT '04:00:00',
   `guest_enabled` tinyint(1) NOT NULL DEFAULT '1',
@@ -133,6 +134,7 @@ CREATE TABLE `season_house_policies` (
   CONSTRAINT `chk_shp_open_day` CHECK (`open_day_of_week` IS NULL OR `open_day_of_week` IN ('SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY')),
   CONSTRAINT `chk_shp_open_pair` CHECK ((`open_day_of_week` IS NULL) = (`open_time_kst` IS NULL)),
   CONSTRAINT `chk_shp_open_offset` CHECK (`open_offset_days` >= 0),
+  CONSTRAINT `chk_shp_window_version` CHECK (`window_count_version` IN (1,2)),
   CONSTRAINT `chk_shp_window_days` CHECK (`booking_window_days` BETWEEN 0 AND 366),
   CONSTRAINT `chk_shp_cancel_offset` CHECK (`cancel_cutoff_day_offset` BETWEEN -7 AND 1),
   CONSTRAINT `chk_shp_guest_mode` CHECK (`guest_approval_mode` IN ('INVITE_REQUIRED','INVITE_WITH_MANAGER_APPROVAL','OPEN_LINK')),

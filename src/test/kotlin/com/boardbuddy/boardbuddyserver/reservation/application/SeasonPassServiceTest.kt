@@ -134,7 +134,7 @@ class SeasonPassServiceTest {
             .thenReturn(listOf(memberMembership))
         whenever(memberships.lockActiveMember(5L, 11L)).thenReturn(Optional.of(memberMembership))
         whenever(passes.findAllByMembershipIdOrderByStartsOnDesc(100L)).thenReturn(listOf(expiredLegacyPass))
-        whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 5, 31)))
+        whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31)))
             .thenReturn(4L)
 
         // Setting totalNights < committed (4) fails
@@ -143,7 +143,7 @@ class SeasonPassServiceTest {
         }.isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("이미 확정된 박수")
 
-        // Valid date-free renewal starts the day after expiredLegacyPass (2026-11-11 .. 2027-05-31)
+        // Valid date-free renewal starts the day after expiredLegacyPass (2026-11-11 .. 2027-03-31)
         val savedCaptor = argumentCaptor<SeasonPass>()
         whenever(passes.saveAndFlush(savedCaptor.capture())).thenAnswer { it.getArgument<SeasonPass>(0) }
         whenever(accounts.getReferenceById(1L)).thenReturn(manager)
@@ -153,9 +153,34 @@ class SeasonPassServiceTest {
         service.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "정규 5박권", totalNights = 5))
 
         assertThat(savedCaptor.firstValue.startsOn).isEqualTo(LocalDate.of(2026, 11, 11))
-        assertThat(savedCaptor.firstValue.endsOn).isEqualTo(LocalDate.of(2027, 5, 31))
+        assertThat(savedCaptor.firstValue.endsOn).isEqualTo(LocalDate.of(2027, 3, 31))
         assertThat(savedCaptor.firstValue.totalNights).isEqualTo(5)
         verify(audit).save(any())
+    }
+
+    @Test
+    fun updateAfterMarchTargetsTheComingOctoberToMarchSeason() {
+        // April 10, 2027 (KST): the 2026–27 season ended on March 31, so a new pass covers 2027-10-01 .. 2028-03-31.
+        val aprilService = SeasonPassService(memberships, passes, bookings, audit, accounts,
+            Clock.fixed(Instant.parse("2027-04-10T03:00:00Z"), ZoneOffset.UTC))
+        val crew = crew()
+        val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
+        val member = Account(id = 11L, status = AccountStatus.ACTIVE)
+        val managerMembership = membership(10L, crew, manager, CrewRole.CREW_CAPTAIN, managerAccess = true)
+        val memberMembership = membership(100L, crew, member, CrewRole.CREW_MEMBER)
+        whenever(memberships.findAllByAccountIdAndStatus(1L, CrewMembershipStatus.ACTIVE)).thenReturn(listOf(managerMembership))
+        whenever(memberships.findAllByAccountIdAndStatus(11L, CrewMembershipStatus.ACTIVE)).thenReturn(listOf(memberMembership))
+        whenever(memberships.lockActiveMember(5L, 11L)).thenReturn(Optional.of(memberMembership))
+        whenever(passes.findAllByMembershipIdOrderByStartsOnDesc(100L)).thenReturn(emptyList())
+        whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2027, 10, 1), LocalDate.of(2028, 3, 31))).thenReturn(0L)
+        val savedCaptor = argumentCaptor<SeasonPass>()
+        whenever(passes.saveAndFlush(savedCaptor.capture())).thenAnswer { it.getArgument<SeasonPass>(0) }
+        whenever(accounts.getReferenceById(1L)).thenReturn(manager)
+
+        aprilService.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "시즌권", totalNights = 5))
+
+        assertThat(savedCaptor.firstValue.startsOn).isEqualTo(LocalDate.of(2027, 10, 1))
+        assertThat(savedCaptor.firstValue.endsOn).isEqualTo(LocalDate.of(2028, 3, 31))
     }
 
     @Test

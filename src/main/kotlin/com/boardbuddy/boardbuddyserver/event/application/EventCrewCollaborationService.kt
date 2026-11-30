@@ -55,6 +55,12 @@ class EventCrewCollaborationService(
     fun acceptedCrew(event: Event): CoreCrew? =
         invitations.findByEventIdAndStatus((event.parentEvent ?: event).id!!, ACCEPTED)?.crew
 
+    fun acceptedCrewsByRootEventId(rootEventIds: Collection<Long>): Map<Long, CoreCrew> {
+        if (rootEventIds.isEmpty()) return emptyMap()
+        return invitations.findByEventIdInAndStatus(rootEventIds.distinct(), ACCEPTED)
+            .associate { it.event.id!! to it.crew }
+    }
+
     @Transactional(readOnly = true)
     fun list(accountId: Long, eventId: Long): List<InvitationView> {
         val actor = account(accountId)
@@ -90,10 +96,33 @@ class EventCrewCollaborationService(
         }
         val crew = crews.findById(crewId).filter { it.isActive() }
             .orElseThrow { ResourceNotFoundException("Active invited crew not found") }
-        check(existing == null) { "This crew already declined the invitation" }
-        val invitation = invitations.save(EventCrewInvitation(event = event, crew = crew))
+        val invitation = if (existing != null) {
+            existing.status = PENDING
+            invitations.save(existing)
+        } else {
+            invitations.save(EventCrewInvitation(event = event, crew = crew))
+        }
         audit(actor, invitation)
         return view(invitation)
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    fun cancel(accountId: Long, eventId: Long, invitationId: Long) {
+        val actor = account(accountId)
+        val event = lockDirectEvent(eventId)
+        if (!actor.isPlatformAdmin && !managesCrew(actor, event.hostCrew!!)) {
+            throw ForbiddenException("Only an active manager of the host crew can cancel an invitation")
+        }
+        val invitation = invitations.findById(invitationId).filter { it.event.id == eventId }
+            .orElseThrow { ResourceNotFoundException("Event crew invitation not found") }
+        check(invitation.status == PENDING) { "Only pending invitations can be cancelled" }
+        actionLogs.save(ManagerActionLog(
+            managerAccount = actor,
+            event = invitation.event,
+            actionType = "EVENT_CREW_INVITATION_REVOKED",
+            reason = "Crew ${invitation.crew.id}"
+        ))
+        invitations.delete(invitation)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

@@ -111,8 +111,6 @@ class EventCrewCollaborationServiceTest {
         assertThrows<ForbiddenException> { service.invite(invitedManager.id!!, 42, 20) }
         assertThrows<IllegalArgumentException> { service.invite(hostManager.id!!, 42, 10) }
         assertThrows<ResourceNotFoundException> { service.invite(hostManager.id!!, 42, 30) }
-        whenever(invitations.findByEventIdAndCrewId(42, 20)).thenReturn(invite.apply { status = DECLINED })
-        assertThrows<IllegalStateException> { service.invite(hostManager.id!!, 42, 20) }
         whenever(invitations.findByEventIdAndStatus(42, PENDING)).thenReturn(invite)
         assertThrows<IllegalStateException> { service.invite(admin.id!!, 42, 20) }
         whenever(invitations.findByEventIdAndStatus(42, ACCEPTED)).thenReturn(invite)
@@ -120,6 +118,21 @@ class EventCrewCollaborationServiceTest {
         event.status = EventStatus.CANCELLED
         assertThrows<IllegalStateException> { service.invite(admin.id!!, 42, 20) }
         verifyNoInteractions(actionLogs)
+    }
+
+    @Test
+    fun inviteReopensDeclinedCrewAndCancelDeletesPendingInvitation() {
+        val declined = EventCrewInvitation(id = 51, event = event, crew = invited, status = DECLINED)
+        whenever(invitations.findByEventIdAndCrewId(42, 20)).thenReturn(declined)
+        whenever(invitations.save(declined)).thenReturn(declined)
+
+        val reopened = service.invite(hostManager.id!!, 42, 20)
+        assertThat(reopened.status).isEqualTo(PENDING)
+
+        whenever(invitations.findById(51)).thenReturn(Optional.of(declined))
+        assertThrows<ForbiddenException> { service.cancel(invitedManager.id!!, 42, 51) }
+        service.cancel(hostManager.id!!, 42, 51)
+        verify(invitations).delete(declined)
     }
 
     @Test

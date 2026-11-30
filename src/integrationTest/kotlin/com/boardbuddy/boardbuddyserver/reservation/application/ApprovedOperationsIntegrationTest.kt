@@ -1,0 +1,187 @@
+package com.boardbuddy.boardbuddyserver.reservation.application
+
+import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.crew.domain.*
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
+import com.boardbuddy.boardbuddyserver.crew.application.CrewMemberRemovalService
+import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.*
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.*
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+import org.springframework.http.MediaType
+import java.time.*
+import java.util.UUID
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class ApprovedOperationsIntegrationTest {
+    @Autowired lateinit var mvc: MockMvc
+    @Autowired lateinit var jwt: FoundationJwtService
+    @Autowired lateinit var accounts: AccountRepository
+    @Autowired lateinit var crews: CoreCrewRepository
+    @Autowired lateinit var memberships: CrewMembershipRepository
+    @Autowired lateinit var days: ReservationDayRepository
+    @Autowired lateinit var bookings: ReservationBookingRepository
+    @Autowired lateinit var guests: ReservationGuestRepository
+    @Autowired lateinit var charges: StayChargeRepository
+    @Autowired lateinit var logs: ManagerActionLogRepository
+    @Autowired lateinit var removal: CrewMemberRemovalService
+    @Autowired lateinit var matrix: SeasonHouseMatrixService
+    @Autowired lateinit var usage: SeasonUsageService
+    @Autowired lateinit var transactions: org.springframework.transaction.PlatformTransactionManager
+
+    @Test fun removalPreservesHistoryRevokesAccessAndCannotRemoveARejoinedMembershipOnRetry() {
+        val f = fixture()
+        val yesterday = today().minusDays(1)
+        val booking = booking(f, yesterday, ReservationStatus.CONFIRMED)
+        val url = "/api/crews/${f.crew.id}/memberships/${f.member.id}/removal"
+        mvc.perform(post(url).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"운영 규칙 위반"}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.alreadyRemoved").value(true))
+        assertThat(memberships.findById(f.member.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.REMOVED)
+        assertThat(bookings.existsById(booking.id!!)).isTrue()
+        assertThat(accounts.findById(f.member.account.id!!).orElseThrow().isActive()).isTrue()
+        mvc.perform(get("/api/crews/${f.crew.id}").header("Authorization", bearer(f.member.account))).andExpect(status().isForbidden)
+        val joined = memberships.saveAndFlush(CrewMembership(account = f.member.account, crew = f.crew, role = CrewRole.CREW_MEMBER,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+        mvc.perform(post(url).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"중복 요청"}"""))
+            .andExpect(status().isOk)
+        assertThat(memberships.findById(joined.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.ACTIVE)
+        assertThat(logs.findAllPersonalActivity(f.member.account.id!!).count { it.actionType == "CREW_MEMBER_REMOVED" }).isEqualTo(1)
+    }
+
+    @Test fun removalBlocksFutureWaitingAndProtectsManagersCaptainSelfAndOtherCrews() {
+        val f = fixture()
+        booking(f, today().plusDays(1), ReservationStatus.WAITING)
+        val base = "/api/crews/${f.crew.id}/memberships/"
+        mvc.perform(post("$base${f.member.id}/removal").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"정리"}"""))
+            .andExpect(status().isBadRequest)
+        assertThat(memberships.findById(f.member.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.ACTIVE)
+        val peer = member(f.crew, CrewRole.CREW_MANAGER)
+        for (target in listOf(f.captain, f.manager, peer)) mvc.perform(post("$base${target.id}/removal").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"정리"}"""))
+            .andExpect(status().isForbidden)
+        mvc.perform(post("$base${peer.id}/removal").header("Authorization", bearer(f.captain.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"운영진 정리"}"""))
+            .andExpect(status().isOk)
+        val other = fixture()
+        mvc.perform(post("$base${other.member.id}/removal").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"reason":"다른 크루"}"""))
+            .andExpect(status().isNotFound)
+        mvc.perform(get("$base${f.member.id}/removal-impact").header("Authorization", bearer(f.member.account)))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test fun waivedAndRefundedChargesSurviveCalendarReadsAndLegacyWritesWhileCasRejectsStaleUndo() {
+        val f = fixture()
+        val date = today().plusDays(2)
+        val guest = guests.saveAndFlush(ReservationGuest(name = "게스트", normalizedPhoneNumber = "+8210${System.nanoTime().toString().takeLast(8)}", phoneVerifiedAt = LocalDateTime.now()))
+        val day = days.saveAndFlush(ReservationDay(crew = f.crew, reservationDate = date))
+        val booking = bookings.saveAndFlush(ReservationBooking(reservationDay = day, guest = guest, requestedByAccount = f.manager.account, status = ReservationStatus.CONFIRMED))
+        val charge = charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = booking, paymentStatus = StayChargeStatus.WAIVED, amountKrw = 15000, note = "보존할 메모"))
+        mvc.perform(get("/api/crews/${f.crew.id}/reservations/days/$date").header("Authorization", bearer(f.manager.account)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.reservations[0].settlementStatus").value("WAIVED"))
+        mvc.perform(patch("/api/crews/${f.crew.id}/reservations/${booking.id}/management").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"paymentStatus":"PAID"}"""))
+            .andExpect(status().isConflict)
+        val before = charges.findById(charge.id!!).orElseThrow().updatedAt!!.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+        val url = "/api/crews/${f.crew.id}/season-house/charges"
+        val body = """{"chargeKind":"STAY_USAGE_FEE","reservationId":${booking.id},"paymentStatus":"REFUNDED","checkExpectedPaymentStatus":true,"expectedPaymentStatus":"WAIVED","expectedUpdatedAt":"$before","preserveDetails":true}"""
+        mvc.perform(put(url).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk)
+        mvc.perform(put(url).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isConflict)
+        val saved = charges.findById(charge.id!!).orElseThrow()
+        assertThat(saved.paymentStatus).isEqualTo(StayChargeStatus.REFUNDED)
+        assertThat(saved.amountKrw).isEqualTo(15000)
+        assertThat(saved.note).isEqualTo("보존할 메모")
+    }
+
+    @Test fun policyPreviewIsReadOnlyAndExplicitConversionKeepsTheLegacyAlwaysOpenRange() {
+        val f = fixture()
+        val base = "/api/crews/${f.crew.id}/season-house"
+        mvc.perform(get("$base/policy").header("Authorization", bearer(f.manager.account))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.bookingWindowDays").value(8))
+        val draft = """{"alwaysOpen":false,"openDayOfWeek":"WEDNESDAY","openTimeKst":"20:00","openOffsetDays":7,"bookingWindowDays":7,"windowCountVersion":2}"""
+        mvc.perform(post("$base/policy/preview").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content(draft))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.next").exists())
+        assertThat(crews.findById(f.crew.id!!).orElseThrow().reservationOpenDay).isNull()
+        mvc.perform(put("$base/policy").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"alwaysOpen":true,"bookingWindowDays":8,"windowCountVersion":2}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(8))
+        val policy = crews.findById(f.crew.id!!).orElseThrow().requirePolicy()
+        assertThat(policy.windowCountVersion).isEqualTo(2)
+        assertThat(ReservationSchedule.window(policy, LocalDateTime.of(2026, 12, 1, 0, 0)).endsOn).isEqualTo(LocalDate.of(2026, 12, 8))
+    }
+
+    @Test fun fullRangeSummaryIncludesPasslessZeroUseAndSeparatesCompletionFromFutureAndWaiting() {
+        val f = fixture()
+        val start = today().minusDays(60)
+        booking(f, start, ReservationStatus.CONFIRMED, true)
+        booking(f, today().minusDays(1), ReservationStatus.CONFIRMED)
+        booking(f, today().plusDays(2), ReservationStatus.CONFIRMED)
+        booking(f, today().plusDays(3), ReservationStatus.WAITING)
+        booking(f, today().plusDays(4), ReservationStatus.CANCELED)
+        val result = usage.summary(f.manager.account.id!!, f.crew.id!!, start, today().plusDays(10))
+        val row = result.members.single { it.id == f.member.account.id }
+        assertThat(row.completedNights).isEqualTo(1)
+        assertThat(row.uncompletedPastNights).isEqualTo(1)
+        assertThat(row.upcomingNights).isEqualTo(1)
+        assertThat(row.waitingNights).isEqualTo(1)
+        assertThat(result.members.single { it.id == f.captain.account.id }.completedNights).isZero()
+    }
+
+    @Test fun memberLockSerializesRemovalAgainstAFutureBookingCommittedInAnotherTransaction() {
+        val f = fixture()
+        val locked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val attempted = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val writer = pool.submit {
+                org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult {
+                    memberships.lockActiveMember(f.crew.id!!, f.member.account.id!!).orElseThrow()
+                    booking(f, today().plusDays(3), ReservationStatus.WAITING)
+                    locked.countDown()
+                    check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            }
+            check(locked.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            val remover = pool.submit<Any> {
+                attempted.countDown()
+                removal.remove(f.manager.account.id!!, f.crew.id!!, f.member.id!!, "동시 처리 검증")
+            }
+            check(attempted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            release.countDown()
+            writer.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            org.assertj.core.api.Assertions.assertThatThrownBy { remover.get(10, java.util.concurrent.TimeUnit.SECONDS) }
+                .hasCauseInstanceOf(IllegalArgumentException::class.java).hasStackTraceContaining("미래 숙박 예약·대기")
+            assertThat(memberships.findById(f.member.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.ACTIVE)
+        } finally { release.countDown(); pool.shutdownNow() }
+    }
+
+    private fun fixture(): Fixture {
+        val crew = crews.saveAndFlush(CoreCrew(name = "Approved-${UUID.randomUUID()}", status = CrewStatus.ACTIVE, crewPin = "1234", crewPinHash = "h"))
+        return Fixture(crew, member(crew, CrewRole.CREW_CAPTAIN), member(crew, CrewRole.CREW_MANAGER), member(crew, CrewRole.CREW_MEMBER))
+    }
+    private fun member(crew: CoreCrew, role: CrewRole): CrewMembership {
+        val account = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        return memberships.saveAndFlush(CrewMembership(account = account, crew = crew, role = role, status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+    }
+    private fun booking(f: Fixture, date: LocalDate, status: ReservationStatus, completed: Boolean = false): ReservationBooking {
+        val day = days.saveAndFlush(ReservationDay(crew = f.crew, reservationDate = date))
+        return bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = f.member.account, requestedByAccount = f.member.account, status = status, stayCompleted = completed, waitlistPosition = if (status == ReservationStatus.WAITING) 1 else null))
+    }
+    private fun today() = LocalDate.now(ZoneId.of("Asia/Seoul"))
+    private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id)}"
+    data class Fixture(val crew: CoreCrew, val captain: CrewMembership, val manager: CrewMembership, val member: CrewMembership)
+    companion object {
+        private val mysql = IntegrationMySql("approved_operations")
+        @JvmStatic @DynamicPropertySource fun properties(registry: DynamicPropertyRegistry) = mysql.register(registry)
+    }
+}

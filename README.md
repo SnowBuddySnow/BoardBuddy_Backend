@@ -66,8 +66,9 @@ changes, update its Bruno request alongside the [HTTP route contract](docs/contr
 
 The SQL files in `src/main/resources/db/schema` are the complete desired MySQL state. Edit those
 files directly and commit their Git diff; do not create versioned migration files. Atlas compares
-the directory with the target database and applies the reviewed declarative plan. The default
-policy omits destructive changes unless `--var allow_destructive=true` is supplied explicitly.
+the directory with the target database and applies the declarative plan. `allow_destructive`
+defaults to `true` so schema changes (including index/constraint replacements and drops) converge
+automatically after pre-deploy backup; pass `--var allow_destructive=false` for additive-only runs.
 The desired state intentionally contains no database views, so the workflow uses Atlas Open Source
 without an Atlas Cloud login or token.
 

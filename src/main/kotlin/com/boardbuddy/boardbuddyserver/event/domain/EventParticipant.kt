@@ -67,6 +67,15 @@ class EventParticipant(
     @JoinColumn(name = "payment_credit_participant_id")
     var paymentCreditParticipant: EventParticipant? = null,
 
+    @Column(name = "declared_school_name", length = 120)
+    var declaredSchoolName: String? = null,
+
+    @Column(name = "declared_crew_name", length = 120)
+    var declaredCrewName: String? = null,
+
+    @Column(name = "converted_from_non_member_id")
+    var convertedFromNonMemberId: Long? = null,
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     var createdAt: LocalDateTime? = null,

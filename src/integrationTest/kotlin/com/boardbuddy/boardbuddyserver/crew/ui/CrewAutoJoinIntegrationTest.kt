@@ -12,7 +12,6 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -174,8 +173,5 @@ class CrewAutoJoinIntegrationTest {
 
         @JvmStatic @DynamicPropertySource
         fun mysqlProperties(registry: DynamicPropertyRegistry) = mysql.register(registry)
-
-        @JvmStatic @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 }

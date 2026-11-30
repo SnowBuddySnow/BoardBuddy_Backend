@@ -38,7 +38,6 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.hasItem
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
@@ -76,10 +75,6 @@ class EventPermissionIntegrationTest {
         fun mysqlProperties(registry: DynamicPropertyRegistry) {
             mysql.register(registry)
         }
-
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
 
         private val SEQUENCE = AtomicInteger()
 

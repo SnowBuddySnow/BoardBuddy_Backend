@@ -30,7 +30,6 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -67,10 +66,6 @@ class BrowserJourneyIntegrationTest {
         @JvmStatic
         @DynamicPropertySource
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-
-        @JvmStatic
-        @AfterAll
-        fun stopDatabase() = mysql.close()
     }
 
     @TestConfiguration(proxyBeanMethods = false)

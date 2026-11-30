@@ -26,6 +26,13 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
     @Query("select m from CrewMembership m where m.crew.id = :crewId and m.account.id = :accountId and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE")
     fun lockActiveMember(crewId: Long, accountId: Long): Optional<CrewMembership>
 
+    @Query("select m.account.id from CrewMembership m where m.id = :id and m.crew.id = :crewId")
+    fun findAccountIdForMembership(id: Long, crewId: Long): Long?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from CrewMembership m where m.id = :id")
+    fun lockMembership(id: Long): Optional<CrewMembership>
+
     fun existsByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Boolean
 
     fun findByAccountAndCrewAndStatus(account: Account, crew: CoreCrew, status: CrewMembershipStatus): Optional<CrewMembership>

@@ -123,6 +123,28 @@ class SchoolEmailVerificationServiceTest {
         capacityLimited = false, reservationPeriodLimitDays = 0, crewPin = "0123", crewPinHash = "unused"))
 
     @Test
+    fun sharedDomainVerifiesEachConfiguredCampusOnly() {
+        val seoul = schools.saveAndFlush(School(name = "Seoul Campus"))
+        val global = schools.saveAndFlush(School(name = "Global Campus"))
+        val unrelated = schools.saveAndFlush(School(name = "Other University"))
+        domains.saveAndFlush(SchoolEmailDomain(school = unrelated, domain = "other.ac.kr"))
+
+        for ((campus, email) in listOf(seoul to "seoul@hufs.ac.kr", global to "global@hufs.ac.kr")) {
+            domains.saveAndFlush(SchoolEmailDomain(school = campus, domain = "hufs.ac.kr"))
+            val account = student(email, campus)
+            val started = service.start(account.id!!)
+            service.confirmCode(account.id!!, started.challengeId, sender.code)
+            assertThat(account.universityVerificationStatus).isEqualTo(UniversityVerificationStatus.VERIFIED)
+            assertThat(profiles.findByAccount(account).orElseThrow().school?.id).isEqualTo(campus.id)
+        }
+
+        val unrelatedAccount = student("unrelated@hufs.ac.kr", unrelated)
+        assertThatThrownBy { service.start(unrelatedAccount.id!!) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("does not match")
+    }
+
+    @Test
     fun optionalStartIsSkippedWhenEmailDeliveryIsNotConfigured() {
         val account = student("student@university.ac.kr")
         sender.configured = false
@@ -332,6 +354,10 @@ class SchoolEmailVerificationServiceTest {
     private fun student(email: String): Account {
         val school = schools.saveAndFlush(School(name = "Test University"))
         domains.saveAndFlush(SchoolEmailDomain(school = school, domain = "university.ac.kr"))
+        return student(email, school)
+    }
+
+    private fun student(email: String, school: School): Account {
         val account = accounts.saveAndFlush(
             Account(status = AccountStatus.ACTIVE, userType = AccountType.KUSBF)
         )

@@ -21,7 +21,6 @@ import com.boardbuddy.boardbuddyserver.event.domain.*
 import com.boardbuddy.boardbuddyserver.event.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.*
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -366,6 +365,5 @@ class GroupizeRegressionIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("groupize_regressions")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun closeDatabase() = mysql.close()
     }
 }

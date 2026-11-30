@@ -65,7 +65,8 @@ class AccountController(
                 request.studentNumber,
                 request.gender,
                 request.phoneNumber,
-                request.schoolEmailChallengeId
+                request.schoolEmailChallengeId,
+                request.nonMemberConversionToken
             )
         )
 
@@ -227,7 +228,8 @@ class AccountController(
         @field:Size(max = 30) val studentNumber: String?,
         @field:NotNull val gender: ProfileGender,
         @field:NotBlank @field:Size(max = 20) val phoneNumber: String,
-        @field:Size(max = 36) val schoolEmailChallengeId: String? = null
+        @field:Size(max = 36) val schoolEmailChallengeId: String? = null,
+        @field:Size(max = 64) val nonMemberConversionToken: String? = null
     )
 
     data class ProfileTypeRequest(

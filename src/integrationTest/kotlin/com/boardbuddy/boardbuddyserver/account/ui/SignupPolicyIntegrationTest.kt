@@ -12,7 +12,6 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdent
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
@@ -124,6 +123,5 @@ class SignupPolicyIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("signup_policy")
         @JvmStatic @DynamicPropertySource fun properties(registry: DynamicPropertyRegistry) = mysql.register(registry)
-        @JvmStatic @AfterAll fun cleanup() = mysql.close()
     }
 }
