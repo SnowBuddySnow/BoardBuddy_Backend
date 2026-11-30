@@ -78,6 +78,11 @@ class CrewMembership(
         return role == CrewRole.CREW_MANAGER || role == CrewRole.CREW_CAPTAIN
     }
 
+    fun remove(removedAt: LocalDateTime) {
+        leave(removedAt)
+        status = CrewMembershipStatus.REMOVED
+    }
+
     fun leave(leftAt: LocalDateTime) {
         if (status != CrewMembershipStatus.ACTIVE) {
             throw IllegalStateException("Only an active crew membership can be left")

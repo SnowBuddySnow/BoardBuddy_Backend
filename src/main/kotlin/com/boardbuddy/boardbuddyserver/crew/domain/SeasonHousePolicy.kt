@@ -54,6 +54,10 @@ class SeasonHousePolicy(
     @Column(name = "booking_window_days", nullable = false)
     var bookingWindowDays: Int = 7,
 
+    // Existing policies keep the historical always-open inclusive endpoint until edited.
+    @Column(name = "window_count_version", nullable = false)
+    var windowCountVersion: Int = 1,
+
     @Column(name = "cancel_cutoff_day_offset", nullable = false)
     var cancelCutoffDayOffset: Int = 0,
 
@@ -84,6 +88,9 @@ class SeasonHousePolicy(
     @Column(name = "updated_at", nullable = false)
     var updatedAt: LocalDateTime? = null
 ) {
+    fun effectiveBookingWindowDays(): Int = if (bookingWindowDays > 0 && windowCountVersion == 1 &&
+        (openDayOfWeek == null || openTimeKst == null)) bookingWindowDays + 1 else bookingWindowDays
+
     fun cancelCutoffDateTimeKst(reservationDate: LocalDate): LocalDateTime {
         return reservationDate.plusDays(cancelCutoffDayOffset.toLong()).atTime(cancelCutoffTimeKst)
     }

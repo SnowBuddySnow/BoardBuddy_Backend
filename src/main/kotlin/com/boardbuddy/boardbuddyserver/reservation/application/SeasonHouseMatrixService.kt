@@ -238,6 +238,7 @@ class SeasonHouseMatrixService(
         val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         val policy = crew.requirePolicy()
 
+        val savedWindowCount = policy.effectiveBookingWindowDays()
         command.active?.let { policy.active = it }
         command.dailyCapacity?.let { require(it > 0) { "일일 정원은 1명 이상이어야 합니다." }; policy.dailyCapacity = it }
         command.capacityLimited?.let { policy.capacityLimited = it }
@@ -255,12 +256,21 @@ class SeasonHouseMatrixService(
             }
         }
         command.openOffsetDays?.let { require(it >= 0) { "사전 오픈 일수는 0 이상이어야 합니다." }; policy.openOffsetDays = it }
-        command.bookingWindowDays?.let { require(it in 0..366) { "예약 가능 기간은 0~366일이어야 합니다." }; policy.bookingWindowDays = it }
+        command.bookingWindowDays?.let {
+            val preserveLegacyMaximum = command.windowCountVersion == 2 && it == 367 && savedWindowCount == 367 &&
+                policy.windowCountVersion == 1 && policy.openDayOfWeek == null && policy.openTimeKst == null
+            if (!preserveLegacyMaximum) {
+                require(it in 0..366) { "예약 가능 기간은 0~366일이어야 합니다." }
+                require(command.windowCountVersion == null || command.windowCountVersion in 1..2) { "지원하지 않는 일수 계산 방식입니다." }
+                policy.bookingWindowDays = it
+                policy.windowCountVersion = command.windowCountVersion ?: 1
+            }
+        }
         command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; policy.cancelCutoffDayOffset = it }
         command.cancelCutoffTimeKst?.let { policy.cancelCutoffTimeKst = it }
         command.guestEnabled?.let { policy.guestEnabled = it }
         command.guestApprovalMode?.let { policy.guestApprovalMode = it }
-        if (command.clearGuestDailyCapacity) {
+        if (command.clearGuestDailyCapacity == true) {
             policy.guestDailyCapacity = null
         } else if (command.guestDailyCapacity != null) {
             require(command.guestDailyCapacity in 0..policy.dailyCapacity) { "게스트 일일 정원은 0 이상 일일 총 정원 이하이어야 합니다." }
@@ -278,7 +288,7 @@ class SeasonHouseMatrixService(
                 reason = "crew=$crewId open=${policy.openDayOfWeek}@${policy.openTimeKst} cutoff=${policy.cancelCutoffDayOffset}d/${policy.cancelCutoffTimeKst} guest=${policy.guestApprovalMode}/${policy.guestDailyCapacity}"
             )
         )
-        return PolicyView.from(policy)
+        return PolicyView.from(policy, exactCount = command.windowCountVersion == 2)
     }
 
     @Transactional(readOnly = true)
@@ -319,7 +329,7 @@ class SeasonHouseMatrixService(
         val charge = when (command.chargeKind) {
             StayChargeKind.PASS_FEE -> {
                 val passId = command.memberSeasonPassId ?: throw IllegalArgumentException("memberSeasonPassId가 필요합니다.")
-                val pass = passRepository.findById(passId).orElseThrow { ResourceNotFoundException("Season pass not found") }
+                val pass = (if (command.checkExpectedPaymentStatus) passRepository.lockPass(passId) else passRepository.findById(passId)).orElseThrow { ResourceNotFoundException("Season pass not found") }
                 require(pass.membership.crew.id == crewId) { "해당 크루의 이용권이 아닙니다." }
                 chargeRepository.findByMemberSeasonPassId(passId).orElseGet {
                     StayCharge(
@@ -331,7 +341,7 @@ class SeasonHouseMatrixService(
             }
             StayChargeKind.STAY_USAGE_FEE -> {
                 val resId = command.reservationId ?: throw IllegalArgumentException("reservationId가 필요합니다.")
-                val booking = bookingRepository.findById(resId).orElseThrow { ResourceNotFoundException("Reservation not found") }
+                val booking = bookingRepository.lockForCompletion(resId).orElseThrow { ResourceNotFoundException("Reservation not found") }
                 require(booking.reservationDay.crew.id == crewId) { "해당 크루의 예약이 아닙니다." }
                 chargeRepository.findByReservationId(resId).orElseGet {
                     StayCharge(
@@ -345,15 +355,23 @@ class SeasonHouseMatrixService(
             }
         }
 
+        if (command.checkExpectedPaymentStatus) {
+            val wasPersisted = charge.id != null
+            val actualStatus = if (wasPersisted) charge.paymentStatus else null
+            val actualUpdatedAt = charge.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
+            if (actualStatus != command.expectedPaymentStatus || actualUpdatedAt != command.expectedUpdatedAt) {
+                throw jakarta.persistence.OptimisticLockException("정산 정보가 변경되었습니다. 새로 조회해 주세요.")
+            }
+        }
         charge.updateSettlement(
             amountKrw = command.amountKrw,
             paymentStatus = command.paymentStatus,
-            depositorName = command.depositorName,
-            note = command.note,
+            depositorName = if (command.preserveDetails) charge.depositorName else command.depositorName,
+            note = if (command.preserveDetails) charge.note else command.note,
             verifier = verifier,
             now = now
         )
-        val saved = chargeRepository.save(charge)
+        val saved = chargeRepository.saveAndFlush(charge)
         return ChargeView.from(saved)
     }
 
@@ -427,12 +445,13 @@ class SeasonHouseMatrixService(
         val openTimeKst: LocalTime? = null,
         val openOffsetDays: Int? = null,
         val bookingWindowDays: Int? = null,
+        val windowCountVersion: Int? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
         val guestDailyCapacity: Int? = null,
-        val clearGuestDailyCapacity: Boolean = false,
+        val clearGuestDailyCapacity: Boolean? = null,
         val guestPerNightFeeKrw: Int? = null
     )
 
@@ -452,7 +471,11 @@ class SeasonHouseMatrixService(
         val amountKrw: Int? = null,
         val paymentStatus: StayChargeStatus,
         val depositorName: String? = null,
-        val note: String? = null
+        val note: String? = null,
+        val checkExpectedPaymentStatus: Boolean = false,
+        val expectedPaymentStatus: StayChargeStatus? = null,
+        val expectedUpdatedAt: LocalDateTime? = null,
+        val preserveDetails: Boolean = false
     )
 
     data class AddManagerNoteCommand(
@@ -479,7 +502,7 @@ class SeasonHouseMatrixService(
         val guestPerNightFeeKrw: Int
     ) {
         companion object {
-            fun from(p: com.boardbuddy.boardbuddyserver.crew.domain.SeasonHousePolicy) = PolicyView(
+            fun from(p: com.boardbuddy.boardbuddyserver.crew.domain.SeasonHousePolicy, exactCount: Boolean = false) = PolicyView(
                 active = p.active,
                 dailyCapacity = p.dailyCapacity,
                 capacityLimited = p.capacityLimited,
@@ -487,7 +510,7 @@ class SeasonHouseMatrixService(
                 openDayOfWeek = p.openDayOfWeek,
                 openTimeKst = p.openTimeKst,
                 openOffsetDays = p.openOffsetDays,
-                bookingWindowDays = p.bookingWindowDays,
+                bookingWindowDays = if (exactCount) p.effectiveBookingWindowDays() else p.bookingWindowDays,
                 cancelCutoffDayOffset = p.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = p.cancelCutoffTimeKst,
                 guestEnabled = p.guestEnabled,
@@ -531,7 +554,8 @@ class SeasonHouseMatrixService(
         val paymentStatus: StayChargeStatus,
         val depositorName: String?,
         val paidAt: LocalDateTime?,
-        val note: String?
+        val note: String?,
+        val updatedAt: LocalDateTime? = null
     ) {
         companion object {
             fun from(c: StayCharge) = ChargeView(
@@ -543,7 +567,8 @@ class SeasonHouseMatrixService(
                 paymentStatus = c.paymentStatus,
                 depositorName = c.depositorName,
                 paidAt = c.paidAt,
-                note = c.note
+                note = c.note,
+                updatedAt = c.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS)
             )
         }
     }

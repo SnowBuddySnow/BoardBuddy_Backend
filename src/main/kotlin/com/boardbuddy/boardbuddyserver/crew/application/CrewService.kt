@@ -225,10 +225,8 @@ class CrewService(
 
     @Transactional
     fun leaveCrew(accountId: Long, crewId: Long) {
-        val account = requireAccount(accountId)
-        val crew = requireCrew(crewId)
-        val membership = membershipRepository
-            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+        accountRepository.findForCrewJoin(accountId).orElseThrow { ResourceNotFoundException("Account not found") }
+        val membership = membershipRepository.lockActiveMember(crewId, accountId)
             .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
         if (membership.role == CrewRole.CREW_CAPTAIN) {
             throw IllegalStateException("Crew captain must transfer captaincy before leaving the crew")
@@ -289,11 +287,12 @@ class CrewService(
         val crew = actor.crew
         val captain = actor.role == CrewRole.CREW_CAPTAIN
         val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
-        command.reservationWindowDays?.let { require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
+        command.reservationWindowDays?.let { crew.requirePolicy().windowCountVersion = 1; require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
         if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
         command.seasonHouseGuestEnabled?.let { crew.seasonHouseGuestEnabled = it }
         command.teachingEnabled?.let { crew.teachingEnabled = it }
         command.inviteLinkAutoJoinEnabled?.let { crew.inviteLinkAutoJoinEnabled = it }
+        if (command.reservationPeriodLimitDays != null) crew.requirePolicy().windowCountVersion = 1
         crew.updateSettings(
             updatedName,
             command.reservationOpenDay,

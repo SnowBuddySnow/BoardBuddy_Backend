@@ -43,7 +43,7 @@ class StayAnnouncementService(
                 contextDate = date,
                 title = title.trim(),
                 body = body.trim(),
-                actionUrl = "?view=my_reservations",
+                actionUrl = "?view=my_reservations&date=$date",
                 publishedAt = LocalDateTime.now(clock),
                 channels = linkedSetOf(NotificationChannel.IN_APP)
             )
