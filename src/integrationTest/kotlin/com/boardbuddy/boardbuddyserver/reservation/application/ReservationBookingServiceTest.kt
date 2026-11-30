@@ -56,6 +56,7 @@ import java.util.concurrent.atomic.AtomicInteger
 )
 @Import(
     ReservationBookingService::class,
+    SeasonHouseService::class,
     SeasonPassService::class,
     StayNotificationService::class,
     CrewPermissionService::class,
@@ -149,17 +150,17 @@ class ReservationBookingServiceTest {
         val crew = saveCrew(2)
         val account = saveMember(crew)
         reservationBookingService.reserveMember(account.id!!, crew.id!!, LocalDate.of(2026, 6, 5), stayPolicyVersion = 1)
-        val nextMonth = reservationDayRepository.saveAndFlush(ReservationDay(crew = crew, reservationDate = LocalDate.of(2026, 7, 5)))
+        val nextMonth = reservationDayRepository.saveAndFlush(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = LocalDate.of(2026, 7, 5)))
         reservationBookingRepository.saveAndFlush(com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking(
-            reservationDay = nextMonth, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
+            reservationDay = nextMonth, bookingCrew = crew, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
         val otherCrew = saveCrew(2)
         val otherAccount = saveMember(otherCrew)
         reservationBookingService.reserveMember(otherAccount.id!!, otherCrew.id!!, LocalDate.of(2026, 6, 5), stayPolicyVersion = 1)
-        val counts = reservationBookingRepository.countCalendarBookings(crew.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CONFIRMED)
+        val counts = reservationBookingRepository.countCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CONFIRMED)
         assertThat(counts).hasSize(1)
         assertThat(counts.single().confirmedCount).isEqualTo(1)
-        assertThat(reservationBookingRepository.findOwnCalendarBookings(crew.id!!, account.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).hasSize(1)
-        assertThat(reservationBookingRepository.findOwnCalendarBookings(crew.id!!, otherAccount.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).isEmpty()
+        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, account.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).hasSize(1)
+        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, otherAccount.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).isEmpty()
     }
 
     @Test
@@ -404,7 +405,7 @@ class ReservationBookingServiceTest {
         val crew = saveCrew(capacity)
         reservationDayRepository.saveAndFlush(
             ReservationDay(
-                crew = crew,
+                seasonHouse = crew.requireActiveSeasonHouse(),
                 reservationDate = reservationDate
             )
         )
@@ -436,7 +437,7 @@ class ReservationBookingServiceTest {
         executor.shutdown()
         assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue()
 
-        val reloaded = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate).orElseThrow()
+        val reloaded = reservationDayRepository.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(), reservationDate).orElseThrow()
         val confirmed = reloaded.bookings.count { it.status == ReservationStatus.CONFIRMED }
         val waiting = reloaded.bookings.count { it.status == ReservationStatus.WAITING }
 

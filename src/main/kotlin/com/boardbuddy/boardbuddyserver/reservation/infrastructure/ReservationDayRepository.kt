@@ -1,6 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.infrastructure
 
-import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
 import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
@@ -10,25 +10,30 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationDayRepository : JpaRepository<ReservationDay, Long> {
-    @org.springframework.data.jpa.repository.Query("""select d.id from ReservationDay d where d.reservationDate >= :today and d.id > :afterId
-        and d.crew.seasonHousePolicy.active = true
+    @Query(
+        """select d.id from ReservationDay d where d.reservationDate >= :today and d.id > :afterId
+        and d.seasonHouse.active = true
         and exists (select w.id from ReservationBooking w where w.reservationDay = d and w.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.WAITING)
-        and (d.crew.seasonHousePolicy.capacityLimited = false or (select count(c) from ReservationBooking c where c.reservationDay = d and c.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED) < d.crew.seasonHousePolicy.dailyCapacity)
-        order by d.id""")
-    fun promotionCandidateIds(today: java.time.LocalDate, afterId: Long, pageable: org.springframework.data.domain.Pageable): List<Long>
+        and (d.seasonHouse.capacityLimited = false or (select count(c) from ReservationBooking c where c.reservationDay = d and c.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED) < d.seasonHouse.dailyCapacity)
+        order by d.id"""
+    )
+    fun promotionCandidateIds(
+        today: LocalDate,
+        afterId: Long,
+        pageable: org.springframework.data.domain.Pageable
+    ): List<Long>
 
+    @EntityGraph(attributePaths = ["seasonHouse", "bookings", "bookings.bookingCrew", "bookings.participantAccount", "bookings.guest", "bookings.requestedByAccount"])
+    fun findBySeasonHouseAndReservationDate(seasonHouse: SeasonHouse, reservationDate: LocalDate): Optional<ReservationDay>
 
-    @EntityGraph(attributePaths = ["bookings"])
-    fun findByCrewAndReservationDate(crew: CoreCrew, reservationDate: LocalDate): Optional<ReservationDay>
-
-    @EntityGraph(attributePaths = ["crew", "bookings", "bookings.participantAccount", "bookings.guest", "bookings.requestedByAccount"])
-    fun findByCrewAndReservationDateBetweenOrderByReservationDateAsc(
-        crew: CoreCrew,
+    @EntityGraph(attributePaths = ["seasonHouse", "bookings", "bookings.bookingCrew", "bookings.participantAccount", "bookings.guest", "bookings.requestedByAccount"])
+    fun findBySeasonHouseAndReservationDateBetweenOrderByReservationDateAsc(
+        seasonHouse: SeasonHouse,
         from: LocalDate,
         to: LocalDate
     ): List<ReservationDay>
 
-    @EntityGraph(attributePaths = ["crew", "bookings", "bookings.participantAccount", "bookings.guest", "bookings.requestedByAccount"])
+    @EntityGraph(attributePaths = ["seasonHouse", "bookings", "bookings.bookingCrew", "bookings.participantAccount", "bookings.guest", "bookings.requestedByAccount"])
     @Query(
         """
             select d

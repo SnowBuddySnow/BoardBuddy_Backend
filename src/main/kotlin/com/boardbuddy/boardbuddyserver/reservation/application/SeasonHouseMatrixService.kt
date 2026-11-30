@@ -7,10 +7,11 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMemberManagerNote
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMemberManagerNoteRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
-import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
@@ -19,6 +20,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassPlan
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayCharge
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeKind
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
+import com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassPlanRepository
@@ -38,6 +40,7 @@ import java.util.Locale
 @Service
 class SeasonHouseMatrixService(
     private val access: SeasonPassService,
+    private val seasonHouseService: SeasonHouseService,
     private val crewRepository: CoreCrewRepository,
     private val membershipRepository: CrewMembershipRepository,
     private val profileRepository: AccountProfileRepository,
@@ -61,7 +64,10 @@ class SeasonHouseMatrixService(
         require(!from.plusDays(62).isBefore(to)) { "조회 기간은 최대 62일까지 지원합니다." }
 
         val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
-        val policy = crew.requirePolicy()
+        val actingLink = seasonHouseService.requireActiveLinkForCrew(crewId)
+        val house = actingLink.seasonHouse
+        val links = seasonHouseService.activeLinksForHouse(house.id!!)
+        val linksByCrewId = links.associateBy { it.crew.id }
         val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(ReservationBookingService.KST).toLocalDateTime()
 
         val daysList = mutableListOf<LocalDate>()
@@ -71,19 +77,22 @@ class SeasonHouseMatrixService(
             cursor = cursor.plusDays(1)
         }
 
-        val reservationDays = dayRepository.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, from, to)
+        val reservationDays = dayRepository.findBySeasonHouseAndReservationDateBetweenOrderByReservationDateAsc(house, from, to)
         val bookingsByDate = reservationDays.associate { it.reservationDate to it.bookings.filter { b -> b.isActive() } }
         val allActiveBookings = bookingsByDate.values.flatten()
 
-        // Active memberships & Korean alphabetical sort
+        // Active memberships of my crew
         val activeMemberships = membershipRepository.findAllByCrewIdAndStatus(crewId, CrewMembershipStatus.ACTIVE)
         val memberAccountIds = activeMemberships.mapNotNull { it.account.id }
+        val partnerParticipantIds = allActiveBookings
+            .filter { it.participantAccount != null && it.bookingCrew.id != crewId }
+            .mapNotNull { it.participantAccount!!.id }
         val requesterAccountIds = allActiveBookings.mapNotNull { it.requestedByAccount.id }
-        val allAccountIds = (memberAccountIds + requesterAccountIds).toSet()
+        val allAccountIds = (memberAccountIds + partnerParticipantIds + requesterAccountIds).toSet()
         val profilesByAccountId = if (allAccountIds.isEmpty()) emptyMap()
         else profileRepository.findByAccountIdIn(allAccountIds).associateBy { it.accountId }
 
-        // Passes + Pass Charges + Reservation Charges
+        // Passes + Pass Charges + Reservation Charges (strictly scoped to my crew)
         val membershipIds = activeMemberships.mapNotNull { it.id }
         val passesByMembership = if (membershipIds.isEmpty()) emptyMap()
         else passRepository.findAllByMembershipIdInOrderByStartsOnDesc(membershipIds).groupBy { it.membership.id!! }
@@ -103,18 +112,18 @@ class SeasonHouseMatrixService(
         val passChargesByPassId = if (activePassIds.isEmpty()) emptyMap()
         else chargeRepository.findAllByMemberSeasonPassIdIn(activePassIds).associateBy { it.memberSeasonPass!!.id!! }
 
-        val bookingIds = allActiveBookings.mapNotNull { it.id }
-        val stayChargesByReservationId = if (bookingIds.isEmpty()) emptyMap()
-        else chargeRepository.findAllByReservationIdIn(bookingIds).associateBy { it.reservation!!.id!! }
+        val myCrewBookingIds = allActiveBookings.filter { it.bookingCrew.id == crewId }.mapNotNull { it.id }
+        val stayChargesByReservationId = if (myCrewBookingIds.isEmpty()) emptyMap()
+        else chargeRepository.findAllByReservationIdIn(myCrewBookingIds).associateBy { it.reservation!!.id!! }
 
-        // Private manager notes (1.6) — manager-only endpoint
+        // Private manager notes — strictly my crew only
         val notesByMembership = if (membershipIds.isEmpty()) emptyMap()
         else noteRepository.findAllByMembershipIdInAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(membershipIds)
             .groupBy { it.membership.id!! }
 
-        // Member rows sorted in Korean alphabetical (가나다) order
-        val memberBookingsByAccount = allActiveBookings
-            .filter { it.participantAccount != null }
+        // My crew member rows sorted in Korean alphabetical (가나다) order
+        val myCrewMemberBookingsByAccount = allActiveBookings
+            .filter { it.participantAccount != null && it.bookingCrew.id == crewId }
             .groupBy { it.participantAccount!!.id!! }
 
         val memberRows = activeMemberships.map { membership ->
@@ -129,8 +138,8 @@ class SeasonHouseMatrixService(
             val notes = notesByMembership[membership.id!!].orEmpty()
             val penaltyTotal = notes.sumOf { it.penaltyDelta }
 
-            val cells = memberBookingsByAccount[accountId].orEmpty().associate { b ->
-                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id])
+            val cells = myCrewMemberBookingsByAccount[accountId].orEmpty().associate { b ->
+                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id], includePrivateDetails = true)
             }
 
             MemberMatrixRow(
@@ -161,7 +170,33 @@ class SeasonHouseMatrixService(
             )
         }.sortedWith { a, b -> koreanCollator.compare(a.name, b.name) }
 
-        // External guest rows (1.5) — sorted in Korean alphabetical (가나다) order
+        // Partner crew member rows (shared house): real names & bookings visible, NO passes/charges/notes
+        val partnerBookingsByAccount = allActiveBookings
+            .filter { it.participantAccount != null && it.bookingCrew.id != crewId }
+            .groupBy { it.participantAccount!!.id!! }
+
+        val partnerMemberRows = partnerBookingsByAccount.entries.map { (accountId, bookings) ->
+            val sampleCrew = bookings.first().bookingCrew
+            val partnerLink = linksByCrewId[sampleCrew.id]
+            val name = profilesByAccountId[accountId]?.displayName ?: "회원 #$accountId"
+            val cells = bookings.associate { b ->
+                b.reservationDay.reservationDate.toString() to toCellView(b, charge = null, includePrivateDetails = false)
+            }
+            PartnerMemberMatrixRow(
+                accountId = accountId,
+                name = name,
+                crewId = sampleCrew.id!!,
+                crewName = sampleCrew.name,
+                crewShortName = partnerLink?.effectiveDisplayLabel() ?: sampleCrew.name.take(4),
+                crewColor = partnerLink?.badgeColor?.name ?: "EMERALD",
+                cells = cells
+            )
+        }.sortedWith { a, b ->
+            val byCrew = koreanCollator.compare(a.crewName, b.crewName)
+            if (byCrew != 0) byCrew else koreanCollator.compare(a.name, b.name)
+        }
+
+        // External guest rows — sorted in Korean alphabetical (가나다) order
         val guestBookingsByGuest = allActiveBookings
             .filter { it.guest != null }
             .groupBy { it.guest!! }
@@ -170,8 +205,15 @@ class SeasonHouseMatrixService(
             val latestBooking = bookings.maxByOrNull { it.createdAt ?: LocalDateTime.MIN }
             val inviterId = latestBooking?.requestedByAccount?.id
             val inviterName = inviterId?.let { profilesByAccountId[it]?.displayName } ?: "크루원"
+            val guestCrew = latestBooking?.bookingCrew
+            val guestCrewLink = guestCrew?.id?.let { linksByCrewId[it] }
             val cells = bookings.associate { b ->
-                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id])
+                val isOwnCrewBooking = b.bookingCrew.id == crewId
+                b.reservationDay.reservationDate.toString() to toCellView(
+                    b,
+                    if (isOwnCrewBooking) stayChargesByReservationId[b.id] else null,
+                    includePrivateDetails = isOwnCrewBooking
+                )
             }
             GuestMatrixRow(
                 guestId = guest.id!!,
@@ -180,29 +222,47 @@ class SeasonHouseMatrixService(
                 maskedPhone = maskPhone(guest.normalizedPhoneNumber),
                 phoneVerifiedAt = guest.phoneVerifiedAt,
                 invitedByName = inviterName,
+                crewId = guestCrew?.id,
+                crewName = guestCrew?.name,
+                crewShortName = guestCrewLink?.effectiveDisplayLabel(),
+                crewColor = guestCrewLink?.badgeColor?.name,
                 cells = cells
             )
         }.sortedWith { a, b -> koreanCollator.compare(a.name, b.name) }
 
-        // Internal all-season events overlapping the matrix window (1.4)
-        val internalEvents = eventRepository.findSeasonCalendarEvents(
-            crewId = crewId,
-            fromStart = from.atStartOfDay(),
-            toEnd = to.plusDays(1).atStartOfDay().minusNanos(1)
-        ).map { ev ->
-            CalendarEventBanner(
-                eventId = ev.id!!,
-                publicCode = ev.publicCode ?: "",
-                title = ev.title,
-                activityType = ev.activityType,
-                startsAt = ev.startsAt,
-                endsAt = ev.endsAt ?: ev.startsAt
-            )
-        }
+        // Internal season-calendar events across connected crews
+        val internalEvents = links.flatMap { link ->
+            val cid = link.crew.id!!
+            eventRepository.findSeasonCalendarEvents(
+                crewId = cid,
+                fromStart = from.atStartOfDay(),
+                toEnd = to.plusDays(1).atStartOfDay().minusNanos(1)
+            ).map { ev ->
+                CalendarEventBanner(
+                    eventId = ev.id!!,
+                    publicCode = ev.publicCode ?: "",
+                    title = ev.title,
+                    activityType = ev.activityType,
+                    startsAt = ev.startsAt,
+                    endsAt = ev.endsAt ?: ev.startsAt,
+                    crewId = cid,
+                    crewShortName = link.effectiveDisplayLabel(),
+                    crewColor = link.badgeColor.name
+                )
+            }
+        }.distinctBy { it.eventId }.sortedBy { it.startsAt }
 
         val dayColumns = daysList.map { date ->
             val dayBookings = bookingsByDate[date].orEmpty()
-            val cutoffKst = policy.cancelCutoffDateTimeKst(date)
+            val cutoffKst = house.cancelCutoffDateTimeKst(date)
+            val crewConfirmedCounts = links.associate { link ->
+                val cid = link.crew.id!!
+                cid to dayBookings.count { it.isConfirmed() && it.bookingCrew.id == cid }
+            }
+            val crewWaitingCounts = links.associate { link ->
+                val cid = link.crew.id!!
+                cid to dayBookings.count { it.isWaiting() && it.bookingCrew.id == cid }
+            }
             MatrixDayColumn(
                 date = date,
                 pastCutoff = !nowKst.isBefore(cutoffKst),
@@ -210,24 +270,43 @@ class SeasonHouseMatrixService(
                 confirmedCount = dayBookings.count { it.isConfirmed() },
                 confirmedGuestCount = dayBookings.count { it.isConfirmed() && it.guest != null },
                 waitingCount = dayBookings.count { it.isWaiting() },
-                pendingApprovalCount = dayBookings.count { it.isPendingApproval() }
+                pendingApprovalCount = dayBookings.count { it.isPendingApproval() },
+                crewConfirmedCounts = crewConfirmedCounts,
+                crewWaitingCounts = crewWaitingCounts
             )
         }
 
         val passPlans = passPlanRepository.findAllByCrewIdOrderByActiveDescStartsOnDescIdDesc(crewId)
             .map { PassPlanView.from(it) }
 
+        val connectedCrews = links.map { link ->
+            MatrixCrewSummary(
+                crewId = link.crew.id!!,
+                crewName = link.crew.name,
+                shortName = link.effectiveDisplayLabel(),
+                badgeColor = link.badgeColor.name,
+                role = link.role.name,
+                guaranteedCapacity = link.guaranteedCapacity
+            )
+        }
+
         return MatrixView(
             crewId = crewId,
             crewName = crew.name,
+            seasonHouseId = house.id!!,
+            seasonHouseName = house.name,
+            seasonHouseVersion = house.version,
+            shared = links.size > 1,
+            connectedCrews = connectedCrews,
             from = from,
             to = to,
             serverNowKst = nowKst,
-            policy = PolicyView.from(policy),
+            policy = PolicyView.from(house, actingLink),
             passPlans = passPlans,
             days = dayColumns,
             internalEvents = internalEvents,
             members = memberRows,
+            partnerMembers = partnerMemberRows,
             guests = guestRows
         )
     }
@@ -235,60 +314,45 @@ class SeasonHouseMatrixService(
     @Transactional
     fun updatePolicy(managerId: Long, crewId: Long, command: UpdatePolicyCommand): PolicyView {
         access.requireManager(managerId, crewId)
-        val crew = crewRepository.findById(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
-        val policy = crew.requirePolicy()
+        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        val houseId = link.seasonHouse.id!!
 
-        val savedWindowCount = policy.effectiveBookingWindowDays()
-        command.active?.let { policy.active = it }
-        command.dailyCapacity?.let { require(it > 0) { "일일 정원은 1명 이상이어야 합니다." }; policy.dailyCapacity = it }
-        command.capacityLimited?.let { policy.capacityLimited = it }
-        command.teachingEnabled?.let { policy.teachingEnabled = it }
-        if (command.alwaysOpen == true) {
-            policy.openDayOfWeek = null
-            policy.openTimeKst = null
-        } else {
-            if (command.openDayOfWeek != null || command.openTimeKst != null) {
-                require(command.openDayOfWeek != null && command.openTimeKst != null) {
-                    "자동 오픈 요일과 시각을 함께 지정해 주세요."
-                }
-                policy.openDayOfWeek = command.openDayOfWeek
-                policy.openTimeKst = command.openTimeKst
-            }
-        }
-        command.openOffsetDays?.let { require(it >= 0) { "사전 오픈 일수는 0 이상이어야 합니다." }; policy.openOffsetDays = it }
-        command.bookingWindowDays?.let {
-            val preserveLegacyMaximum = command.windowCountVersion == 2 && it == 367 && savedWindowCount == 367 &&
-                policy.windowCountVersion == 1 && policy.openDayOfWeek == null && policy.openTimeKst == null
-            if (!preserveLegacyMaximum) {
-                require(it in 0..366) { "예약 가능 기간은 0~366일이어야 합니다." }
-                require(command.windowCountVersion == null || command.windowCountVersion in 1..2) { "지원하지 않는 일수 계산 방식입니다." }
-                policy.bookingWindowDays = it
-                policy.windowCountVersion = command.windowCountVersion ?: 1
-            }
-        }
-        command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; policy.cancelCutoffDayOffset = it }
-        command.cancelCutoffTimeKst?.let { policy.cancelCutoffTimeKst = it }
-        command.guestEnabled?.let { policy.guestEnabled = it }
-        command.guestApprovalMode?.let { policy.guestApprovalMode = it }
-        if (command.clearGuestDailyCapacity == true) {
-            policy.guestDailyCapacity = null
-        } else if (command.guestDailyCapacity != null) {
-            require(command.guestDailyCapacity in 0..policy.dailyCapacity) { "게스트 일일 정원은 0 이상 일일 총 정원 이하이어야 합니다." }
-            policy.guestDailyCapacity = command.guestDailyCapacity
-        }
-        command.guestPerNightFeeKrw?.let { require(it >= 0) { "게스트 1박 요금은 0원 이상이어야 합니다." }; policy.guestPerNightFeeKrw = it }
-        policy.updatedByAccountId = managerId
-        crewRepository.saveAndFlush(crew)
-
-        auditRepository.save(
-            ManagerActionLog(
-                managerAccount = accountRepository.getReferenceById(managerId),
-                targetAccount = null,
-                actionType = "SEASON_HOUSE_POLICY_UPDATED",
-                reason = "crew=$crewId open=${policy.openDayOfWeek}@${policy.openTimeKst} cutoff=${policy.cancelCutoffDayOffset}d/${policy.cancelCutoffTimeKst} guest=${policy.guestApprovalMode}/${policy.guestDailyCapacity}"
+        seasonHouseService.updateHousePolicy(
+            managerId = managerId,
+            seasonHouseId = houseId,
+            command = SeasonHouseService.UpdateHousePolicyCommand(
+                active = command.active,
+                dailyCapacity = command.dailyCapacity,
+                capacityLimited = command.capacityLimited,
+                alwaysOpen = command.alwaysOpen,
+                openDayOfWeek = command.openDayOfWeek,
+                openTimeKst = command.openTimeKst,
+                openOffsetDays = command.openOffsetDays,
+                bookingWindowDays = command.bookingWindowDays,
+                windowCountVersion = command.windowCountVersion,
+                cancelCutoffDayOffset = command.cancelCutoffDayOffset,
+                cancelCutoffTimeKst = command.cancelCutoffTimeKst,
+                guestDailyCapacity = command.guestDailyCapacity,
+                clearGuestDailyCapacity = command.clearGuestDailyCapacity == true
             )
         )
-        return PolicyView.from(policy, exactCount = command.windowCountVersion == 2)
+        if (command.teachingEnabled != null || command.guestEnabled != null ||
+            command.guestApprovalMode != null || command.guestPerNightFeeKrw != null
+        ) {
+            seasonHouseService.updateCrewLink(
+                managerId = managerId,
+                seasonHouseId = houseId,
+                targetCrewId = crewId,
+                command = SeasonHouseService.UpdateHouseCrewLinkCommand(
+                    teachingEnabled = command.teachingEnabled,
+                    guestEnabled = command.guestEnabled,
+                    guestApprovalMode = command.guestApprovalMode,
+                    guestPerNightFeeKrw = command.guestPerNightFeeKrw
+                )
+            )
+        }
+        val refreshedLink = seasonHouseService.requireActiveLinkForCrew(crewId)
+        return PolicyView.from(refreshedLink.seasonHouse, refreshedLink, exactCount = command.windowCountVersion == 2)
     }
 
     @Transactional(readOnly = true)
@@ -329,7 +393,8 @@ class SeasonHouseMatrixService(
         val charge = when (command.chargeKind) {
             StayChargeKind.PASS_FEE -> {
                 val passId = command.memberSeasonPassId ?: throw IllegalArgumentException("memberSeasonPassId가 필요합니다.")
-                val pass = (if (command.checkExpectedPaymentStatus) passRepository.lockPass(passId) else passRepository.findById(passId)).orElseThrow { ResourceNotFoundException("Season pass not found") }
+                val pass = (if (command.checkExpectedPaymentStatus) passRepository.lockPass(passId) else passRepository.findById(passId))
+                    .orElseThrow { ResourceNotFoundException("Season pass not found") }
                 require(pass.membership.crew.id == crewId) { "해당 크루의 이용권이 아닙니다." }
                 chargeRepository.findByMemberSeasonPassId(passId).orElseGet {
                     StayCharge(
@@ -342,13 +407,14 @@ class SeasonHouseMatrixService(
             StayChargeKind.STAY_USAGE_FEE -> {
                 val resId = command.reservationId ?: throw IllegalArgumentException("reservationId가 필요합니다.")
                 val booking = bookingRepository.lockForCompletion(resId).orElseThrow { ResourceNotFoundException("Reservation not found") }
-                require(booking.reservationDay.crew.id == crewId) { "해당 크루의 예약이 아닙니다." }
+                require(booking.bookingCrew.id == crewId) { "해당 크루의 예약이 아닙니다." }
+                val crewLink = seasonHouseService.findActiveLinkForCrew(crewId)
                 chargeRepository.findByReservationId(resId).orElseGet {
                     StayCharge(
                         chargeKind = StayChargeKind.STAY_USAGE_FEE,
                         reservation = booking,
                         amountKrw = command.amountKrw
-                            ?: if (booking.guest != null) booking.reservationDay.crew.requirePolicy().guestPerNightFeeKrw
+                            ?: if (booking.guest != null) (crewLink?.guestPerNightFeeKrw ?: 0)
                             else booking.memberSeasonPass?.perNightFeeKrw ?: 0
                     )
                 }
@@ -418,15 +484,17 @@ class SeasonHouseMatrixService(
         noteRepository.save(note)
     }
 
-    private fun toCellView(booking: ReservationBooking, charge: StayCharge?): MatrixCellView {
+    private fun toCellView(booking: ReservationBooking, charge: StayCharge?, includePrivateDetails: Boolean): MatrixCellView {
         return MatrixCellView(
             reservationId = booking.id!!,
             status = booking.status,
             stayCompleted = booking.stayCompleted,
             waitlistPosition = booking.waitlistPosition,
+            waitlistReason = booking.waitlistReason,
+            quotaOverridden = booking.quotaOverridden,
             teachingRequested = booking.teachingRequested,
-            managerMemo = booking.managerMemo,
-            usageCharge = charge?.let { ChargeView.from(it) }
+            managerMemo = if (includePrivateDetails) booking.managerMemo else null,
+            usageCharge = if (includePrivateDetails) charge?.let { ChargeView.from(it) } else null
         )
     }
 
@@ -502,21 +570,21 @@ class SeasonHouseMatrixService(
         val guestPerNightFeeKrw: Int
     ) {
         companion object {
-            fun from(p: com.boardbuddy.boardbuddyserver.crew.domain.SeasonHousePolicy, exactCount: Boolean = false) = PolicyView(
-                active = p.active,
-                dailyCapacity = p.dailyCapacity,
-                capacityLimited = p.capacityLimited,
-                teachingEnabled = p.teachingEnabled,
-                openDayOfWeek = p.openDayOfWeek,
-                openTimeKst = p.openTimeKst,
-                openOffsetDays = p.openOffsetDays,
-                bookingWindowDays = if (exactCount) p.effectiveBookingWindowDays() else p.bookingWindowDays,
-                cancelCutoffDayOffset = p.cancelCutoffDayOffset,
-                cancelCutoffTimeKst = p.cancelCutoffTimeKst,
-                guestEnabled = p.guestEnabled,
-                guestApprovalMode = p.guestApprovalMode,
-                guestDailyCapacity = p.guestDailyCapacity,
-                guestPerNightFeeKrw = p.guestPerNightFeeKrw
+            fun from(h: SeasonHouse, link: SeasonHouseCrew, exactCount: Boolean = false) = PolicyView(
+                active = h.active,
+                dailyCapacity = h.dailyCapacity,
+                capacityLimited = h.capacityLimited,
+                teachingEnabled = link.teachingEnabled,
+                openDayOfWeek = h.openDayOfWeek,
+                openTimeKst = h.openTimeKst,
+                openOffsetDays = h.openOffsetDays,
+                bookingWindowDays = if (exactCount) h.effectiveBookingWindowDays() else h.bookingWindowDays,
+                cancelCutoffDayOffset = h.cancelCutoffDayOffset,
+                cancelCutoffTimeKst = h.cancelCutoffTimeKst,
+                guestEnabled = link.guestEnabled,
+                guestApprovalMode = link.guestApprovalMode,
+                guestDailyCapacity = h.guestDailyCapacity,
+                guestPerNightFeeKrw = link.guestPerNightFeeKrw
             )
         }
     }
@@ -616,6 +684,8 @@ class SeasonHouseMatrixService(
         val status: ReservationStatus,
         val stayCompleted: Boolean,
         val waitlistPosition: Int?,
+        val waitlistReason: WaitlistReason? = null,
+        val quotaOverridden: Boolean = false,
         val teachingRequested: Boolean,
         val managerMemo: String?,
         val usageCharge: ChargeView?
@@ -634,6 +704,16 @@ class SeasonHouseMatrixService(
         val cells: Map<String, MatrixCellView>
     )
 
+    data class PartnerMemberMatrixRow(
+        val accountId: Long,
+        val name: String,
+        val crewId: Long,
+        val crewName: String,
+        val crewShortName: String,
+        val crewColor: String,
+        val cells: Map<String, MatrixCellView>
+    )
+
     data class GuestMatrixRow(
         val guestId: Long,
         val guestCode: String,
@@ -641,6 +721,10 @@ class SeasonHouseMatrixService(
         val maskedPhone: String,
         val phoneVerifiedAt: LocalDateTime,
         val invitedByName: String,
+        val crewId: Long? = null,
+        val crewName: String? = null,
+        val crewShortName: String? = null,
+        val crewColor: String? = null,
         val cells: Map<String, MatrixCellView>
     )
 
@@ -650,7 +734,19 @@ class SeasonHouseMatrixService(
         val title: String,
         val activityType: String?,
         val startsAt: LocalDateTime,
-        val endsAt: LocalDateTime
+        val endsAt: LocalDateTime,
+        val crewId: Long? = null,
+        val crewShortName: String? = null,
+        val crewColor: String? = null
+    )
+
+    data class MatrixCrewSummary(
+        val crewId: Long,
+        val crewName: String,
+        val shortName: String,
+        val badgeColor: String,
+        val role: String,
+        val guaranteedCapacity: Int
     )
 
     data class MatrixDayColumn(
@@ -660,12 +756,19 @@ class SeasonHouseMatrixService(
         val confirmedCount: Int,
         val confirmedGuestCount: Int,
         val waitingCount: Int,
-        val pendingApprovalCount: Int
+        val pendingApprovalCount: Int,
+        val crewConfirmedCounts: Map<Long, Int> = emptyMap(),
+        val crewWaitingCounts: Map<Long, Int> = emptyMap()
     )
 
     data class MatrixView(
         val crewId: Long,
         val crewName: String,
+        val seasonHouseId: Long,
+        val seasonHouseName: String,
+        val seasonHouseVersion: Long,
+        val shared: Boolean,
+        val connectedCrews: List<MatrixCrewSummary>,
         val from: LocalDate,
         val to: LocalDate,
         val serverNowKst: LocalDateTime,
@@ -674,6 +777,7 @@ class SeasonHouseMatrixService(
         val days: List<MatrixDayColumn>,
         val internalEvents: List<CalendarEventBanner>,
         val members: List<MemberMatrixRow>,
+        val partnerMembers: List<PartnerMemberMatrixRow> = emptyList(),
         val guests: List<GuestMatrixRow>
     )
 }

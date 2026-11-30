@@ -203,6 +203,25 @@ class SeasonHouseMatrixController(
         )
     )
 
+    @PostMapping("/reservations/{reservationId}/waitlist-approval")
+    fun approveWaitlistReservation(
+        @CurrentAccount accountId: Long,
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @RequestBody(required = false) request: SeasonHouseController.ApproveWaitlistRequest?
+    ) = ApiResponse.success(
+        200,
+        "Waitlisted reservation approved",
+        SeasonHouseController.WaitlistApprovalResponse.from(
+            bookingService.approveWaitingBooking(
+                managerId = accountId,
+                crewId = crewId,
+                reservationId = reservationId,
+                allowCapacityOverride = request?.allowCapacityOverride == true
+            )
+        )
+    )
+
     @DeleteMapping("/reservations/{reservationId}/override")
     fun managerCancelOverride(
         @CurrentAccount accountId: Long,

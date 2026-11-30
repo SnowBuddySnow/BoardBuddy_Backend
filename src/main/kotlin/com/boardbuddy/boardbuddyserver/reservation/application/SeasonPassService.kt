@@ -116,11 +116,13 @@ class SeasonPassService(
     fun complete(managerId: Long, crewId: Long, reservationId: Long, completed: Boolean) {
         requireManager(managerId, crewId)
         val booking = bookings.lockForCompletion(reservationId).orElseThrow { IllegalArgumentException("예약을 찾을 수 없습니다.") }
-        require(booking.reservationDay.crew.id == crewId && booking.status == ReservationStatus.CONFIRMED) { "해당 크루의 확정 예약만 처리할 수 있습니다." }
+        require(booking.bookingCrew.id == crewId && booking.status == ReservationStatus.CONFIRMED) { "해당 크루의 확정 예약만 처리할 수 있습니다." }
         require(booking.reservationDay.reservationDate < LocalDate.now(clock)) { "숙박일이 지난 후 이용 완료를 확인해 주세요." }
         if (booking.stayCompleted == completed) return
         audit.save(com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog(managerAccount = accounts.getReferenceById(managerId),
-            targetAccount = booking.participantAccount ?: booking.requestedByAccount, actionType = "STAY_COMPLETION_UPDATED",
+            targetAccount = booking.participantAccount ?: booking.requestedByAccount,
+            seasonHouseId = booking.reservationDay.seasonHouse.id,
+            actionType = "STAY_COMPLETION_UPDATED",
             reason = "crew=$crewId reservation=$reservationId completed=${booking.stayCompleted}->$completed"))
         booking.stayCompleted = completed
         booking.stayCompletedBy = managerId

@@ -199,10 +199,11 @@ class SeasonPassServiceTest {
         whenever(memberships.findAllByAccountIdAndStatus(1L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(managerMembership))
 
-        val futureDay = ReservationDay(id = 1L, crew = crew, reservationDate = LocalDate.of(2026, 11, 20))
+        val futureDay = ReservationDay(id = 1L, seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = LocalDate.of(2026, 11, 20))
         val futureBooking = ReservationBooking(
             id = 900L,
             reservationDay = futureDay,
+            bookingCrew = crew,
             requestedByAccount = member,
             participantAccount = member,
             status = ReservationStatus.CONFIRMED
@@ -213,10 +214,11 @@ class SeasonPassServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("숙박일이 지난 후")
 
-        val pastDay = ReservationDay(id = 2L, crew = crew, reservationDate = LocalDate.of(2026, 11, 19))
+        val pastDay = ReservationDay(id = 2L, seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = LocalDate.of(2026, 11, 19))
         val pastBooking = ReservationBooking(
             id = 901L,
             reservationDay = pastDay,
+            bookingCrew = crew,
             requestedByAccount = member,
             participantAccount = member,
             status = ReservationStatus.CONFIRMED

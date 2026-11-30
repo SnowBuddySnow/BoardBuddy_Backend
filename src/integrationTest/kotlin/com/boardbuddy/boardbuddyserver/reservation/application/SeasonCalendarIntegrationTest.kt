@@ -82,16 +82,17 @@ class SeasonCalendarIntegrationTest {
         val account = member(crew)
         // 120 historical days plus a selected-month confirmed/waiting/canceled mix.
         val start = LocalDate.of(2020, 1, 1)
+        val house = crew.requireActiveSeasonHouse()
         repeat(120) { offset ->
-            val day = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = start.plusDays(offset.toLong())))
-            bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
+            val day = days.saveAndFlush(ReservationDay(seasonHouse = house, reservationDate = start.plusDays(offset.toLong())))
+            bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = crew, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
         }
         val date = LocalDate.of(2026, 11, 15)
-        val day = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = date))
-        bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
+        val day = days.saveAndFlush(ReservationDay(seasonHouse = house, reservationDate = date))
+        bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = crew, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CONFIRMED))
         val waiting = member(crew)
-        bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = waiting, requestedByAccount = waiting, status = ReservationStatus.WAITING, waitlistPosition = 1))
-        bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CANCELED))
+        bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = crew, participantAccount = waiting, requestedByAccount = waiting, status = ReservationStatus.WAITING, waitlistPosition = 1))
+        bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = crew, participantAccount = account, requestedByAccount = account, status = ReservationStatus.CANCELED))
         val statistics = emf.unwrap(SessionFactory::class.java).statistics
         statistics.clear()
         val view = crewService.calendar(account.id!!, crew.id!!, date, false)
@@ -105,7 +106,7 @@ class SeasonCalendarIntegrationTest {
             results.forEach { assertThat(it.get(30, TimeUnit.SECONDS)).isEqualTo(1) }
         } finally { executor.shutdownNow() }
         assertThat(service.getReservationDay(account.id!!, crew.id!!, date.plusDays(1)).reservations).isEmpty()
-        assertThat(days.findByCrewAndReservationDate(crew, date.plusDays(1))).isEmpty()
+        assertThat(days.findBySeasonHouseAndReservationDate(house, date.plusDays(1))).isEmpty()
     }
 
     @Test

@@ -7,6 +7,7 @@ CREATE TABLE notification_messages (
     sender_type VARCHAR(20) NOT NULL,
     sender_account_id BIGINT NULL,
     context_crew_id BIGINT NULL,
+    context_season_house_id BIGINT NULL,
     context_date DATE NULL,
     title VARCHAR(120) NOT NULL,
     body VARCHAR(1000) NOT NULL,
@@ -18,8 +19,12 @@ CREATE TABLE notification_messages (
     CONSTRAINT uq_notification_messages_public_code UNIQUE (public_code),
     CONSTRAINT fk_notification_sender FOREIGN KEY (sender_account_id) REFERENCES accounts (id),
     CONSTRAINT fk_notification_context_crew FOREIGN KEY (context_crew_id) REFERENCES crews (id) ON DELETE CASCADE,
+    CONSTRAINT fk_notification_context_season_house FOREIGN KEY (context_season_house_id) REFERENCES season_houses (id) ON DELETE CASCADE,
     CONSTRAINT chk_notification_sender CHECK (sender_type IN ('DEVELOPER', 'SYSTEM', 'MANAGER')),
-    CONSTRAINT chk_notification_context_pair CHECK ((context_crew_id IS NULL) = (context_date IS NULL))
+    CONSTRAINT chk_notification_context_pair CHECK (
+        (context_date IS NULL AND context_crew_id IS NULL AND context_season_house_id IS NULL)
+        OR (context_date IS NOT NULL AND (context_crew_id IS NOT NULL OR context_season_house_id IS NOT NULL))
+    )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE notification_global_targets (
@@ -69,5 +74,6 @@ CREATE TABLE notification_receipts (
 
 CREATE INDEX idx_notifications_feed ON notification_messages (published_at DESC, id DESC);
 CREATE INDEX idx_notifications_context ON notification_messages (context_crew_id, context_date, id DESC);
+CREATE INDEX idx_notifications_context_house ON notification_messages (context_season_house_id, context_date, id DESC);
 CREATE INDEX idx_notification_account_targets_account ON notification_account_targets (account_id, notification_id);
 CREATE INDEX idx_notification_receipts_account_created ON notification_receipts (account_id, created_at, notification_id);

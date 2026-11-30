@@ -492,7 +492,7 @@ class FoundationApiIntegrationTest {
             .andExpect(jsonPath("$.data.confirmedCount").value(1))
             .andExpect(jsonPath("$.data.waitingCount").value(0))
 
-        val reservationDay: ReservationDay = reservationDayRepository.findByCrewAndReservationDate(crew, reservationDate)
+        val reservationDay: ReservationDay = reservationDayRepository.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(), reservationDate)
             .orElseThrow()
         assertThat(reservationDay.bookings.count { it.status == ReservationStatus.CONFIRMED })
             .isEqualTo(1)

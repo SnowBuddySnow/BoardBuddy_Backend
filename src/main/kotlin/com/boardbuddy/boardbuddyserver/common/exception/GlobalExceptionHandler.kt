@@ -6,6 +6,7 @@ import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.account.application.InvalidRefreshTokenException
 import com.boardbuddy.boardbuddyserver.event.application.EventGuestVerificationRateLimitException
 import com.boardbuddy.boardbuddyserver.event.application.GroupizeConflictException
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseConflictException
 import jakarta.persistence.OptimisticLockException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
@@ -31,6 +32,12 @@ class GlobalExceptionHandler {
     @ExceptionHandler(GroupizeConflictException::class)
     fun handleGroupizeConflict(ex: GroupizeConflictException): ResponseEntity<ApiResponse<Void>> =
         ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error(409, ex.message))
+
+    @ExceptionHandler(SeasonHouseConflictException::class)
+    fun handleSeasonHouseConflict(ex: SeasonHouseConflictException): ResponseEntity<ApiResponse<Map<String, Any?>>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(
+            ApiResponse(409, ex.message, mapOf("errorCode" to ex.code) + ex.details)
+        )
 
     @ExceptionHandler(OptimisticLockingFailureException::class, OptimisticLockException::class)
     fun handleConcurrentUpdate(): ResponseEntity<ApiResponse<Void>> {

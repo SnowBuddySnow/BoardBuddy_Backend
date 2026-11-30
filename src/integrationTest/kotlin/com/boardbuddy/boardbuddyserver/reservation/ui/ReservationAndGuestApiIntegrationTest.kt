@@ -168,7 +168,7 @@ class ReservationAndGuestApiIntegrationTest {
         }
 
         val targetDate = LocalDate.now().plusDays(5)
-        reservationDayRepository.save(ReservationDay(crew = crew, reservationDate = targetDate))
+        reservationDayRepository.save(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = targetDate))
 
         val results = concurrentRequests(applicants.map { account ->
             {
