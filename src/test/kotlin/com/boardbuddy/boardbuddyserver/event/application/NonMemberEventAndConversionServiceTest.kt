@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.School
@@ -99,7 +100,7 @@ class NonMemberEventAndConversionServiceTest {
         nonMemberService = NonMemberEventService(
             events, consentItems, nonMemberProfiles, nonMemberParticipants, nonMemberConsents,
             challenges, conversionTokens, memberParticipants, memberConsents, accounts, accountProfiles,
-            crewMemberships, schools, verifiedPhones, phoneHash, sender, authProps, collaboration, eventService, clock
+            crewMemberships, schools, verifiedPhones, phoneHash, sender, authProps, collaboration, eventService, clock, mock<SignupPolicyService>()
         )
         conversionService = NonMemberConversionService(
             conversionTokens, nonMemberProfiles, nonMemberParticipants, nonMemberConsents,

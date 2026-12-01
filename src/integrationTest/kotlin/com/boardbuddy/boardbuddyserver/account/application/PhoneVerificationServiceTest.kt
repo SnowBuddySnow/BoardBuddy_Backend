@@ -1,5 +1,8 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationChallenge
@@ -40,9 +43,10 @@ import java.time.LocalDateTime
         "boardbuddy.auth.jwt.secret=phone-verification-test-secret-minimum-32-chars"
     ]
 )
-@Import(PhoneVerificationService::class, FoundationJwtService::class, RefreshTokenService::class, PhoneVerificationServiceTest.Config::class)
+@Import(SignupPolicyService::class, SchoolManagementDeveloperAccess::class, PhoneVerificationService::class, FoundationJwtService::class, RefreshTokenService::class, PhoneVerificationServiceTest.Config::class)
 class PhoneVerificationServiceTest {
 
+    @Resource lateinit var policyRepository: SignupPolicyRepository
     @Resource lateinit var service: PhoneVerificationService
     @Resource lateinit var sender: CapturingSender
     @Resource lateinit var accounts: AccountRepository
@@ -95,6 +99,7 @@ class PhoneVerificationServiceTest {
     @ParameterizedTest
     @ValueSource(strings = ["010", "070"])
     fun verifiesAndStoresCanonicalPhoneNumber(prefix: String) {
+        policyRepository.saveAndFlush(SignupPolicy(phone070Enabled = true))
         val account = account(SocialLoginProvider.KAKAO, "kakao-new", AccountStatus.PENDING_PROFILE)
 
         val started = service.start(account.id!!, "$prefix-1234-5678")

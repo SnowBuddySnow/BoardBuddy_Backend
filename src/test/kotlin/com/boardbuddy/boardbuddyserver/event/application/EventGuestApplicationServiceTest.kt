@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
@@ -52,7 +53,7 @@ class EventGuestApplicationServiceTest {
     private val phoneHash: EventGuestPhoneHash = mock()
     private val eventService: EventService = mock()
     private val clock = Clock.fixed(Instant.parse("2035-01-01T00:00:00Z"), ZoneId.of("Asia/Seoul"))
-    private val service = EventGuestApplicationService(verification, guests, states, events, members, phones, phoneHash, eventService, clock)
+    private val service = EventGuestApplicationService(verification, guests, states, events, members, phones, phoneHash, eventService, clock, mock<SignupPolicyService>())
 
     private val now = LocalDateTime.now(clock)
     private val event = Event(id = 42, title = "Guest event", startsAt = now.plusHours(1), capacity = 2,

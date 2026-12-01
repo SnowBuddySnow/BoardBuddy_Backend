@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
@@ -34,7 +35,8 @@ class EventGuestApplicationService(
     private val phones: VerifiedPhoneIdentityRepository,
     private val phoneHash: EventGuestPhoneHash,
     private val eventService: EventService,
-    private val clock: Clock
+    private val clock: Clock,
+    private val signupPolicyService: SignupPolicyService
 ) {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun apply(command: ApplicationCommand): ApplicationView {
@@ -46,6 +48,7 @@ class EventGuestApplicationService(
             proof.applicationNumber != null || proof.phoneFingerprint != hash) throw invalidAccess()
         val id = event.id!!
         guests.findByEventIdAndPhoneFingerprint(id, hash)?.let { return view(entry(it, event), event) }
+        signupPolicyService.requirePhoneAllowed(phone)
         verification.requirePublicApplicationsOpen(event)
         require(command.privacyVersion == PRIVACY_VERSION) { "Current privacy consent is required" }
         val account = phones.findByNormalizedPhoneNumber(phone).orElse(null)?.account

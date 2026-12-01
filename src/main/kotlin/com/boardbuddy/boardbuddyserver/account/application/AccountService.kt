@@ -70,6 +70,7 @@ class AccountService(
             null
         }
         val normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
+        signupPolicyService.requirePhoneAllowed(normalizedPhone)
         val conversionToken = command.nonMemberConversionToken?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
             checkNotNull(nonMemberConversionService) { "Non-member conversion service unavailable" }
                 .verifyPhoneForSignupConversion(raw, account, normalizedPhone, authProperties.phoneVerification.isRequired)
