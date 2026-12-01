@@ -72,6 +72,7 @@ class SeasonHouseMatrixController(
             accountId,
             crewId,
             SeasonHouseMatrixService.UpdatePolicyCommand(
+                expectedVersion = request.expectedVersion,
                 active = request.active,
                 dailyCapacity = request.dailyCapacity,
                 capacityLimited = request.capacityLimited,
@@ -238,6 +239,7 @@ class SeasonHouseMatrixController(
     )
 
     data class UpdatePolicyRequest(
+        val expectedVersion: Long? = null,
         val active: Boolean? = null,
         val dailyCapacity: Int? = null,
         val capacityLimited: Boolean? = null,

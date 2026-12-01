@@ -241,7 +241,7 @@ class SeasonHouseService(
                 require(it in 0..366) { "예약 가능 기간은 0~366일이어야 합니다." }
                 require(command.windowCountVersion == null || command.windowCountVersion in 1..2) { "지원하지 않는 일수 계산 방식입니다." }
                 house.bookingWindowDays = it
-                house.windowCountVersion = command.windowCountVersion ?: 1
+                house.windowCountVersion = command.windowCountVersion ?: house.windowCountVersion
             }
         }
         command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; house.cancelCutoffDayOffset = it }

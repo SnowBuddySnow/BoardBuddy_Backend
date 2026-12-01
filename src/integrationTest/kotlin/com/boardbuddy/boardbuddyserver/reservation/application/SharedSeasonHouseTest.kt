@@ -28,6 +28,10 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
+import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
 import jakarta.annotation.Resource
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -51,15 +55,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-@DataJpaTest(
-    properties = [
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
-        "spring.datasource.url=jdbc:h2:mem:shared-season-house;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
-        "spring.jpa.properties.hibernate.jdbc.time_zone=UTC"
-    ]
-)
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(
     ReservationBookingService::class,
     SeasonHouseService::class,
@@ -565,6 +562,8 @@ class SharedSeasonHouseTest {
     }
 
     companion object {
+        private val mysql = IntegrationMySql("shared_season_house")
+        @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
         private val FIXED_CLOCK = Clock.fixed(Instant.parse("2026-06-03T02:00:00Z"), ZoneId.of("Asia/Seoul"))
         private val SEQ = AtomicInteger(100)
     }

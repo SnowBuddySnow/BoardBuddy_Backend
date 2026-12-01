@@ -321,6 +321,7 @@ class SeasonHouseMatrixService(
             managerId = managerId,
             seasonHouseId = houseId,
             command = SeasonHouseService.UpdateHousePolicyCommand(
+                expectedVersion = command.expectedVersion,
                 active = command.active,
                 dailyCapacity = command.dailyCapacity,
                 capacityLimited = command.capacityLimited,
@@ -504,6 +505,7 @@ class SeasonHouseMatrixService(
     }
 
     data class UpdatePolicyCommand(
+        val expectedVersion: Long? = null,
         val active: Boolean? = null,
         val dailyCapacity: Int? = null,
         val capacityLimited: Boolean? = null,
@@ -567,7 +569,8 @@ class SeasonHouseMatrixService(
         val guestEnabled: Boolean,
         val guestApprovalMode: GuestApprovalMode,
         val guestDailyCapacity: Int?,
-        val guestPerNightFeeKrw: Int
+        val guestPerNightFeeKrw: Int,
+        val version: Long? = null
     ) {
         companion object {
             fun from(h: SeasonHouse, link: SeasonHouseCrew, exactCount: Boolean = false) = PolicyView(
@@ -584,7 +587,8 @@ class SeasonHouseMatrixService(
                 guestEnabled = link.guestEnabled,
                 guestApprovalMode = link.guestApprovalMode,
                 guestDailyCapacity = h.guestDailyCapacity,
-                guestPerNightFeeKrw = link.guestPerNightFeeKrw
+                guestPerNightFeeKrw = link.guestPerNightFeeKrw,
+                version = h.version
             )
         }
     }

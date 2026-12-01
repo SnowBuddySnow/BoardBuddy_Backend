@@ -39,9 +39,26 @@ class ApprovedOperationsIntegrationTest {
     @Autowired lateinit var charges: StayChargeRepository
     @Autowired lateinit var logs: ManagerActionLogRepository
     @Autowired lateinit var removal: CrewMemberRemovalService
+    @Autowired lateinit var policies: SeasonHousePolicyService
     @Autowired lateinit var matrix: SeasonHouseMatrixService
     @Autowired lateinit var usage: SeasonUsageService
     @Autowired lateinit var transactions: org.springframework.transaction.PlatformTransactionManager
+
+    @Test fun policyEndpointPreservesExactSevenNightsAndRejectsStaleSharedVersion() {
+        val f = fixture()
+        val endpoint = "/api/crews/${f.crew.id}/season-house/policy"
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"alwaysOpen":true,"bookingWindowDays":7,"windowCountVersion":2}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(7))
+        val saved = policies.get(f.manager.account.id!!, f.crew.id!!)
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":${saved.version},"bookingWindowDays":7,"dailyCapacity":15}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(7))
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":${saved.version},"dailyCapacity":10}"""))
+            .andExpect(status().isConflict)
+        assertThat(policies.get(f.manager.account.id!!, f.crew.id!!).dailyCapacity).isEqualTo(15)
+    }
 
     @Test fun removalPreservesHistoryRevokesAccessAndCannotRemoveARejoinedMembershipOnRetry() {
         val f = fixture()
