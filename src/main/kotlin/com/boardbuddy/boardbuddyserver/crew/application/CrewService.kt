@@ -301,24 +301,14 @@ class CrewService(
     fun update(accountId: Long, crewId: Long, command: UpdateCrewCommand) {
         val actor = requireManagedMembership(accountId, crewId)
         val crew = actor.crew
-        val captain = actor.role == CrewRole.CREW_CAPTAIN
-        val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
-        command.reservationWindowDays?.let { crew.requireActiveSeasonHouse().windowCountVersion = 1; require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
-        if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
-        command.seasonHouseGuestEnabled?.let { crew.seasonHouseGuestEnabled = it }
-        command.teachingEnabled?.let { crew.teachingEnabled = it }
+        require(listOf(
+            command.reservationOpenDay, command.reservationOpenTime, command.reservationOpenOffsetDays,
+            command.reservationPeriodLimitDays, command.reservationWindowDays, command.reservationAlwaysOpen,
+            command.dailyCapacity, command.capacityLimited, command.seasonHouseGuestEnabled, command.teachingEnabled
+        ).all { it == null }) { "시즌방 정책은 시즌방 설정 API에서 변경해 주세요." }
+        val updatedName = if (actor.role == CrewRole.CREW_CAPTAIN) firstNonBlank(command.name, command.crewName) else null
         command.inviteLinkAutoJoinEnabled?.let { crew.inviteLinkAutoJoinEnabled = it }
-        if (command.reservationPeriodLimitDays != null) crew.requireActiveSeasonHouse().windowCountVersion = 1
-        crew.updateSettings(
-            updatedName,
-            command.reservationOpenDay,
-            command.reservationOpenTime,
-            command.reservationOpenOffsetDays,
-            command.reservationPeriodLimitDays,
-            command.dailyCapacity,
-            command.capacityLimited,
-            command.verifiedSchoolAutoJoinEnabled
-        )
+        crew.updateCrewIdentity(updatedName, command.verifiedSchoolAutoJoinEnabled)
     }
 
     @Transactional

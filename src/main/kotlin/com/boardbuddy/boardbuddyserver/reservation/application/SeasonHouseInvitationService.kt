@@ -56,6 +56,7 @@ class SeasonHouseInvitationService(
         val ctx = seasonHouseService.requireHouseManager(managerId, seasonHouseId)
         val actingLink = ctx.actingLink
             ?: throw ForbiddenException("소속 크루 운영진만 초대 링크를 발급할 수 있습니다.")
+        requireAvailableSource(ctx.house, actingLink.crew.id!!)
         val now = LocalDateTime.now(clock)
         val activeCount = invitationRepository.countBySeasonHouseIdAndUsedAtIsNullAndRevokedAtIsNullAndExpiresAtAfter(
             seasonHouseId,
@@ -131,6 +132,7 @@ class SeasonHouseInvitationService(
             .orElseThrow { ResourceNotFoundException("시즌방 초대 링크가 유효하지 않습니다.") }
         val now = LocalDateTime.now(clock)
         validateUsable(invitation, now)
+        requireAvailableSource(invitation.seasonHouse, invitation.createdByCrew.id!!)
 
         val house = invitation.seasonHouse
         val links = seasonHouseService.activeLinksForHouse(house.id!!)
@@ -160,6 +162,7 @@ class SeasonHouseInvitationService(
             .orElseThrow { ResourceNotFoundException("시즌방 초대 링크가 유효하지 않습니다.") }
         val now = LocalDateTime.now(clock)
         validateUsable(invitation, now)
+        requireAvailableSource(invitation.seasonHouse, invitation.createdByCrew.id!!)
 
         val house = invitation.seasonHouse
         val links = seasonHouseService.activeLinksForHouse(house.id!!)
@@ -241,6 +244,7 @@ class SeasonHouseInvitationService(
 
         val house = seasonHouseRepository.findForUpdate(invitation.seasonHouse.id!!)
             .orElseThrow { ResourceNotFoundException("시즌방을 찾을 수 없습니다.") }
+        requireAvailableSource(house, invitation.createdByCrew.id!!)
         val existingHouseLinks = seasonHouseService.activeLinksForHouse(house.id!!)
         if (existingHouseLinks.any { it.crew.id == joiningCrew.id }) {
             throw SeasonHouseConflictException("이미 이 시즌방에 연결된 크루입니다.", code = "ALREADY_CONNECTED")
@@ -299,7 +303,7 @@ class SeasonHouseInvitationService(
             require(normalizedLabel.length <= 12) { "캘린더 약칭은 최대 12자까지 입력할 수 있습니다." }
         }
 
-        val newLink = seasonHouseCrewRepository.saveAndFlush(
+        val newLink = try { seasonHouseCrewRepository.saveAndFlush(
             SeasonHouseCrew(
                 seasonHouse = house,
                 crew = joiningCrew,
@@ -311,13 +315,18 @@ class SeasonHouseInvitationService(
                 joinedAt = now
             )
         )
+        } catch (ex: org.springframework.dao.DataIntegrityViolationException) {
+            if (generateSequence<Throwable>(ex) { it.cause }.any { it.message?.contains("uq_shc_active_crew", ignoreCase = true) == true }) {
+                throw SeasonHouseConflictException("크루의 활성 시즌방 연결이 이미 변경되었습니다. 다시 확인해 주세요.", "ALREADY_CONNECTED")
+            }
+            throw ex
+        }
         invitation.usedAt = now
         invitation.usedByAccount = account
         invitation.usedByCrew = joiningCrew
         invitationRepository.saveAndFlush(invitation)
 
-        house.updatedByAccountId = accountId
-        house.updatedAt = now
+        seasonHouseService.touchHouse(house, accountId, now)
         val savedHouse = seasonHouseRepository.saveAndFlush(house)
 
         auditRepository.save(
@@ -340,10 +349,18 @@ class SeasonHouseInvitationService(
         )
 
         return AcceptResult(
-            seasonHouse = seasonHouseService.toDetailView(savedHouse, updatedLinks, newLink, canManage = true),
+            seasonHouse = seasonHouseService.toDetailView(savedHouse, updatedLinks, newLink, canManage = true, platformAdmin = account.isPlatformAdmin),
             appliedGuaranteedCapacity = appliedGuaranteed,
             quotaAdjusted = appliedGuaranteed < invitation.proposedGuaranteedCapacity
         )
+    }
+
+    private fun requireAvailableSource(house: com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse, crewId: Long) {
+        if (!house.active) throw SeasonHouseConflictException("신규 이용이 중지된 시즌방의 초대입니다.", "HOUSE_INACTIVE")
+        val source = seasonHouseCrewRepository.findBySeasonHouseIdAndCrewIdAndStatus(house.id!!, crewId, SeasonHouseCrewStatus.ACTIVE).orElse(null)
+        if (source == null || !source.crew.isActive()) {
+            throw SeasonHouseConflictException("초대한 크루의 시즌방 연결이 비활성화되었습니다.", "INVITATION_SOURCE_INACTIVE")
+        }
     }
 
     private fun validateUsable(invitation: SeasonHouseInvitation, now: LocalDateTime) {

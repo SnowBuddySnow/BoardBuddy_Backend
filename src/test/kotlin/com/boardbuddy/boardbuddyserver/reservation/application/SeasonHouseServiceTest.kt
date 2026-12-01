@@ -30,6 +30,7 @@ class SeasonHouseServiceTest {
     @Mock lateinit var bookings: ReservationBookingRepository
     @Mock lateinit var audits: ManagerActionLogRepository
     @Mock lateinit var messages: NotificationMessageRepository
+    @Mock lateinit var cancellations: ReservationCancellationService
     @Mock lateinit var targets: NotificationAccountTargetRepository
     private val now = LocalDateTime.of(2026, 12, 1, 12, 0)
     private val clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
@@ -43,7 +44,7 @@ class SeasonHouseServiceTest {
     private fun membership(account: Account = manager, target: CoreCrew = crew, role: CrewRole = CrewRole.CREW_MANAGER) =
         CrewMembership(account = account, crew = target, role = role, status = CrewMembershipStatus.ACTIVE, joinedAt = now)
     @BeforeEach fun setup() {
-        service = SeasonHouseService(houses, links, crews, members, accounts, bookings, audits, messages, targets, clock)
+        service = SeasonHouseService(houses, links, crews, members, accounts, bookings, audits, messages, targets, clock, cancellations)
     }
     private fun managerAccess() {
         whenever(accounts.findById(1)).thenReturn(Optional.of(manager))

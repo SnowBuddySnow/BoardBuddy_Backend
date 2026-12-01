@@ -180,6 +180,27 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
         fromDate: LocalDate
     ): Long
 
+    @Query(
+        """select distinct b.reservationDay.id from ReservationBooking b
+        where b.reservationDay.seasonHouse.id = :seasonHouseId
+          and b.bookingCrew.id = :crewId
+          and b.reservationDay.reservationDate >= :fromDate
+          and b.stayCompleted = false
+          and b.status not in (
+              com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CANCELED,
+              com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.REJECTED
+          )"""
+    )
+    fun findUpcomingActiveDayIdsForHouseAndCrew(seasonHouseId: Long, crewId: Long, fromDate: LocalDate): List<Long>
+
+    @Query(
+        """select distinct b.reservationDay.id from ReservationBooking b
+        where b.reservationDay.seasonHouse.id = :seasonHouseId
+          and b.reservationDay.reservationDate >= :fromDate
+          and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.WAITING"""
+    )
+    fun findUpcomingWaitingDayIds(seasonHouseId: Long, fromDate: LocalDate): List<Long>
+
     @EntityGraph(attributePaths = ["reservationDay", "participantAccount", "requestedByAccount"])
     @Query(
         """select b from ReservationBooking b

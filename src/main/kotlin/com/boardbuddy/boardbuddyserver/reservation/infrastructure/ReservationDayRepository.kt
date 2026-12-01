@@ -10,6 +10,17 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationDayRepository : JpaRepository<ReservationDay, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from ReservationDay d where d.seasonHouse = :house and d.reservationDate = :date")
+    fun lockByHouseAndDate(@Param("house") house: SeasonHouse, @Param("date") date: LocalDate): Optional<ReservationDay>
+
+    @Query("select b.reservationDay.id from ReservationBooking b where b.id = :bookingId")
+    fun findDayIdByBookingId(@Param("bookingId") bookingId: Long): Long?
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select d from ReservationDay d where d.id = :dayId")
+    fun lockById(@Param("dayId") dayId: Long): Optional<ReservationDay>
+
     @Query(
         """select d.id from ReservationDay d where d.reservationDate >= :today and d.id > :afterId
         and d.seasonHouse.active = true

@@ -36,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -290,10 +291,10 @@ class ReservationAndGuestApiIntegrationTest {
 
         // Disable season house guest bookings
         mockMvc.perform(
-            patch("/api/crews/${crew.id}/info")
+            put("/api/crews/${crew.id}/season-house/policy")
                 .header("Authorization", bearer(captain))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"seasonHouseGuestEnabled":false}""")
+                .content("""{"guestEnabled":false}""")
         ).andExpect(status().isOk)
 
         mockMvc.perform(
@@ -316,10 +317,10 @@ class ReservationAndGuestApiIntegrationTest {
 
         // Re-enable season house guest bookings
         mockMvc.perform(
-            patch("/api/crews/${crew.id}/info")
+            put("/api/crews/${crew.id}/season-house/policy")
                 .header("Authorization", bearer(captain))
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"seasonHouseGuestEnabled":true}""")
+                .content("""{"guestEnabled":true}""")
         ).andExpect(status().isOk)
 
         mockMvc.perform(

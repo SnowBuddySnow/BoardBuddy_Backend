@@ -154,4 +154,17 @@ class SharedReservationDayTest {
         day.cancelBooking(occupied.id!!, occupied.participantAccount!!, guaranteedByCrew = emptyMap())
         assertThat(day.nextWaitingBooking()).isEmpty()
     }
+    @Test fun guestQuotaRequiresExplicitOverrideEvenForAnUnlimitedHouse() {
+        house.capacityLimited = false
+        house.guestDailyCapacity = 0
+        val waiting = book(guest = guest(1))
+        assertThat(waiting.waitlistReason).isEqualTo(WaitlistReason.GUEST_QUOTA_FULL)
+        assertThatThrownBy { day.approveWaitingBooking(waiting.id!!, manager, now, quotas, false) }
+            .isInstanceOf(SeasonHouseConflictException::class.java)
+        val result = day.approveWaitingBooking(waiting.id!!, manager, now, quotas, true)
+        assertThat(result.exceededGuestCapacity).isTrue()
+        assertThat(result.exceededHouseCapacity).isFalse()
+        assertThat(result.booking.isConfirmed()).isTrue()
+    }
+
 }

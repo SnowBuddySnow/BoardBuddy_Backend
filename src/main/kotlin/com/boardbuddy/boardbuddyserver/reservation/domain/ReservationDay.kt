@@ -226,7 +226,8 @@ class ReservationDay(
     data class WaitlistApprovalOutcome(
         val booking: ReservationBooking,
         val exceededHouseCapacity: Boolean,
-        val encroachedOtherCrewQuota: Boolean
+        val encroachedOtherCrewQuota: Boolean,
+        val exceededGuestCapacity: Boolean = false
     )
 
     fun approveWaitingBooking(
@@ -241,11 +242,15 @@ class ReservationDay(
 
         val currentConfirmed = confirmedCount().toInt()
         val wouldExceedCapacity = this.seasonHouse.capacityLimited && currentConfirmed >= this.seasonHouse.dailyCapacity
-        if (wouldExceedCapacity && !allowCapacityOverride) {
+        val wouldExceedGuestCapacity = booking.guest != null && !hasConfirmableGuestCapacity()
+        if ((wouldExceedCapacity || wouldExceedGuestCapacity) && !allowCapacityOverride) {
             throw SeasonHouseConflictException(
-                message = "방 총 정원(${this.seasonHouse.dailyCapacity}명)이 가득 차 있습니다. 정원 초과 승인을 확인한 뒤 다시 시도해 주세요.",
+                message = if (wouldExceedGuestCapacity) "게스트 정원(${this.seasonHouse.guestDailyCapacity}명)이 가득 차 있습니다. 정원 초과 승인을 확인해 주세요."
+                    else "방 총 정원(${this.seasonHouse.dailyCapacity}명)이 가득 차 있습니다. 정원 초과 승인을 확인한 뒤 다시 시도해 주세요.",
                 code = "CAPACITY_OVERRIDE_REQUIRED",
                 details = mapOf(
+                    "guestDailyCapacity" to this.seasonHouse.guestDailyCapacity,
+                    "confirmedGuestCount" to confirmedGuestCount(),
                     "dailyCapacity" to this.seasonHouse.dailyCapacity,
                     "confirmedCount" to currentConfirmed,
                     "projectedConfirmedCount" to (currentConfirmed + 1)
@@ -261,7 +266,8 @@ class ReservationDay(
         return WaitlistApprovalOutcome(
             booking = booking,
             exceededHouseCapacity = wouldExceedCapacity,
-            encroachedOtherCrewQuota = encroachedOtherCrew
+            encroachedOtherCrewQuota = encroachedOtherCrew,
+            exceededGuestCapacity = wouldExceedGuestCapacity
         )
     }
 

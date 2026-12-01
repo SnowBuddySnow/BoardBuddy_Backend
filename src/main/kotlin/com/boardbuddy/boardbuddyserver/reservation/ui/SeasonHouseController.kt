@@ -136,12 +136,13 @@ class SeasonHouseController(
         @CurrentAccount accountId: Long,
         @PathVariable seasonHouseId: Long,
         @PathVariable crewId: Long,
-        @RequestParam(defaultValue = "false") cancelFutureBookings: Boolean
+        @RequestParam(defaultValue = "false") cancelFutureBookings: Boolean,
+        @RequestParam expectedVersion: Long
     ): ApiResponse<SeasonHouseService.SeasonHouseDetailView> =
         ApiResponse.success(
             200,
             "Crew disconnected from season house",
-            seasonHouseService.disconnectCrew(accountId, seasonHouseId, crewId, cancelFutureBookings)
+            seasonHouseService.disconnectCrew(accountId, seasonHouseId, crewId, cancelFutureBookings, expectedVersion)
         )
 
     @GetMapping("/api/season-houses/{seasonHouseId}/days/{reservationDate}")

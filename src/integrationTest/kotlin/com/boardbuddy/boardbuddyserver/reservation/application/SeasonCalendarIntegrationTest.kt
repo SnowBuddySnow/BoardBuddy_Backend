@@ -36,6 +36,7 @@ class SeasonCalendarIntegrationTest {
     @Autowired lateinit var memberships: CrewMembershipRepository
     @Autowired lateinit var days: ReservationDayRepository
     @Autowired lateinit var bookings: ReservationBookingRepository
+    @Autowired lateinit var houses: SeasonHouseService
     @Autowired lateinit var crewService: CrewService
     @Autowired lateinit var service: ReservationBookingService
     @Autowired lateinit var emf: EntityManagerFactory
@@ -63,15 +64,15 @@ class SeasonCalendarIntegrationTest {
         val membership = memberships.findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE).orElseThrow()
         membership.role = CrewRole.CREW_CAPTAIN
         memberships.saveAndFlush(membership)
-        crewService.update(account.id!!, crew.id!!, settings)
+        val houseId = houses.requireActiveLinkForCrew(crew.id!!).seasonHouse.id!!
+        houses.updateCrewLink(account.id!!, houseId, crew.id!!, SeasonHouseService.UpdateHouseCrewLinkCommand(teachingEnabled = true))
         assertThat(crewService.getCrew(account.id!!, crew.id!!).teachingEnabled).isTrue()
         service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, true)
         assertThatThrownBy { service.updateTeachingRequest(other.id!!, crew.id!!, result.reservationId!!, false) }.isInstanceOf(IllegalStateException::class.java)
         val detail = service.getReservationDay(account.id!!, crew.id!!, date)
         assertThat(detail.reservations.single().teachingRequested).isTrue()
         assertThat(detail.reservations.single().memberRole).isEqualTo("CREW_CAPTAIN")
-        crew.teachingEnabled = false
-        crews.saveAndFlush(crew)
+        houses.updateCrewLink(account.id!!, houseId, crew.id!!, SeasonHouseService.UpdateHouseCrewLinkCommand(teachingEnabled = false))
         service.updateTeachingRequest(account.id!!, crew.id!!, result.reservationId!!, false)
         assertThat(service.getReservationDay(account.id!!, crew.id!!, date).reservations.single().teachingRequested).isFalse()
     }

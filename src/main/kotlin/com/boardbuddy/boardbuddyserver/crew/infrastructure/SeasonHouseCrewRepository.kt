@@ -8,6 +8,10 @@ import org.springframework.data.jpa.repository.Query
 import java.util.Optional
 
 interface SeasonHouseCrewRepository : JpaRepository<SeasonHouseCrew, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select l from SeasonHouseCrew l where l.crew.id = :crewId and l.status = com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrewStatus.ACTIVE")
+    fun lockActiveForCrewId(@org.springframework.data.repository.query.Param("crewId") crewId: Long): Optional<SeasonHouseCrew>
+
 
     @EntityGraph(attributePaths = ["seasonHouse", "crew"])
     fun findByCrewIdAndStatus(crewId: Long, status: SeasonHouseCrewStatus): Optional<SeasonHouseCrew>

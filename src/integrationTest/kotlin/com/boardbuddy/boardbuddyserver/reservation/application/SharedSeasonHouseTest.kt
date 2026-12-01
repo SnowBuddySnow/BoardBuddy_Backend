@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @Import(
     ReservationBookingService::class,
     SeasonHouseService::class,
+    ReservationCancellationService::class,
     SeasonHouseInvitationService::class,
     SeasonHouseMatrixService::class,
     SeasonPassService::class,

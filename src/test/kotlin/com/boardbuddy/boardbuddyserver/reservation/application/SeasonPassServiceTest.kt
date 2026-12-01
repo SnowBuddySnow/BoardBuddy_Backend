@@ -42,6 +42,7 @@ class SeasonPassServiceTest {
     @Mock lateinit var passes: SeasonPassRepository
     @Mock lateinit var bookings: ReservationBookingRepository
     @Mock lateinit var audit: ManagerActionLogRepository
+    @Mock lateinit var days: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
     @Mock lateinit var accounts: AccountRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-20T03:00:00Z"), ZoneOffset.UTC)
@@ -71,7 +72,7 @@ class SeasonPassServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SeasonPassService(memberships, passes, bookings, audit, accounts, fixedClock)
+        service = SeasonPassService(memberships, passes, bookings, audit, accounts, fixedClock, days)
     }
 
     @Test
@@ -162,7 +163,7 @@ class SeasonPassServiceTest {
     fun updateAfterMarchTargetsTheComingOctoberToMarchSeason() {
         // April 10, 2027 (KST): the 2026–27 season ended on March 31, so a new pass covers 2027-10-01 .. 2028-03-31.
         val aprilService = SeasonPassService(memberships, passes, bookings, audit, accounts,
-            Clock.fixed(Instant.parse("2027-04-10T03:00:00Z"), ZoneOffset.UTC))
+            Clock.fixed(Instant.parse("2027-04-10T03:00:00Z"), ZoneOffset.UTC), days)
         val crew = crew()
         val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
         val member = Account(id = 11L, status = AccountStatus.ACTIVE)
@@ -208,6 +209,8 @@ class SeasonPassServiceTest {
             participantAccount = member,
             status = ReservationStatus.CONFIRMED
         )
+        whenever(days.findDayIdByBookingId(900L)).thenReturn(1L)
+        whenever(days.lockById(1L)).thenReturn(Optional.of(futureDay))
         whenever(bookings.lockForCompletion(900L)).thenReturn(Optional.of(futureBooking))
 
         assertThatThrownBy { service.complete(1L, 5L, 900L, true) }
@@ -223,6 +226,8 @@ class SeasonPassServiceTest {
             participantAccount = member,
             status = ReservationStatus.CONFIRMED
         )
+        whenever(days.findDayIdByBookingId(901L)).thenReturn(2L)
+        whenever(days.lockById(2L)).thenReturn(Optional.of(pastDay))
         whenever(bookings.lockForCompletion(901L)).thenReturn(Optional.of(pastBooking))
         whenever(accounts.getReferenceById(1L)).thenReturn(manager)
 

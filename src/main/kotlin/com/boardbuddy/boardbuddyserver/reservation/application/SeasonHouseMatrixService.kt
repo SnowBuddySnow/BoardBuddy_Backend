@@ -219,8 +219,8 @@ class SeasonHouseMatrixService(
                 guestId = guest.id!!,
                 guestCode = guest.publicCode ?: "",
                 name = guest.name,
-                maskedPhone = maskPhone(guest.normalizedPhoneNumber),
-                phoneVerifiedAt = guest.phoneVerifiedAt,
+                maskedPhone = if (guestCrew?.id == crewId) maskPhone(guest.normalizedPhoneNumber) else null,
+                phoneVerifiedAt = guest.phoneVerifiedAt.takeIf { guestCrew?.id == crewId },
                 invitedByName = inviterName,
                 crewId = guestCrew?.id,
                 crewName = guestCrew?.name,
@@ -488,6 +488,7 @@ class SeasonHouseMatrixService(
     private fun toCellView(booking: ReservationBooking, charge: StayCharge?, includePrivateDetails: Boolean): MatrixCellView {
         return MatrixCellView(
             reservationId = booking.id!!,
+            bookingCrewId = booking.bookingCrew.id,
             status = booking.status,
             stayCompleted = booking.stayCompleted,
             waitlistPosition = booking.waitlistPosition,
@@ -692,7 +693,8 @@ class SeasonHouseMatrixService(
         val quotaOverridden: Boolean = false,
         val teachingRequested: Boolean,
         val managerMemo: String?,
-        val usageCharge: ChargeView?
+        val usageCharge: ChargeView?,
+        val bookingCrewId: Long? = null
     )
 
     data class MemberMatrixRow(
@@ -722,8 +724,8 @@ class SeasonHouseMatrixService(
         val guestId: Long,
         val guestCode: String,
         val name: String,
-        val maskedPhone: String,
-        val phoneVerifiedAt: LocalDateTime,
+        val maskedPhone: String?,
+        val phoneVerifiedAt: LocalDateTime?,
         val invitedByName: String,
         val crewId: Long? = null,
         val crewName: String? = null,

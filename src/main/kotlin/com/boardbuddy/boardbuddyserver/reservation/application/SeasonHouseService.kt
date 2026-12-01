@@ -44,12 +44,25 @@ class SeasonHouseService(
     private val auditRepository: ManagerActionLogRepository,
     private val notificationMessages: NotificationMessageRepository,
     private val notificationTargets: NotificationAccountTargetRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val cancellations: ReservationCancellationService
 ) {
+
+    fun touchHouse(house: SeasonHouse, accountId: Long, now: LocalDateTime = LocalDateTime.now(clock)) {
+        house.updatedByAccountId = accountId
+        // Always dirty the house after a link-only write, even with a fixed/coarse clock,
+        // so @Version advances once for every validated edit.
+        house.updatedAt = if (house.updatedAt != null && !now.isAfter(house.updatedAt))
+            house.updatedAt!!.plusNanos(1_000) else now
+    }
 
     fun findActiveLinkForCrew(crewId: Long): SeasonHouseCrew? {
         return seasonHouseCrewRepository.findByCrewIdAndStatus(crewId, SeasonHouseCrewStatus.ACTIVE).orElse(null)
     }
+
+    fun lockActiveLinkForCrew(crewId: Long): SeasonHouseCrew =
+        seasonHouseCrewRepository.lockActiveForCrewId(crewId)
+            .orElseThrow { ResourceNotFoundException("이 크루에 연결된 시즌방이 없습니다.") }
 
     fun requireActiveLinkForCrew(crewId: Long): SeasonHouseCrew {
         return findActiveLinkForCrew(crewId)
@@ -121,13 +134,13 @@ class SeasonHouseService(
         val link = findActiveLinkForCrew(crewId) ?: return null
         val house = link.seasonHouse
         val links = activeLinksForHouse(house.id!!)
-        return toDetailView(house, links, link, canManageHouse(account, house.id!!))
+        return toDetailView(house, links, link, canManageHouse(account, house.id!!), account.isPlatformAdmin)
     }
 
     @Transactional(readOnly = true)
     fun getHouse(accountId: Long, seasonHouseId: Long): SeasonHouseDetailView {
         val ctx = requireHouseMember(accountId, seasonHouseId)
-        return toDetailView(ctx.house, ctx.links, ctx.actingLink, ctx.canManage)
+        return toDetailView(ctx.house, ctx.links, ctx.actingLink, ctx.canManage, ctx.account.isPlatformAdmin)
     }
 
     @Transactional
@@ -179,18 +192,18 @@ class SeasonHouseService(
                 reason = "house=${house.id} crew=$crewId name=${house.name} cap=${house.dailyCapacity}"
             )
         )
-        return toDetailView(house, listOf(link), link, canManage = true)
+        return toDetailView(house, listOf(link), link, canManage = true, platformAdmin = account.isPlatformAdmin)
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     fun updateHousePolicy(
         managerId: Long,
         seasonHouseId: Long,
         command: UpdateHousePolicyCommand
     ): SeasonHouseDetailView {
-        val ctx = requireHouseManager(managerId, seasonHouseId)
         val house = seasonHouseRepository.findForUpdate(seasonHouseId)
             .orElseThrow { ResourceNotFoundException("시즌방을 찾을 수 없습니다.") }
+        val ctx = requireHouseManager(managerId, seasonHouseId)
 
         if (command.expectedVersion != null && house.version != command.expectedVersion) {
             throw SeasonHouseConflictException(
@@ -256,8 +269,7 @@ class SeasonHouseService(
             house.guestDailyCapacity = command.guestDailyCapacity
         }
 
-        house.updatedByAccountId = managerId
-        house.updatedAt = LocalDateTime.now(clock)
+        touchHouse(house, managerId)
         val saved = seasonHouseRepository.saveAndFlush(house)
 
         val actingCrewName = ctx.actingLink?.crew?.name ?: "운영진"
@@ -278,19 +290,19 @@ class SeasonHouseService(
             title = "공동 시즌방 설정이 변경되었어요",
             body = "$actingCrewName 운영진이 '${saved.name}'의 공통 설정(총 정원 ${saved.dailyCapacity}명 등)을 변경했습니다."
         )
-        return toDetailView(saved, links, ctx.actingLink, canManage = true)
+        return toDetailView(saved, links, ctx.actingLink, canManage = true, platformAdmin = ctx.account.isPlatformAdmin)
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     fun updateCrewLink(
         managerId: Long,
         seasonHouseId: Long,
         targetCrewId: Long,
         command: UpdateHouseCrewLinkCommand
     ): SeasonHouseDetailView {
-        val ctx = requireHouseManager(managerId, seasonHouseId)
         val house = seasonHouseRepository.findForUpdate(seasonHouseId)
             .orElseThrow { ResourceNotFoundException("시즌방을 찾을 수 없습니다.") }
+        val ctx = requireHouseManager(managerId, seasonHouseId)
         if (command.expectedVersion != null && house.version != command.expectedVersion) {
             throw SeasonHouseConflictException(
                 message = "다른 운영진이 방금 시즌방 설정을 변경했습니다. 최신 설정을 불러온 뒤 다시 저장해 주세요.",
@@ -311,6 +323,8 @@ class SeasonHouseService(
             throw ForbiddenException("강습·게스트 예약 및 요금 설정은 해당 크루 운영진만 변경할 수 있습니다.")
         }
 
+        val oldLabel = target.displayLabel
+        val oldColor = target.badgeColor
         val oldGuaranteed = target.guaranteedCapacity
         command.guaranteedCapacity?.let { newCap ->
             require(newCap >= 0) { "크루 보장석은 0 이상이어야 합니다." }
@@ -337,8 +351,7 @@ class SeasonHouseService(
         }
 
         seasonHouseCrewRepository.saveAndFlush(target)
-        house.updatedByAccountId = managerId
-        house.updatedAt = LocalDateTime.now(clock)
+        touchHouse(house, managerId)
         val savedHouse = seasonHouseRepository.saveAndFlush(house)
 
         auditRepository.save(
@@ -349,31 +362,36 @@ class SeasonHouseService(
                 reason = "house=${savedHouse.id} targetCrew=$targetCrewId guaranteed=$oldGuaranteed->${target.guaranteedCapacity} label=${target.displayLabel} color=${target.badgeColor}"
             )
         )
-        if (oldGuaranteed != target.guaranteedCapacity) {
+        if (oldGuaranteed != target.guaranteedCapacity || oldLabel != target.displayLabel || oldColor != target.badgeColor) {
             val actingCrewName = ctx.actingLink?.crew?.name ?: "운영진"
             notifyPartnerCrewManagers(
                 house = savedHouse,
                 links = links,
                 actingCrewId = ctx.actingLink?.crew?.id,
                 actingAccount = ctx.account,
-                type = "SEASON_HOUSE_QUOTA_CHANGED",
-                title = "공동 시즌방 보장석이 변경되었어요",
-                body = "$actingCrewName 운영진이 '${target.crew.name}'의 보장석을 ${oldGuaranteed}석에서 ${target.guaranteedCapacity}석으로 변경했습니다."
+                type = if (oldGuaranteed != target.guaranteedCapacity) "SEASON_HOUSE_QUOTA_CHANGED" else "SEASON_HOUSE_CREW_DISPLAY_CHANGED",
+                title = "공동 시즌방 크루 설정이 변경되었어요",
+                body = "$actingCrewName 운영진이 '${target.crew.name}'의 보장석/캘린더 표시를 변경했습니다 (보장석 ${oldGuaranteed}→${target.guaranteedCapacity})."
             )
         }
-        return toDetailView(savedHouse, links, ctx.actingLink, canManage = true)
+        return toDetailView(savedHouse, links, ctx.actingLink, canManage = true, platformAdmin = ctx.account.isPlatformAdmin)
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     fun disconnectCrew(
         managerId: Long,
         seasonHouseId: Long,
         targetCrewId: Long,
-        cancelFutureBookings: Boolean = false
+        cancelFutureBookings: Boolean = false,
+        expectedVersion: Long? = null
     ): SeasonHouseDetailView {
-        val ctx = requireHouseManager(managerId, seasonHouseId)
         val house = seasonHouseRepository.findForUpdate(seasonHouseId)
             .orElseThrow { ResourceNotFoundException("시즌방을 찾을 수 없습니다.") }
+        val ctx = requireHouseManager(managerId, seasonHouseId)
+        require(expectedVersion != null) { "연결 해제에는 현재 시즌방 버전이 필요합니다." }
+        if (house.version != expectedVersion) {
+            throw SeasonHouseConflictException("다른 운영진이 설정을 변경했습니다. 다시 불러온 후 연결을 해제해 주세요.", "VERSION_CONFLICT", mapOf("currentVersion" to house.version))
+        }
         val links = activeLinksForHouse(seasonHouseId)
         if (links.size <= 1) {
             throw IllegalStateException("시즌방에는 최소 1개의 활성 크루가 연결되어 있어야 합니다.")
@@ -387,8 +405,15 @@ class SeasonHouseService(
             throw ForbiddenException("다른 크루의 연결 해제는 대표(OWNER) 크루 운영진만 처리할 수 있습니다.")
         }
 
+        lockActiveLinkForCrew(targetCrewId)
         val today = LocalDate.now(clock)
+        // Lock in a stable order before loading booking entities so completed/canceled
+        // state is read after any in-flight day mutation has committed.
+        val affectedDayIds = (bookingRepository.findUpcomingActiveDayIdsForHouseAndCrew(seasonHouseId, targetCrewId, today) +
+            bookingRepository.findUpcomingWaitingDayIds(seasonHouseId, today)).distinct().sorted()
+        affectedDayIds.forEach { cancellations.lockDay(it) }
         val upcoming = bookingRepository.findUpcomingActiveBookingsForHouseAndCrew(seasonHouseId, targetCrewId, today)
+            .filterNot { it.stayCompleted }
         if (upcoming.isNotEmpty() && !cancelFutureBookings) {
             throw SeasonHouseConflictException(
                 message = "해당 크루의 예정된 숙박 예약이 ${upcoming.size}건 남아 있습니다. 예약 일괄 취소를 확인한 뒤 연결을 해제해 주세요.",
@@ -398,11 +423,17 @@ class SeasonHouseService(
         }
 
         val now = LocalDateTime.now(clock)
-        if (upcoming.isNotEmpty()) {
-            upcoming.forEach { booking ->
-                booking.cancel(now)
+        val remainingQuotas = links.filter { it.id != target.id }.associate { it.crew.id!! to it.guaranteedCapacity }
+        val bookingsByDay = upcoming.groupBy { it.reservationDay.id!! }
+        affectedDayIds.forEach { dayId ->
+            val bookings = bookingsByDay[dayId].orEmpty()
+            val day = cancellations.lockDay(dayId)
+            val ids = bookings.mapNotNull { booking ->
+                day.findBooking(booking.id!!).orElse(null)?.takeIf { it.isActive() && !it.stayCompleted }?.id
             }
-            bookingRepository.saveAll(upcoming)
+            cancellations.cancelLocked(day, ids, ctx.account, true, remainingQuotas, remainingQuotas.keys)
+        }
+        if (upcoming.isNotEmpty()) {
             val affectedAccounts = upcoming
                 .map { it.participantAccount ?: it.requestedByAccount }
                 .distinctBy { it.id }
@@ -432,8 +463,7 @@ class SeasonHouseService(
             seasonHouseCrewRepository.saveAndFlush(remaining.first())
         }
 
-        house.updatedByAccountId = managerId
-        house.updatedAt = now
+        touchHouse(house, managerId, now)
         val savedHouse = seasonHouseRepository.saveAndFlush(house)
 
         auditRepository.save(
@@ -455,7 +485,7 @@ class SeasonHouseService(
         )
 
         val nextActingLink = remaining.firstOrNull { it.crew.id == ctx.actingLink?.crew?.id } ?: remaining.firstOrNull()
-        return toDetailView(savedHouse, remaining, nextActingLink, canManage = canManageHouse(ctx.account, savedHouse.id!!))
+        return toDetailView(savedHouse, remaining, nextActingLink.takeIf { !isSelfLeave }, canManage = canManageHouse(ctx.account, savedHouse.id!!), platformAdmin = ctx.account.isPlatformAdmin)
     }
 
     fun notifyPartnerCrewManagers(
@@ -495,7 +525,8 @@ class SeasonHouseService(
         house: SeasonHouse,
         links: List<SeasonHouseCrew>,
         actingLink: SeasonHouseCrew?,
-        canManage: Boolean
+        canManage: Boolean,
+        platformAdmin: Boolean = false
     ): SeasonHouseDetailView {
         val totalGuaranteed = links.sumOf { it.guaranteedCapacity }
         return SeasonHouseDetailView(
@@ -530,10 +561,10 @@ class SeasonHouseService(
                     badgeColor = link.badgeColor,
                     role = link.role,
                     guaranteedCapacity = link.guaranteedCapacity,
-                    teachingEnabled = link.teachingEnabled,
-                    guestEnabled = link.guestEnabled,
-                    guestApprovalMode = link.guestApprovalMode,
-                    guestPerNightFeeKrw = link.guestPerNightFeeKrw,
+                    teachingEnabled = link.teachingEnabled.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
+                    guestEnabled = link.guestEnabled.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
+                    guestApprovalMode = link.guestApprovalMode.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
+                    guestPerNightFeeKrw = link.guestPerNightFeeKrw.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     joinedAt = link.joinedAt
                 )
             }
@@ -603,10 +634,10 @@ class SeasonHouseService(
         val badgeColor: SeasonHouseBadgeColor,
         val role: SeasonHouseCrewRole,
         val guaranteedCapacity: Int,
-        val teachingEnabled: Boolean,
-        val guestEnabled: Boolean,
-        val guestApprovalMode: GuestApprovalMode,
-        val guestPerNightFeeKrw: Int,
+        val teachingEnabled: Boolean?,
+        val guestEnabled: Boolean?,
+        val guestApprovalMode: GuestApprovalMode?,
+        val guestPerNightFeeKrw: Int?,
         val joinedAt: LocalDateTime
     )
 

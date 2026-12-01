@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
@@ -55,7 +56,8 @@ class ReservationBookingService(
     private val profiles: AccountProfileRepository,
     private val passes: SeasonPassService,
     private val stayNotifications: StayNotificationService,
-    private val seasonHouseService: SeasonHouseService
+    private val seasonHouseService: SeasonHouseService,
+    private val cancellations: ReservationCancellationService
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -109,8 +111,8 @@ class ReservationBookingService(
             val crew = findCrew(crewId)
             val houseLink = seasonHouseService.requireActiveLinkForCrew(crewId)
             val house = houseLink.seasonHouse
-            if (!canManageHouse(manager, crew, house)) {
-                throw IllegalStateException("Reservation management requires a crew manager role")
+            if (!canManageCrewReservations(manager, crew)) {
+                throw ForbiddenException("소속 크루 운영진만 예약을 취소할 수 있습니다.")
             }
             val result = cancelOnce(managerId, crewId, reservationId, 1, allowManagerOverride = true)
             managerActionLogRepository.save(
@@ -144,8 +146,7 @@ class ReservationBookingService(
     ): WaitlistApprovalResult {
         return bookingTransactions.execute {
             val ctx = seasonHouseService.requireHouseManager(managerId, seasonHouseId)
-            val reservationDay = reservationDayRepository.findByBookingId(reservationId)
-                .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
+            val reservationDay = cancellations.lockDayForBooking(reservationId)
             require(reservationDay.seasonHouse.id == seasonHouseId) {
                 "해당 시즌방의 예약이 아닙니다."
             }
@@ -171,7 +172,7 @@ class ReservationBookingService(
             reservationDayRepository.saveAndFlush(reservationDay)
             stayNotifications.enqueue(outcome.booking, promoted = true)
 
-            val actionType = if (outcome.exceededHouseCapacity) {
+            val actionType = if (outcome.exceededHouseCapacity || outcome.exceededGuestCapacity) {
                 "WAITLIST_CAPACITY_OVERRIDDEN"
             } else {
                 "WAITLIST_MANUALLY_APPROVED"
@@ -182,12 +183,14 @@ class ReservationBookingService(
                     targetAccount = outcome.booking.participantAccount ?: outcome.booking.requestedByAccount,
                     seasonHouseId = seasonHouseId,
                     actionType = actionType,
-                    reason = "house=$seasonHouseId reservation=$reservationId bookingCrew=${outcome.booking.bookingCrew.id} exceededCap=${outcome.exceededHouseCapacity} encroachedQuota=${outcome.encroachedOtherCrewQuota}"
+                    reason = "house=$seasonHouseId reservation=$reservationId bookingCrew=${outcome.booking.bookingCrew.id} exceededCap=${outcome.exceededHouseCapacity} exceededGuestCap=${outcome.exceededGuestCapacity} encroachedQuota=${outcome.encroachedOtherCrewQuota}"
                 )
             )
-            if (outcome.exceededHouseCapacity || outcome.encroachedOtherCrewQuota) {
+            if (outcome.exceededHouseCapacity || outcome.exceededGuestCapacity || outcome.encroachedOtherCrewQuota) {
                 val actingCrewName = ctx.actingLink?.crew?.name ?: "운영진"
-                val detail = if (outcome.exceededHouseCapacity) {
+                val detail = if (outcome.exceededGuestCapacity) {
+                    "게스트 정원(${ctx.house.guestDailyCapacity}명) 초과로 ${reservationDay.confirmedGuestCount()}명 확정"
+                } else if (outcome.exceededHouseCapacity) {
                     "총 정원(${ctx.house.dailyCapacity}명) 초과로 ${reservationDay.confirmedCount()}명 확정"
                 } else {
                     "미사용 보장석 활용으로 확정"
@@ -217,18 +220,22 @@ class ReservationBookingService(
         }!!
     }
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     fun reviewGuestReservation(managerId: Long, crewId: Long, reservationId: Long, approve: Boolean): ReservationBookingResult {
         val manager = findAccount(managerId)
         val crew = findCrew(crewId)
         val houseLink = seasonHouseService.requireActiveLinkForCrew(crewId)
         val house = houseLink.seasonHouse
-        if (!canManageHouse(manager, crew, house)) {
-            throw IllegalStateException("Reservation management requires a crew manager role")
+        if (!canManageCrewReservations(manager, crew)) {
+            throw ForbiddenException("소속 크루 운영진만 게스트 예약을 심사할 수 있습니다.")
         }
-        val reservationDay = reservationDayRepository.findByBookingId(reservationId)
-            .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
+        val reservationDay = cancellations.lockDayForBooking(reservationId)
         require(reservationDay.seasonHouse.id == house.id) { "Reservation does not belong to season house: ${house.id}" }
+        val targetBooking = reservationDay.findBooking(reservationId).orElseThrow()
+        if (!manager.isPlatformAdmin && targetBooking.bookingCrew.id != crewId) {
+            throw ForbiddenException("다른 크루의 게스트 예약은 심사할 수 없습니다.")
+        }
+        require(targetBooking.guest != null) { "게스트 예약만 심사할 수 있습니다." }
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
         val now = nowKst()
         val updated = if (approve) {
@@ -260,7 +267,7 @@ class ReservationBookingService(
 
     fun reconcileWaitingDay(dayId: Long) {
         bookingTransactions.execute {
-            val day = reservationDayRepository.findById(dayId).orElse(null) ?: return@execute
+            val day = reservationDayRepository.lockById(dayId).orElse(null) ?: return@execute
             if (!day.seasonHouse.active || day.reservationDate < LocalDate.now(clock)) return@execute
             val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(day.seasonHouse.id!!)
             val promoted = day.promoteAvailable(guaranteedByCrew) { candidate ->
@@ -514,7 +521,7 @@ class ReservationBookingService(
     ): ReservationBookingResult {
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
-        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        val link = seasonHouseService.lockActiveLinkForCrew(crewId)
         val house = link.seasonHouse
 
         validateBookableMember(requester, crew)
@@ -589,23 +596,22 @@ class ReservationBookingService(
     ): ReservationBookingResult {
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
-        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        val link = seasonHouseService.lockActiveLinkForCrew(crewId)
         val house = link.seasonHouse
         if (!allowManagerOverride) {
             validateBookableMember(requester, crew)
         }
 
-        val reservationDay = reservationDayRepository.findByBookingId(reservationId)
-            .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
+        val reservationDay = cancellations.lockDayForBooking(reservationId)
         if (reservationDay.seasonHouse.id != house.id) {
             throw IllegalArgumentException("Reservation does not belong to season house for crew: $crewId")
         }
 
+        val targetBooking = reservationDay.findBooking(reservationId).orElseThrow()
+        if (!requester.isPlatformAdmin && targetBooking.bookingCrew.id != crew.id) {
+            throw ForbiddenException("다른 크루의 예약은 취소할 수 없습니다.")
+        }
         if (!allowManagerOverride) {
-            val targetBooking = reservationDay.findBooking(reservationId).orElse(null)
-            if (targetBooking != null && targetBooking.bookingCrew.id != crew.id) {
-                throw IllegalArgumentException("Reservation does not belong to crew: $crewId")
-            }
             val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
             val cutoffKst = house.cancelCutoffDateTimeKst(reservationDay.reservationDate)
             require(nowKst.isBefore(cutoffKst)) {
@@ -614,14 +620,9 @@ class ReservationBookingService(
         }
 
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
-        val before = reservationDay.bookings.filter { it.isWaiting() }.mapNotNull { it.id }.toSet()
-        val canceled = reservationDay.cancelBooking(reservationId, requester, allowManagerOverride, guaranteedByCrew) { candidate ->
-            candidate.participantAccount?.let {
-                passes.canConfirm(candidate.bookingCrew.id!!, it.id!!, reservationDay.reservationDate)
-            } ?: true
-        }
-        reservationDayRepository.saveAndFlush(reservationDay)
-        reservationDay.bookings.filter { it.id in before && it.isConfirmed() }.forEach { stayNotifications.enqueue(it, true) }
+        val canceled = cancellations.cancelLocked(
+            reservationDay, listOf(reservationId), requester, allowManagerOverride, guaranteedByCrew
+        ).single()
         return ReservationBookingResult(
             canceled.id,
             canceled.publicCode,
@@ -672,7 +673,7 @@ class ReservationBookingService(
     }
 
     private fun findOrCreateReservationDay(house: SeasonHouse, reservationDate: LocalDate): ReservationDay {
-        return reservationDayRepository.findBySeasonHouseAndReservationDate(house, reservationDate)
+        return reservationDayRepository.lockByHouseAndDate(house, reservationDate)
             .orElseGet {
                 reservationDayRepository.saveAndFlush(
                     ReservationDay(
