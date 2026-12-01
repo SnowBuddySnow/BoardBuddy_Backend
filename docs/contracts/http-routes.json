@@ -87,6 +87,7 @@
     "GET /api/users/me",
     "GET /api/users/me/personal-data",
     "GET /api/users/me/reservations",
+    "PATCH /api/admin/signup-policy/PHONE_070",
     "PATCH /api/admin/signup-policy/{type}",
     "PATCH /api/admin/users/{targetAccountId}/crew-applications/{applicationId}/approve",
     "PATCH /api/admin/users/{targetAccountId}/crews/{crewId}/crew-manager",

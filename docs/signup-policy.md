@@ -6,7 +6,7 @@ uses these same defaults. Saving a change persists singleton row 1 in `signup_po
 settings survive restarts and apply to the next profile completion request.
 
 `GET /api/signup-policy` is public and sends `Cache-Control: no-store`. It returns
-`regularEnabled`, `studentEnabled` and nullable `version`. Developers change one type
+`regularEnabled`, `studentEnabled`, `phone070Enabled` and nullable `version`. Developers change one type
 with `PATCH /api/admin/signup-policy/REGULAR` or `/KUSBF`, supplying `enabled` and the
 version last read. An outdated version returns 409 and must be reloaded, without
 automatically replaying the write. `GENERAL` is a legacy unconfirmed profile state,
