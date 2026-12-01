@@ -76,4 +76,24 @@ class FoundationJwtServiceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("Invalid JWT token")
     }
+    @Test
+    fun sharedParserValidatesConcurrentRequestsWithoutProviderInitializationRaces() {
+        val jwt = service()
+        val token = jwt.generateAccessToken(42L)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+        try {
+            val requests = (1..64).map {
+                pool.submit<Boolean> {
+                    start.await()
+                    jwt.isAccessToken(token) && !jwt.isRefreshToken(token) && jwt.getAccountId(token) == 42L
+                }
+            }
+            start.countDown()
+            requests.forEach { assertThat(it.get(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue() }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
 }
