@@ -94,10 +94,34 @@ test('payload suppresses mentions, strips markup, bounds metadata and formats KS
   assert.equal(body.embeds[0].fields[2].value, '2026-12-01 09:00:00');
 });
 test('delivery waits for Discord acceptance and never follows redirects', async () => {
-  await deliver(webhook, {}, async (url, init) => {
+  const f = fixture();
+  const body = makePayload(await selectAlert(f.github, f.context));
+  await deliver(webhook, body, async (url, init) => {
     assert.equal(new URL(url).search, '?wait=true'); assert.equal(init.redirect, 'error');
+    assert.equal(JSON.parse(init.body).thread_name, '[CI FAIL] Backend · STG · run 42, attempt 2');
     assert.equal(init.method, 'POST'); return { ok: true };
   });
+});
+test('each failure notification creates its own forum post, including reruns and deploy failures', async () => {
+  const f = fixture();
+  const first = makePayload(await selectAlert(f.github, f.context));
+  f.context.payload.workflow_run.run_attempt = 3;
+  const rerun = makePayload(await selectAlert(f.github, f.context));
+  const d = deployment();
+  const deploy = makePayload(await selectAlert(d.github, d.context));
+  assert.notEqual(first.thread_name, rerun.thread_name);
+  assert.equal(deploy.thread_name, '[DEPLOY FAIL] Web · PROD · deployment 99, status 100');
+  for (const body of [first, rerun, deploy]) {
+    assert.ok(body.thread_name.length > 0 && body.thread_name.length <= 100);
+    assert.ok(!('thread_id' in body));
+    assert.equal(body.embeds.length, 1);
+  }
+});
+test('forum post titles stay within Discord limits without splitting Unicode characters', () => {
+  const body = makePayload({ category: 'CI', service: 'Web', environment: 'PR',
+    key: '🚀'.repeat(90), url: 'https://github.com' });
+  assert.equal(Array.from(body.thread_name).length, 100);
+  assert.ok(!/[\uD800-\uDBFF]$/.test(body.thread_name));
 });
 test('rate limits use retry_after, then transient server errors use bounded retry', async () => {
   let calls = 0; const waits = [];

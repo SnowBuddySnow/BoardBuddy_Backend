@@ -1,18 +1,25 @@
 # Discord failure alerts
 
 This sends failures only: CI and deployment. It does not send start, success,
-recovery or canceled messages. The existing Grafana alert contact point delivers
-monitoring alerts separately. No AI investigation is required for Discord delivery.
+recovery or canceled messages. Grafana monitoring delivery is configured
+separately on its alert contact point. No AI investigation is required for Discord delivery.
 
 ## Configuration and rollout
 
-Create CI and deployment incoming webhooks in the intended Discord channel and
+Create separate CI and deployment incoming webhooks in the intended Discord **forum** channels and
 store the URLs as **repository** Actions secrets `DISCORD_CI_WEBHOOK_URL` and
 `DISCORD_DEPLOY_WEBHOOK_URL` in each repository. Environment-only secrets are not
 available to the independent notification job. A shared webhook is supported by
 setting both secrets to the same value. Never paste URLs into source, issues,
 Project cards, PRs, or command logs. This workflow does not use GitHub repository
 webhooks; Discord expects a different payload.
+
+Every failure notification supplies `thread_name`, creating a **new forum post** with
+its alert details as the initial message. No existing post or `thread_id` is needed.
+A failed workflow attempt creates one post even when several jobs fail; a failed
+rerun creates a new post with its attempt number. Deployment status deduplication
+still applies. CI and deployment webhooks remain separate. Ordinary text channels
+are not the configured destination for this forum payload.
 
 The notification workflow must exist on the **default branch (`main`)** for
 `workflow_run` events to trigger. Use the normal feature PR to `develop`, verify
@@ -46,26 +53,36 @@ Messages include service, PR/STG/PROD scope, commit, KST time and a GitHub link.
 They omit commit messages and logs, disable all mentions and bound metadata.
 Delivery uses a 10-second request timeout and at most three attempts, honors
 Discord 429 retry_after up to 30 seconds, retries network/5xx failures, and rejects
-redirects. A timeout may occur after acceptance, so retries can duplicate a message.
-A missing secret or failed delivery fails only the separate notification workflow;
+redirects. A timeout or an ambiguous server response can occur after acceptance,
+so retries may create duplicate forum posts. Webhook execution has no exactly-once
+guarantee. A missing secret or failed delivery fails only the separate notification workflow;
 it does not change the source CI/deployment result. Notification failures do not
 recursively notify themselves.
 
 ## Grafana monitoring delivery
 
-Add a Discord integration to the existing **BoardBuddy incident ingress** contact
-point in Grafana, preserving its HMAC webhook. Every rule explicitly selects that
-contact point: adding a separate notification policy alone will not fan out.
-Keep resolved notifications enabled. Discord should receive firing/resolved even
-while `PIPELINE_ENABLED=false` and `INCIDENT_AI_ENABLED=false`.
+Monitoring must also create a **new forum post per notification**, rather than
+appending comments to one shared post. The native Grafana Discord integration does
+not send `thread_name`: a forum webhook rejects it with Discord code 220001.
+Use a Webhook integration with a custom Discord payload containing `thread_name`,
+`embeds`/`content`, and `allowed_mentions: {"parse": []}` if Custom Payload is enabled
+on the stack. Custom Payload is not generally available on Grafana Cloud, so verify
+the UI before relying on it. Otherwise, a separately reviewed notification relay
+that adds `thread_name` is required; the disabled incident investigation pipeline
+is not a working Discord relay. Never work around this by pinning a `thread_id`.
 
-This requires renewed Grafana management access. Do not put a Discord URL in
-Terraform variables/state. The companion Backend change uses `ignore_changes=[webhook, discord]` so
-Terraform preserves the UI-managed HMAC webhook and Discord integration.
-Use that change before adding the integration. Terraform still governs the
-contact point name and rule routing, and no webhook secret is introduced into source.
-Terraform refresh can record remote integration attributes; Discord URL secrecy
-in state depends on the provider API redaction and must be checked before apply.
+Preserve the existing **BoardBuddy incident ingress** HMAC webhook and rule routing.
+Every rule explicitly selects that contact point: adding a separate notification
+policy alone does not fan out. Keep resolved notifications enabled; each resolved
+notification also creates its own post. Grafana grouping determines which alerts
+are included in each notification. No management credential renewal, relay
+deployment, rule regrouping or incident/AI activation is implied by this code change.
+
+The companion Backend change preserves UI-managed webhook/discord configuration
+with `ignore_changes=[webhook, discord]`. Do not put a Discord URL in Terraform
+variables or source. A generic Webhook URL is not a secure Grafana field; inspect
+provider API/state redaction before any refresh/apply, and avoid persisting tokens
+in state.
 
 ## Verification
 
@@ -77,4 +94,6 @@ contact-point test and STG firing → resolved. A production deployment error fi
 must be followed by checking a real Vercel error status event when available.
 No production failure or deployment is required for verification.
 
-As of 2026-12-01, secrets and live end-to-end delivery are not configured/verified.
+Live delivery and rollout status are tracked in the organization GitHub Project.
+A direct webhook test proves transport only; it does not activate GitHub workflows
+or demonstrate a real failed CI/deployment event.

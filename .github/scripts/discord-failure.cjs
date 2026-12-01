@@ -64,6 +64,9 @@ async function selectAlert(github, context) {
 function makePayload(alert, now = new Date()) {
   return {
     username: `BoardBuddy ${alert.category}`, allowed_mentions: { parse: [] },
+    // A forum webhook creates a fresh post for every eligible failure notification.
+    // Never send thread_id: that would append to an existing post instead.
+    thread_name: Array.from(`[${alert.category} FAIL] ${clean(alert.service)} · ${clean(alert.environment)} · ${clean(alert.key)}`).slice(0, 100).join(''),
     embeds: [{
       title: `[${alert.category} FAIL] ${alert.service} · ${alert.environment}`,
       description: `${clean(alert.scope)}\n${clean(alert.details)}`,
