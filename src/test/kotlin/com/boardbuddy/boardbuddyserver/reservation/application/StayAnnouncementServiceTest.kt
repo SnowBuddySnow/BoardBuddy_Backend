@@ -40,7 +40,7 @@ import java.util.Optional
 class StayAnnouncementServiceTest {
 
     @Mock lateinit var access: SeasonPassService
-    @Mock lateinit var crews: CoreCrewRepository
+    @Mock lateinit var seasonHouseService: SeasonHouseService
     @Mock lateinit var days: ReservationDayRepository
     @Mock lateinit var messages: NotificationMessageRepository
     @Mock lateinit var targets: NotificationAccountTargetRepository
@@ -55,7 +55,7 @@ class StayAnnouncementServiceTest {
     @BeforeEach
     fun setUp() {
         service = StayAnnouncementService(
-            access, crews, days, messages, targets, receipts, accounts, profiles, fixedClock
+            access, seasonHouseService, days, messages, targets, receipts, accounts, profiles, fixedClock
         )
     }
 
@@ -74,23 +74,25 @@ class StayAnnouncementServiceTest {
             crewPinHash = "hash",
             crewPin = "1234"
         )
-        val day = ReservationDay(id = 100L, crew = crew, reservationDate = date)
+        val link = crew.requireActiveSeasonHouseLink().also { it.id = 50L; it.seasonHouse.id = 5000L }
+        val house = link.seasonHouse
+        val day = ReservationDay(id = 100L, seasonHouse = house, reservationDate = date)
         day.bookings.addAll(
             listOf(
                 ReservationBooking(
-                    id = 1L, reservationDay = day, requestedByAccount = confirmedMember,
+                    id = 1L, reservationDay = day, bookingCrew = crew, requestedByAccount = confirmedMember,
                     participantAccount = confirmedMember, status = ReservationStatus.CONFIRMED
                 ),
                 ReservationBooking(
-                    id = 2L, reservationDay = day, requestedByAccount = waitingMember,
+                    id = 2L, reservationDay = day, bookingCrew = crew, requestedByAccount = waitingMember,
                     participantAccount = waitingMember, status = ReservationStatus.WAITING
                 )
             )
         )
 
         whenever(accounts.findById(1L)).thenReturn(Optional.of(manager))
-        whenever(crews.findById(5L)).thenReturn(Optional.of(crew))
-        whenever(days.findByCrewAndReservationDate(crew, date)).thenReturn(Optional.of(day))
+        whenever(seasonHouseService.requireActiveLinkForCrew(5L)).thenReturn(link)
+        whenever(days.findBySeasonHouseAndReservationDate(house, date)).thenReturn(Optional.of(day))
 
         val savedMessage = NotificationMessage(
             id = 500L,

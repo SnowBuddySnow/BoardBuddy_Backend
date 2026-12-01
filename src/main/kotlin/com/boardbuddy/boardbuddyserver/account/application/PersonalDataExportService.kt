@@ -169,8 +169,8 @@ class PersonalDataExportService(
                 personalBookings.map {
                     ReservationData(
                         it.publicCode ?: "",
-                        it.reservationDay.crew.publicCode ?: "",
-                        it.reservationDay.crew.name,
+                        it.bookingCrew.publicCode ?: "",
+                        it.bookingCrew.name,
                         it.reservationDay.reservationDate.toString(),
                         it.status.name,
                         chargesByReservation[it.id]?.paymentStatus?.name,

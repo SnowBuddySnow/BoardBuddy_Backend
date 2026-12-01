@@ -176,7 +176,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: SnowBuddySnow/BoardBuddy_Web
-          ref: 30509bd10febda3bcf8f7853761fca7e73161dc4
+          ref: 49f2fb102a755f5038b8dad53707e44fedc17a6f
           path: .ci-web
           persist-credentials: false
       - uses: actions/setup-java@v5
@@ -231,6 +231,15 @@ jobs:
             echo "ERROR: Database views are prohibited by ADR 0001."
             exit 1
           fi
+
+      - name: Rehearse Shared Season House Data Transition
+        run: PYTHONDONTWRITEBYTECODE=1 python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker
+      - name: Upload shared house transition plans
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shared-season-house-transition-plans
+          path: build/releases/shared-season-house/
 
       - name: Validate Docker Compose Config
         run: docker compose config
@@ -397,7 +406,7 @@ jobs:
           cp ops/validate-school-email-env.sh .deploy-bundle/ops/
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
           cp ops/deploy/deploy-with-bridge.sh ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
-          cp ops/deploy/cleanup-images.sh .deploy-bundle/ops/deploy/
+          cp ops/deploy/cleanup-images.sh ops/deploy/require-shared-house-transition.sh .deploy-bundle/ops/deploy/
           cp \
             ops/backup/boardbuddy-r2-backup.service \
             ops/backup/boardbuddy-r2-backup.sh \

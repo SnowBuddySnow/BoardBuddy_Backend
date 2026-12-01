@@ -33,6 +33,9 @@ class ManagerActionLog(
     @JoinColumn(name = "event_id")
     var event: Event? = null,
 
+    @Column(name = "season_house_id")
+    var seasonHouseId: Long? = null,
+
     @Column(name = "action_type", nullable = false, length = 50)
     var actionType: String,
 

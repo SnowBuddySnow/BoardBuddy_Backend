@@ -47,6 +47,9 @@ class FoundationSecurityConfig(
                         "/api/crews/*/calendar", "/api/crews/*/calendar/**",
                         "/api/crews/*/usage-statistics", "/api/users/me/reservations",
                         "/api/reservations", "/api/reservations/**",
+                        "/api/season-houses", "/api/season-houses/**",
+                        "/api/season-house-invitations", "/api/season-house-invitations/**",
+                        "/api/public/season-house-invitations", "/api/public/season-house-invitations/**",
                         "/api/guests", "/api/guests/**"
                     ).denyAll()
                 }
@@ -55,6 +58,7 @@ class FoundationSecurityConfig(
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
                     .requestMatchers(HttpMethod.GET, "/api/signup-policy", "/api/schools", "/api/public/events/*").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
+                        "/api/public/season-house-invitations/preview",
                         "/api/public/event-guest-verification/preview",
                         "/api/public/event-guest-verification/phone",
                         "/api/public/event-guest-verification/phone/confirm",

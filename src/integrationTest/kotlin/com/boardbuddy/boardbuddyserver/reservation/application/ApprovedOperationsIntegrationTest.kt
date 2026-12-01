@@ -39,9 +39,26 @@ class ApprovedOperationsIntegrationTest {
     @Autowired lateinit var charges: StayChargeRepository
     @Autowired lateinit var logs: ManagerActionLogRepository
     @Autowired lateinit var removal: CrewMemberRemovalService
+    @Autowired lateinit var policies: SeasonHousePolicyService
     @Autowired lateinit var matrix: SeasonHouseMatrixService
     @Autowired lateinit var usage: SeasonUsageService
     @Autowired lateinit var transactions: org.springframework.transaction.PlatformTransactionManager
+
+    @Test fun policyEndpointPreservesExactSevenNightsAndRejectsStaleSharedVersion() {
+        val f = fixture()
+        val endpoint = "/api/crews/${f.crew.id}/season-house/policy"
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"alwaysOpen":true,"bookingWindowDays":7,"windowCountVersion":2}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(7))
+        val saved = policies.get(f.manager.account.id!!, f.crew.id!!)
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":${saved.version},"bookingWindowDays":7,"dailyCapacity":15}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(7))
+        mvc.perform(put(endpoint).header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":${saved.version},"dailyCapacity":10}"""))
+            .andExpect(status().isConflict)
+        assertThat(policies.get(f.manager.account.id!!, f.crew.id!!).dailyCapacity).isEqualTo(15)
+    }
 
     @Test fun removalPreservesHistoryRevokesAccessAndCannotRemoveARejoinedMembershipOnRetry() {
         val f = fixture()
@@ -85,8 +102,8 @@ class ApprovedOperationsIntegrationTest {
         val f = fixture()
         val date = today().plusDays(2)
         val guest = guests.saveAndFlush(ReservationGuest(name = "게스트", normalizedPhoneNumber = "+8210${System.nanoTime().toString().takeLast(8)}", phoneVerifiedAt = LocalDateTime.now()))
-        val day = days.saveAndFlush(ReservationDay(crew = f.crew, reservationDate = date))
-        val booking = bookings.saveAndFlush(ReservationBooking(reservationDay = day, guest = guest, requestedByAccount = f.manager.account, status = ReservationStatus.CONFIRMED))
+        val day = days.saveAndFlush(ReservationDay(seasonHouse = f.crew.requireActiveSeasonHouse(), reservationDate = date))
+        val booking = bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = f.crew, guest = guest, requestedByAccount = f.manager.account, status = ReservationStatus.CONFIRMED))
         val charge = charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = booking, paymentStatus = StayChargeStatus.WAIVED, amountKrw = 15000, note = "보존할 메모"))
         mvc.perform(get("/api/crews/${f.crew.id}/reservations/days/$date").header("Authorization", bearer(f.manager.account)))
             .andExpect(status().isOk).andExpect(jsonPath("$.data.reservations[0].settlementStatus").value("WAIVED"))
@@ -114,7 +131,7 @@ class ApprovedOperationsIntegrationTest {
         assertThat(crews.findById(f.crew.id!!).orElseThrow().reservationOpenDay).isNull()
         mvc.perform(put("$base/policy").header("Authorization", bearer(f.manager.account)).contentType(MediaType.APPLICATION_JSON).content("""{"alwaysOpen":true,"bookingWindowDays":8,"windowCountVersion":2}"""))
             .andExpect(status().isOk).andExpect(jsonPath("$.data.bookingWindowDays").value(8))
-        val policy = crews.findById(f.crew.id!!).orElseThrow().requirePolicy()
+        val policy = crews.findById(f.crew.id!!).orElseThrow().requireActiveSeasonHouse()
         assertThat(policy.windowCountVersion).isEqualTo(2)
         assertThat(ReservationSchedule.window(policy, LocalDateTime.of(2026, 12, 1, 0, 0)).endsOn).isEqualTo(LocalDate.of(2026, 12, 8))
     }
@@ -174,8 +191,8 @@ class ApprovedOperationsIntegrationTest {
         return memberships.saveAndFlush(CrewMembership(account = account, crew = crew, role = role, status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
     }
     private fun booking(f: Fixture, date: LocalDate, status: ReservationStatus, completed: Boolean = false): ReservationBooking {
-        val day = days.saveAndFlush(ReservationDay(crew = f.crew, reservationDate = date))
-        return bookings.saveAndFlush(ReservationBooking(reservationDay = day, participantAccount = f.member.account, requestedByAccount = f.member.account, status = status, stayCompleted = completed, waitlistPosition = if (status == ReservationStatus.WAITING) 1 else null))
+        val day = days.saveAndFlush(ReservationDay(seasonHouse = f.crew.requireActiveSeasonHouse(), reservationDate = date))
+        return bookings.saveAndFlush(ReservationBooking(reservationDay = day, bookingCrew = f.crew, participantAccount = f.member.account, requestedByAccount = f.member.account, status = status, stayCompleted = completed, waitlistPosition = if (status == ReservationStatus.WAITING) 1 else null))
     }
     private fun today() = LocalDate.now(ZoneId.of("Asia/Seoul"))
     private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id)}"

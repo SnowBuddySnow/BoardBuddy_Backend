@@ -36,6 +36,7 @@ const env = {
 let server;
 let browser;
 const contexts = [];
+const serverFailures = [];
 try {
     execFileSync(process.execPath, [vite, 'build', '--outDir', buildDir, '--emptyOutDir'], {
         cwd: webDir, env, timeout: 60_000, stdio: ['ignore', 'ignore', 'inherit'],
@@ -46,6 +47,7 @@ try {
 
     browser = await chromium.launch();
     await journeys[fixture.journey]();
+    assert.deepEqual(serverFailures, [], 'Unexpected server errors during browser journey');
 } catch (error) {
     await Promise.allSettled(contexts.map((context, index) =>
         context.tracing.stop({ path: `build/browser-e2e/${fixture.journey}-${index + 1}.zip` })));
@@ -66,6 +68,10 @@ try {
 async function openSession(session) {
     const context = await browser.newContext({ timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
     contexts.push(context);
+    context.on('response', response => {
+        const url = new URL(response.url());
+        if (url.origin === api.origin && response.status() >= 500) serverFailures.push(`${response.request().method()} ${url.pathname}: ${response.status()}`);
+    });
     await context.tracing.start({ screenshots: true, snapshots: true });
     await context.route('**/*', route => {
         const requestOrigin = new URL(route.request().url()).origin;
@@ -97,7 +103,8 @@ async function eventRegistration() {
     const organizers = host.getByRole('combobox').filter({
         has: host.getByRole('option', { name: fixture.organizerName, exact: true }),
     });
-    await organizers.selectOption({ label: fixture.organizerName });
+    if (fixture.hostCrewName) await host.getByText(fixture.hostCrewName, { exact: true }).waitFor();
+    else await organizers.selectOption({ label: fixture.organizerName });
     await eventType.selectOption('GENERAL');
     await host.getByPlaceholder('예: Summer Beach Skate & Surf').fill(fixture.eventTitle);
     await host.getByLabel('시작 일시 (한국 시간)', { exact: true }).fill(fixture.eventStartsAt);
@@ -132,12 +139,15 @@ async function eventRegistration() {
 async function crewInvitation() {
     const session = fixture.sessions[0];
     const page = await openSession(session);
+    // This view loads the authenticated caller during preview, so refresh may
+    // finish before the accept button is available.
+    const refreshedResponse = page.waitForResponse(response => matchesRequest(response, 'POST', '/api/auth/refresh'));
     await page.goto(`${origin}/?view=crew_invite#crewInvite=${fixture.invitationToken}`);
     await page.getByText(fixture.crewName, { exact: true }).waitFor();
     assert.equal(new URL(page.url()).hash, '', 'Invitation proof remained in the address');
 
     const [refreshed, accepted] = await Promise.all([
-        page.waitForResponse(response => matchesRequest(response, 'POST', '/api/auth/refresh')),
+        refreshedResponse,
         page.waitForResponse(response => matchesRequest(response, 'POST', '/api/crew-invitations/accept') && response.ok()),
         page.getByRole('button', { name: '이 크루에 바로 가입', exact: true }).click(),
     ]);
@@ -164,12 +174,17 @@ async function reservationWaitlist() {
         await night(page).click();
         await page.getByRole('checkbox', { name: '숙박일 기준을 확인하고 동의합니다. *', exact: true }).check();
         await page.locator('.reservation-content').getByRole('button', { name: '예약하기', exact: true }).click();
+        const result = page.locator('[aria-labelledby="feedback-result-title"]');
+        await result.waitFor();
+        await result.getByRole('button').first().click();
+        await result.waitFor({ state: 'detached' });
         await page.getByText(status, { exact: true }).waitFor();
     }
 
     await reserve(first, confirmed);
     await reserve(second, '예약 대기 1번입니다.');
     await first.getByRole('button', { name: '예약 취소', exact: true }).click();
+    await first.getByRole('alertdialog', { name: '예약을 취소할까요?' }).getByRole('button', { name: '취소하기', exact: true }).click();
     await first.getByText('예약 내역이 없습니다.', { exact: true }).waitFor();
     await second.reload();
     await night(second).click();

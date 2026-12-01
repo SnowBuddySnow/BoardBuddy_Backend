@@ -29,6 +29,7 @@ class SingleBackendReleaseTest(unittest.TestCase):
         shutil.copy(REPO / 'atlas.hcl', incoming / 'atlas.hcl')
         shutil.copy(FAKE, incoming / 'atlas')
         (incoming / 'atlas').chmod(0o755)
+        shutil.copy(REPO / 'ops/deploy/require-shared-house-transition.sh', incoming / 'ops/deploy')
         old, new = 'a' * 40, 'b' * 40
         original_env = f'BACKEND_IMAGE=backend:old\nAPP_REVISION={old}\n'
         (host / '.env').write_text(original_env)
@@ -56,6 +57,16 @@ class SingleBackendReleaseTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('must be single or bridge', result.stderr)
         self.assertEqual(state['events'], [])
+
+    def test_unfinished_shared_house_transition_stops_before_atlas(self):
+        for scenario in ['legacy_shared_house', 'unreadable_shared_house_state']:
+            with self.subTest(scenario=scenario):
+                result, state, *_ = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('data transition is incomplete', result.stderr)
+                self.assertIn('backup', state['events'])
+                for mutation in ['apply', 'schema_apply', 'new_backend', 'candidate_started']:
+                    self.assertNotIn(mutation, state['events'])
 
     def test_backup_and_schema_converge_before_replacing_backend(self):
         result, state, host, _ = self.deploy()

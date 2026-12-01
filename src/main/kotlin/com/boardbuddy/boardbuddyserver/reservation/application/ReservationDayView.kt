@@ -1,44 +1,70 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayCharge
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
-import java.time.LocalDateTime
+import com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 data class ReservationDayView(
     val reservationDayId: Long?,
     val crewId: Long?,
+    val seasonHouseId: Long? = null,
+    val seasonHouseName: String? = null,
+    val shared: Boolean = false,
     val reservationDate: LocalDate,
     val capacityLimited: Boolean?,
     val capacity: Int?,
     val confirmedCount: Long,
     val waitingCount: Long,
     val canManageReservations: Boolean,
+    val crewSummaries: List<CrewDaySummary> = emptyList(),
     val reservations: List<ReservationBookingView>,
     val bookable: Boolean = false,
-    val opensAt: java.time.LocalDateTime? = null,
+    val opensAt: LocalDateTime? = null,
     val unavailableReason: String? = null
 ) {
     companion object {
         fun from(
             reservationDay: ReservationDay,
+            viewerCrewId: Long?,
+            links: List<SeasonHouseCrew>,
             canManageReservations: Boolean,
             chargePayments: Map<Long, PaymentStatus> = emptyMap(),
             settlements: Map<Long, StayCharge> = emptyMap()
         ): ReservationDayView {
+            val house = reservationDay.seasonHouse
+            val linksByCrewId = links.associateBy { it.crew.id }
+            val summaries = links.map { link ->
+                val cid = link.crew.id!!
+                CrewDaySummary(
+                    crewId = cid,
+                    crewName = link.crew.name,
+                    shortName = link.effectiveDisplayLabel(),
+                    badgeColor = link.badgeColor.name,
+                    guaranteedCapacity = link.guaranteedCapacity,
+                    confirmedCount = reservationDay.confirmedCountForCrew(cid),
+                    waitingCount = reservationDay.waitingCountForCrew(cid)
+                )
+            }
             return ReservationDayView(
                 reservationDayId = reservationDay.id,
-                crewId = reservationDay.crew.id,
+                crewId = viewerCrewId ?: links.firstOrNull()?.crew?.id,
+                seasonHouseId = house.id,
+                seasonHouseName = house.name,
+                shared = links.size > 1,
                 reservationDate = reservationDay.reservationDate,
-                capacityLimited = reservationDay.crew.capacityLimited,
-                capacity = reservationDay.crew.dailyCapacity,
+                capacityLimited = house.capacityLimited,
+                capacity = house.dailyCapacity,
                 confirmedCount = reservationDay.confirmedCount(),
                 waitingCount = reservationDay.waitingCount(),
                 canManageReservations = canManageReservations,
+                crewSummaries = summaries,
                 reservations = reservationDay.bookings
                     .sortedWith(
                         compareBy<ReservationBooking> { it.status }
@@ -47,16 +73,30 @@ data class ReservationDayView(
                             .thenBy(nullsLast()) { it.id }
                     )
                     .map { booking ->
+                        val bookingCrewId = booking.bookingCrew.id
+                        val link = linksByCrewId[bookingCrewId]
+                        val canSeePrivateDetails = canManageReservations && (viewerCrewId == null || bookingCrewId == viewerCrewId)
                         ReservationBookingView.from(
-                            booking,
-                            canManageReservations,
-                            booking.id?.let { chargePayments[it] },
-                            booking.id?.let { settlements[it] }
+                            booking = booking,
+                            includeManagementDetails = canSeePrivateDetails,
+                            paymentStatus = if (canSeePrivateDetails) booking.id?.let { chargePayments[it] } else null,
+                            settlement = if (canSeePrivateDetails) booking.id?.let { settlements[it] } else null,
+                            crewLink = link
                         )
                     }
             )
         }
     }
+
+    data class CrewDaySummary(
+        val crewId: Long,
+        val crewName: String,
+        val shortName: String,
+        val badgeColor: String,
+        val guaranteedCapacity: Int,
+        val confirmedCount: Int,
+        val waitingCount: Int
+    )
 
     data class ReservationBookingView(
         val reservationId: Long?,
@@ -64,8 +104,14 @@ data class ReservationDayView(
         val participantAccountId: Long?,
         val guestId: Long?,
         val requestedByAccountId: Long?,
+        val crewId: Long? = null,
+        val crewName: String? = null,
+        val crewShortName: String? = null,
+        val crewColor: String? = null,
         val status: ReservationStatus,
         val waitlistPosition: Int?,
+        val waitlistReason: WaitlistReason? = null,
+        val quotaOverridden: Boolean = false,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
@@ -80,16 +126,27 @@ data class ReservationDayView(
                 booking: ReservationBooking,
                 includeManagementDetails: Boolean,
                 paymentStatus: PaymentStatus? = null,
-                settlement: StayCharge? = null
+                settlement: StayCharge? = null,
+                crewLink: SeasonHouseCrew? = null
             ): ReservationBookingView {
+                val crew = booking.bookingCrew
+                val rawName = crew.name.trim()
+                val shortName = crewLink?.effectiveDisplayLabel()
+                    ?: if (rawName.length <= 6) rawName else rawName.take(4)
                 return ReservationBookingView(
                     reservationId = booking.id,
                     reservationCode = booking.publicCode,
                     participantAccountId = booking.participantAccount?.id,
                     guestId = booking.guest?.id,
                     requestedByAccountId = booking.requestedByAccount.id,
+                    crewId = crew.id,
+                    crewName = crew.name,
+                    crewShortName = shortName,
+                    crewColor = crewLink?.badgeColor?.name ?: "BLUE",
                     status = booking.status,
                     waitlistPosition = booking.waitlistPosition,
+                    waitlistReason = booking.waitlistReason,
+                    quotaOverridden = booking.quotaOverridden,
                     paymentStatus = if (includeManagementDetails) paymentStatus else null,
                     managerMemo = if (includeManagementDetails) booking.managerMemo else null,
                     teachingRequested = booking.teachingRequested,

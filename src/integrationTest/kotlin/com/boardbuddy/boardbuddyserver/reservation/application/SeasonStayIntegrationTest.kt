@@ -67,8 +67,8 @@ class SeasonStayIntegrationTest {
         val crew = crew(20); val manager = member(crew,true); val bob = member(crew); val alice = member(crew)
         val original = grant(manager,crew,alice,5)
         reserve(alice,crew); reserve(alice,crew,today.plusDays(2))
-        val historicDay = days.saveAndFlush(ReservationDay(crew=crew,reservationDate=today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay=historicDay,participantAccount=alice,requestedByAccount=alice,status=ReservationStatus.CONFIRMED))
+        val historicDay = days.saveAndFlush(ReservationDay(seasonHouse=crew.requireActiveSeasonHouse(),reservationDate=today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay=historicDay,bookingCrew=crew,participantAccount=alice,requestedByAccount=alice,status=ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
         val automatic = SeasonPassService.PassCommand(name="10박권",totalNights=10)
         management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),automatic)
@@ -123,8 +123,8 @@ class SeasonStayIntegrationTest {
         val crew = crew(); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
         val foreignCrew = crew(); val outsider = member(foreignCrew,true)
         grant(manager,crew,alice,5); grant(manager,crew,bob,null)
-        val previous = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = previous, participantAccount = alice, requestedByAccount = alice, status = ReservationStatus.CONFIRMED))
+        val previous = days.saveAndFlush(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = previous, bookingCrew = crew, participantAccount = alice, requestedByAccount = alice, status = ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
         reserve(alice,crew)
         val directory = management.list(manager.id!!,crew.id!!,"버디${alice.id}",0,30)
@@ -167,7 +167,7 @@ class SeasonStayIntegrationTest {
     @Test fun consentIsRequiredAndStoredAndOrdinaryMembersCannotGrantPasses() {
         val crew = crew(); val manager = member(crew,true); val member = member(crew)
         assertThatThrownBy { service.reserveMember(member.id!!, crew.id!!, today) }.hasMessageContaining("동의")
-        assertThat(days.findByCrewAndReservationDate(crew, today)).isEmpty()
+        assertThat(days.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(), today)).isEmpty()
         assertThatThrownBy { grant(member, crew, member) }.isInstanceOf(RuntimeException::class.java)
         grant(manager, crew, member)
         val booking = bookings.findById(reserve(member, crew).reservationId!!).orElseThrow()
@@ -190,8 +190,8 @@ class SeasonStayIntegrationTest {
 
     @Test fun usedReservedAndRemainingAreSeparateAndCancellationReleasesOnlyHeldNight() {
         val crew = crew(); val manager = member(crew,true); val member = member(crew); grant(manager, crew, member)
-        val old = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = old, participantAccount = member, requestedByAccount = member, status = ReservationStatus.CONFIRMED))
+        val old = days.saveAndFlush(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = old, bookingCrew = crew, participantAccount = member, requestedByAccount = member, status = ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!, crew.id!!, historic.id!!, true)
         val result = reserve(member,crew)
         val summary = passes.summary(member.id!!,crew.id!!,member.id!!)
@@ -263,7 +263,7 @@ class SeasonStayIntegrationTest {
         service.cancelReservation(owner.id!!,crew.id!!,held.reservationId!!)
         assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isWaiting()).isTrue()
         grant(manager,crew,waiting,5)
-        val id = days.findByCrewAndReservationDate(crew,today.plusDays(1)).orElseThrow().id!!
+        val id = days.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(),today.plusDays(1)).orElseThrow().id!!
         assertThat(days.promotionCandidateIds(today,0L,org.springframework.data.domain.PageRequest.of(0,50))).contains(id)
         service.reconcileWaitingDay(id)
         assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isConfirmed()).isTrue()

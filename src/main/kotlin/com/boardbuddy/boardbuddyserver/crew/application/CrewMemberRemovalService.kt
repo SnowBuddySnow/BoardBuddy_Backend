@@ -81,7 +81,7 @@ class CrewMemberRemovalService(
     }
 
     private fun describe(target: CrewMembership): Impact {
-        val all = bookings.findAllPersonalBookings(target.account.id!!).filter { it.reservationDay.crew.id == target.crew.id }
+        val all = bookings.findAllPersonalBookings(target.account.id!!).filter { it.bookingCrew.id == target.crew.id }
         val today = now().toLocalDate()
         val future = all.filter { it.isActive() && it.reservationDay.reservationDate >= today }
         val bookingIds = all.mapNotNull { it.id }

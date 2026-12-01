@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -37,6 +38,7 @@ class CrewServicePinTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var bookingRepository: ReservationBookingRepository
+    @Mock lateinit var seasonHouseCrewRepository: SeasonHouseCrewRepository
     @Mock lateinit var clock: Clock
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @InjectMocks lateinit var service: CrewService
