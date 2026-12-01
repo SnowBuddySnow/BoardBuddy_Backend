@@ -392,6 +392,7 @@ CREATE TABLE manager_action_logs (
     manager_account_id BIGINT NOT NULL,
     target_account_id BIGINT NULL,
     event_id BIGINT NULL,
+    season_house_id BIGINT NULL,
     action_type VARCHAR(50) NOT NULL,
     reason VARCHAR(500) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -399,9 +400,11 @@ CREATE TABLE manager_action_logs (
     CONSTRAINT uq_manager_action_logs_public_code UNIQUE (public_code),
     KEY idx_manager_logs_manager_created (manager_account_id, created_at),
     KEY idx_manager_logs_target_created (target_account_id, created_at),
+    KEY idx_manager_logs_house_created (season_house_id, created_at),
     CONSTRAINT fk_manager_logs_manager FOREIGN KEY (manager_account_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT fk_manager_logs_target FOREIGN KEY (target_account_id) REFERENCES accounts (id) ON DELETE SET NULL,
-    CONSTRAINT fk_manager_logs_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE
+    CONSTRAINT fk_manager_logs_event FOREIGN KEY (event_id) REFERENCES events (id) ON DELETE CASCADE,
+    CONSTRAINT fk_manager_logs_season_house FOREIGN KEY (season_house_id) REFERENCES season_houses (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE restrictions (
     id BIGINT NOT NULL AUTO_INCREMENT,

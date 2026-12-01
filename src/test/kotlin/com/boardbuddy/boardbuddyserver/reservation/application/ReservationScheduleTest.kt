@@ -1,13 +1,12 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
-import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
-import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHousePolicy
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.time.*
 
 class ReservationScheduleTest {
-    private fun policy(days: Int = 7) = SeasonHousePolicy(crew = CoreCrew(name = "Test", crewPin = "1234", crewPinHash = "h"),
+    private fun policy(days: Int = 7) = SeasonHouse(name = "Test House",
         openDayOfWeek = DayOfWeek.WEDNESDAY, openTimeKst = LocalTime.of(20, 0), openOffsetDays = 7,
         bookingWindowDays = days, windowCountVersion = 2)
 

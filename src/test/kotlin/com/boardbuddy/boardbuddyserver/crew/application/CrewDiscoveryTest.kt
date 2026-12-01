@@ -31,6 +31,7 @@ class CrewDiscoveryTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var bookingRepository: ReservationBookingRepository
+    @Mock lateinit var seasonHouseCrewRepository: com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository
     @Mock lateinit var clock: Clock
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @InjectMocks lateinit var service: CrewService

@@ -3,7 +3,6 @@ package com.boardbuddy.boardbuddyserver.reservation.application
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
-import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
@@ -20,7 +19,7 @@ import java.util.Locale
 class SeasonUsageService(
     private val access: SeasonPassService,
     private val days: ReservationDayRepository,
-    private val crews: CoreCrewRepository,
+    private val seasonHouseService: SeasonHouseService,
     private val memberships: CrewMembershipRepository,
     private val profiles: AccountProfileRepository,
     private val clock: Clock
@@ -30,9 +29,9 @@ class SeasonUsageService(
         access.requireManager(managerId, crewId)
         require(ChronoUnit.DAYS.between(from, to) in 0..365) { "조회 기간은 1~366일이어야 합니다." }
         require(sort in setOf("name", "completed")) { "지원하지 않는 정렬입니다." }
-        val crew = crews.findById(crewId).orElseThrow()
-        val bookings = days.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, from, to)
-            .flatMap { it.bookings }.filter { it.isActive() }
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        val bookings = days.findBySeasonHouseAndReservationDateBetweenOrderByReservationDateAsc(house, from, to)
+            .flatMap { it.bookings }.filter { it.isActive() && it.bookingCrew.id == crewId }
         val active = memberships.findAllByCrewIdAndStatus(crewId, CrewMembershipStatus.ACTIVE)
         val ids = (active.map { it.account.id!! } + bookings.mapNotNull { it.participantAccount?.id }).toSet()
         val names = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associate { it.accountId to it.displayName }

@@ -239,15 +239,41 @@ class ReservationApiController(
         }
     }
 
+    data class CrewDaySummaryResponse(
+        val crewId: Long,
+        val crewName: String,
+        val shortName: String,
+        val badgeColor: String,
+        val guaranteedCapacity: Int,
+        val confirmedCount: Int,
+        val waitingCount: Int
+    ) {
+        companion object {
+            fun from(s: ReservationDayView.CrewDaySummary) = CrewDaySummaryResponse(
+                crewId = s.crewId,
+                crewName = s.crewName,
+                shortName = s.shortName,
+                badgeColor = s.badgeColor,
+                guaranteedCapacity = s.guaranteedCapacity,
+                confirmedCount = s.confirmedCount,
+                waitingCount = s.waitingCount
+            )
+        }
+    }
+
     data class ReservationDayResponse(
         val reservationDayId: Long?,
         val crewId: Long?,
+        val seasonHouseId: Long? = null,
+        val seasonHouseName: String? = null,
+        val shared: Boolean = false,
         val reservationDate: LocalDate,
         val capacityLimited: Boolean?,
         val capacity: Int?,
         val confirmedCount: Long,
         val waitingCount: Long,
         val canManageReservations: Boolean,
+        val crewSummaries: List<CrewDaySummaryResponse> = emptyList(),
         val reservations: List<ReservationBookingResponse>,
         val bookable: Boolean,
         val opensAt: java.time.LocalDateTime?,
@@ -258,12 +284,16 @@ class ReservationApiController(
                 return ReservationDayResponse(
                     reservationDayId = view.reservationDayId,
                     crewId = view.crewId,
+                    seasonHouseId = view.seasonHouseId,
+                    seasonHouseName = view.seasonHouseName,
+                    shared = view.shared,
                     reservationDate = view.reservationDate,
                     capacityLimited = view.capacityLimited,
                     capacity = view.capacity,
                     confirmedCount = view.confirmedCount,
                     waitingCount = view.waitingCount,
                     canManageReservations = view.canManageReservations,
+                    crewSummaries = view.crewSummaries.map { CrewDaySummaryResponse.from(it) },
                     reservations = view.reservations.map { ReservationBookingResponse.from(it) },
                     bookable = view.bookable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
                 )
@@ -277,8 +307,14 @@ class ReservationApiController(
         val participantAccountId: Long?,
         val guestId: Long?,
         val requestedByAccountId: Long?,
+        val crewId: Long? = null,
+        val crewName: String? = null,
+        val crewShortName: String? = null,
+        val crewColor: String? = null,
         val status: ReservationStatus,
         val waitlistPosition: Int?,
+        val waitlistReason: com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason? = null,
+        val quotaOverridden: Boolean = false,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
@@ -296,8 +332,14 @@ class ReservationApiController(
                     participantAccountId = view.participantAccountId,
                     guestId = view.guestId,
                     requestedByAccountId = view.requestedByAccountId,
+                    crewId = view.crewId,
+                    crewName = view.crewName,
+                    crewShortName = view.crewShortName,
+                    crewColor = view.crewColor,
                     status = view.status,
                     waitlistPosition = view.waitlistPosition,
+                    waitlistReason = view.waitlistReason,
+                    quotaOverridden = view.quotaOverridden,
                     paymentStatus = view.paymentStatus,
                     managerMemo = view.managerMemo,
                     memberRole = view.memberRole,

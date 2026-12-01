@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.reservation.domain
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -40,6 +41,10 @@ class ReservationBooking(
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "reservation_day_id", nullable = false)
     var reservationDay: ReservationDay,
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "booking_crew_id", nullable = false)
+    var bookingCrew: CoreCrew,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "participant_account_id")
@@ -88,6 +93,13 @@ class ReservationBooking(
 
     @Column(name = "waitlist_position")
     var waitlistPosition: Int? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "waitlist_reason", length = 30)
+    var waitlistReason: WaitlistReason? = null,
+
+    @Column(name = "quota_overridden", nullable = false)
+    var quotaOverridden: Boolean = false,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by_account_id")
@@ -144,6 +156,7 @@ class ReservationBooking(
         this.confirmedAt = null
         this.waitingAt = null
         this.waitlistPosition = null
+        this.waitlistReason = null
     }
 
     fun markConfirmed(now: LocalDateTime) {
@@ -151,11 +164,13 @@ class ReservationBooking(
         this.confirmedAt = now
         this.waitingAt = null
         this.waitlistPosition = null
+        this.waitlistReason = null
     }
 
-    fun markWaiting(waitlistPosition: Int, now: LocalDateTime) {
+    fun markWaiting(waitlistPosition: Int, now: LocalDateTime, reason: WaitlistReason? = null) {
         this.status = ReservationStatus.WAITING
         this.waitlistPosition = waitlistPosition
+        this.waitlistReason = reason
         this.waitingAt = now
     }
 
@@ -165,6 +180,18 @@ class ReservationBooking(
         this.approvedAt = now
     }
 
+    fun approveFromWaitlist(approver: Account, now: LocalDateTime) {
+        require(this.status == ReservationStatus.WAITING) { "대기 상태의 예약만 직접 승인할 수 있습니다." }
+        this.status = ReservationStatus.CONFIRMED
+        this.quotaOverridden = true
+        this.approvedByAccount = approver
+        this.approvedAt = now
+        this.confirmedAt = now
+        this.promotedAt = now
+        this.waitlistPosition = null
+        this.waitlistReason = null
+    }
+
     fun reject(approver: Account, now: LocalDateTime) {
         require(this.status == ReservationStatus.PENDING_APPROVAL) { "승인 대기 상태의 예약만 반려할 수 있습니다." }
         this.status = ReservationStatus.REJECTED
@@ -172,6 +199,7 @@ class ReservationBooking(
         this.approvedAt = now
         this.canceledAt = now
         this.waitlistPosition = null
+        this.waitlistReason = null
     }
 
     fun promote(now: LocalDateTime) {
@@ -179,6 +207,7 @@ class ReservationBooking(
         this.promotedAt = now
         this.confirmedAt = now
         this.waitlistPosition = null
+        this.waitlistReason = null
     }
 
     fun cancel(now: LocalDateTime) {
@@ -188,6 +217,7 @@ class ReservationBooking(
         this.status = ReservationStatus.CANCELED
         this.canceledAt = now
         this.waitlistPosition = null
+        this.waitlistReason = null
     }
 
     fun updateManagerMemo(managerMemo: String?) {

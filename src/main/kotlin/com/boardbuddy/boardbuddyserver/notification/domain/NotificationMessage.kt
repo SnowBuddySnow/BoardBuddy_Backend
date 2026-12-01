@@ -41,6 +41,9 @@ class NotificationMessage(
     @Column(name = "context_crew_id")
     var contextCrewId: Long? = null,
 
+    @Column(name = "context_season_house_id")
+    var contextSeasonHouseId: Long? = null,
+
     @Column(name = "context_date")
     var contextDate: LocalDate? = null,
 

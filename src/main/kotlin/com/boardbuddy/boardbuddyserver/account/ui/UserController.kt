@@ -165,8 +165,8 @@ class UserController(
                     booking.status.name.lowercase(),
                     booking.id,
                     booking.publicCode ?: "",
-                    booking.reservationDay.crew.id,
-                    booking.reservationDay.crew.publicCode ?: "",
+                    booking.bookingCrew.id,
+                    booking.bookingCrew.publicCode ?: "",
                     booking.createdAt,
                     booking.teachingRequested,
                     booking.waitlistPosition

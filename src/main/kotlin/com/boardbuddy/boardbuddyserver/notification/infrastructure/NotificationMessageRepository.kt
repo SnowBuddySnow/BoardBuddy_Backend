@@ -14,6 +14,27 @@ interface NotificationMessageRepository : JpaRepository<NotificationMessage, Lon
         contextDate: LocalDate,
         pageable: Pageable
     ): List<NotificationMessage>
+
+    fun findByContextSeasonHouseIdAndContextDateOrderByIdDesc(
+        contextSeasonHouseId: Long,
+        contextDate: LocalDate,
+        pageable: Pageable
+    ): List<NotificationMessage>
+
+    @Query(
+        """
+        select n from NotificationMessage n
+        where n.contextDate = :contextDate
+          and (n.contextSeasonHouseId = :seasonHouseId or n.contextCrewId = :crewId)
+        order by n.id desc
+        """
+    )
+    fun findStayAnnouncementsForCrewOrHouse(
+        @Param("seasonHouseId") seasonHouseId: Long,
+        @Param("crewId") crewId: Long,
+        @Param("contextDate") contextDate: LocalDate,
+        pageable: Pageable
+    ): List<NotificationMessage>
     @Query(
         value = """
         select distinct n.* from notification_messages n

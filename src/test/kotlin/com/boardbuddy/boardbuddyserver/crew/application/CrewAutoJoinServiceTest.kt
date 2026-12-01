@@ -44,7 +44,7 @@ class CrewAutoJoinServiceTest {
 
     @BeforeEach
     fun setup() {
-        service = CrewService(accounts, profiles, crews, memberships, applications, bookings, clock, org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher::class.java))
+        service = CrewService(accounts, profiles, crews, memberships, applications, bookings, org.mockito.Mockito.mock(com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository::class.java), clock, org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher::class.java))
         account = Account(id = 1, status = AccountStatus.ACTIVE, userType = AccountType.KUSBF,
             universityVerificationStatus = UniversityVerificationStatus.VERIFIED)
         crew = CoreCrew(id = 11, name = "Crew", affiliatedSchool = school, status = CrewStatus.ACTIVE,
