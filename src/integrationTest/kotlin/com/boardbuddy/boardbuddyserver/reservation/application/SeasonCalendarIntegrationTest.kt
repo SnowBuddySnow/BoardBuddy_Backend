@@ -124,8 +124,8 @@ class SeasonCalendarIntegrationTest {
             assertThat(results.count { it.status == ReservationStatus.CONFIRMED }).isEqualTo(2)
             assertThat(results.count { it.status == ReservationStatus.WAITING }).isEqualTo(8)
             assertThat(results.filter { it.status == ReservationStatus.WAITING }.map { it.waitlistPosition }.sortedBy { it }).containsExactlyElementsOf((1..8).toList())
-            assertThatThrownBy { service.reserveMember(members.first().id!!, crew.id!!, date, stayPolicyVersion = 1) }
-                .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("already has a reservation")
+            assertThat(service.reserveMember(members.first().id!!, crew.id!!, date, stayPolicyVersion = 1).reservationId)
+                .isEqualTo(results.first().reservationId)
             val detail = service.getReservationDay(members.first().id!!, crew.id!!, date)
             val firstWaiting = detail.reservations.first { it.waitlistPosition == 1 }
             val confirmed = detail.reservations.first { it.status == ReservationStatus.CONFIRMED }

@@ -535,6 +535,20 @@ class ReservationBookingService(
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
+        // The day row is the serialization point for creation and promotion. Replays must
+        // observe the committed active row before quota checks or any write side effects.
+        val existing = reservationDay.bookings.firstOrNull { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
+        if (existing != null) {
+            check(existing.bookingCrew.id == crewId &&
+                (guest == null || existing.requestedByAccount.id == accountId)) {
+                "Participant already has a reservation for this day"
+            }
+            return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
+        }
+
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
 
@@ -561,8 +575,13 @@ class ReservationBookingService(
 
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
-        reservationDayRepository.saveAndFlush(reservationDay)
-        val persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking)
+        val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)
+        // Canceled/rejected history is allowed. Select only the active row from the managed
+        // aggregate (cascade merge can replace a newly created booking with its managed copy).
+        val persistedBooking = persistedDay.bookings.single { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
 
         val autoFee = defaultUsageFeeForBooking(persistedBooking, link)
         if (autoFee > 0 && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
@@ -650,26 +669,6 @@ class ReservationBookingService(
         StayChargeStatus.PAID -> PaymentStatus.PAID
         StayChargeStatus.UNPAID -> PaymentStatus.UNPAID
         StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED -> null
-    }
-
-    private fun findPersistedActiveBooking(
-        reservationDay: ReservationDay,
-        requester: Account,
-        guest: ReservationGuest?,
-        fallback: ReservationBooking
-    ): ReservationBooking {
-        if (guest != null) {
-            return reservationBookingRepository.findByReservationDayAndGuestAndStatusNot(
-                reservationDay,
-                guest,
-                ReservationStatus.CANCELED
-            ).orElse(fallback)
-        }
-        return reservationBookingRepository.findByReservationDayAndParticipantAccountAndStatusNot(
-            reservationDay,
-            requester,
-            ReservationStatus.CANCELED
-        ).orElse(fallback)
     }
 
     private fun findOrCreateReservationDay(house: SeasonHouse, reservationDate: LocalDate): ReservationDay {
