@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test .github/scripts/discord-failure.test.cjs
+      - run: node --test .github/scripts/discord-failure.fixtures.cjs
 
   notify:
     if: github.event_name == 'workflow_run' && contains(fromJSON('["failure","timed_out","action_required","startup_failure"]'), github.event.workflow_run.conclusion)

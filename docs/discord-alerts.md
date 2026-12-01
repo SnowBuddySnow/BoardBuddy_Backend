@@ -69,7 +69,7 @@ in state depends on the provider API redaction and must be checked before apply.
 
 ## Verification
 
-Run `node --test .github/scripts/discord-failure.test.cjs` for fixtures covering
+Run `node --test .github/scripts/discord-failure.fixtures.cjs` for fixtures covering
 failure classification, cancellation, forks, Vercel filtering/deduplication,
 redaction, rate limits and bounded retry. After normal promotion and secret setup,
 verify a controlled CI failure and an STG deployment-failure fixture, then Grafana
