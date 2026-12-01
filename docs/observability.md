@@ -73,6 +73,12 @@ deployment or backup ordering.
   changes; its saved plan contains none of the webhook, claim, or telemetry
   credential values.
 
+## Verified follow-up — December 1, 2026
+
+See [the live audit](observability-audit-2026-12-01.md) for credential failures,
+current host installation gaps, Cloudflare pricing impact and remaining verification.
+The November 1 rollout section above is historical.
+
 ## Data collected
 
 - Alloy scrapes loopback node_exporter, the existing container-state textfile
@@ -115,11 +121,17 @@ Durable Object storage-operation counts and all other Workers in the account
 share platform allowances; see [Cloudflare's current limits](https://developers.cloudflare.com/workers/platform/pricing/)
 and check account usage after rollout.
 
-Cloudflare currently includes up to 200,000 Worker log events per day on Free
-with three-day retention. Its published December 1, 2026 pricing change moves
-Workers Logs to the account Observability allowance. This Worker samples request
-logs at 10%, disables Logpush, and emits structured custom logs only for incident
-dispatch outcomes; review usage before that change at [Workers Logs pricing](https://developers.cloudflare.com/workers/observability/logs/workers-logs/).
+From December 1, 2026, Workers Logs use the shared account-level
+[Cloudflare Observability allowance](https://developers.cloudflare.com/observability/pricing/):
+Free includes 0.5 GB ingestion per day and seven-day retention; further ingestion
+stops until 00:00 UTC after the daily allowance is exhausted. Paid includes 50 GB
+ingestion and 10 GB-month storage per billing cycle, with overages of $0.25/GB
+and $0.10/GB-month respectively. This covers persisted logs/traces, separately
+from Worker execution and Durable Object storage. This Worker's persisted request
+logs are sampled at 10%, traces are disabled, and Logpush is disabled. Other
+account datasets share the allowance, so its investigation budget does not cap
+logging usage or the account's bill. The live account plan and usage must be
+checked with renewed management access before estimating charges.
 
 Worker limits are deliberately lower than platform limits: 2 normal investigations
 per environment per day, 4 total per day and 30 per month; per-environment and
