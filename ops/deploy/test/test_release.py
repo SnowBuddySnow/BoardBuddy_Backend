@@ -26,6 +26,7 @@ class ReleaseTest(unittest.TestCase):
         shutil.copy(REPO/'atlas.hcl',incoming/'atlas.hcl')
         shutil.copy(REPO/'ops/deploy/readiness-bridge.sh',incoming/'ops/deploy')
         shutil.copy(REPO/'ops/deploy/cleanup-images.sh',incoming/'ops/deploy')
+        shutil.copy(REPO / 'ops/deploy/require-shared-house-transition.sh', incoming / 'ops/deploy')
         for destination in [incoming/'atlas',incoming/'ops/deploy/caddy-upstream.py']:
             shutil.copy(FAKE,destination); destination.chmod(0o755)
         old='a'*40; new='b'*40
@@ -56,6 +57,16 @@ class ReleaseTest(unittest.TestCase):
         self.assertLess(events.index('tag_preserved'), events.index('stale_image_removed'))
         self.assertLess(events.index('anonymous_volume_cleanup'), events.index('image_pulled'))
         self.assertEqual(events[-2:], ['anonymous_volume_cleanup', 'dangling_cleanup'])
+
+    def test_unfinished_shared_house_transition_stops_before_atlas(self):
+        for scenario in ['legacy_shared_house', 'unreadable_shared_house_state']:
+            with self.subTest(scenario=scenario):
+                result, state, *_ = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('data transition is incomplete', result.stderr)
+                self.assertIn('backup', state['events'])
+                for mutation in ['apply', 'schema_apply', 'new_backend', 'candidate_started']:
+                    self.assertNotIn(mutation, state['events'])
 
     def test_full_disk_blocks_bridge_before_pull_or_writing_rollback_files(self):
         result,s,host,env,compose=self.deploy('disk_full_docker')

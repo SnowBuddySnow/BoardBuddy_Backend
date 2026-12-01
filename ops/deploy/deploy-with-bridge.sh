@@ -187,6 +187,9 @@ if ! printf '%s' "${MYSQL_DATABASE_VALUE}" | grep -Eq '^[A-Za-z0-9_]+$'; then
   exit 1
 fi
 
+source "${INCOMING_DIR}/ops/deploy/require-shared-house-transition.sh"
+require_shared_house_transition
+
 ATLAS_USER_VALUE=atlas_deployer
 ATLAS_PASSWORD_VALUE=$(openssl rand -hex 32)
 docker compose exec -T boardbuddy-mysql mysql -uroot -p"${MYSQL_ROOT_PASSWORD_VALUE}" -e "CREATE USER IF NOT EXISTS '${ATLAS_USER_VALUE}'@'%' IDENTIFIED BY '${ATLAS_PASSWORD_VALUE}'; ALTER USER '${ATLAS_USER_VALUE}'@'%' IDENTIFIED BY '${ATLAS_PASSWORD_VALUE}'; GRANT ALL PRIVILEGES ON \`${MYSQL_DATABASE_VALUE}\`.* TO '${ATLAS_USER_VALUE}'@'%';"
