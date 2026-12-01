@@ -155,7 +155,7 @@ class SeasonHouseMatrixServiceTest {
         // 1.5 Verified external guest with masked phone and inviter
         assertThat(matrix.guests).hasSize(1)
         assertThat(matrix.guests[0].name).isEqualTo("강게스트")
-        assertThat(matrix.guests[0].maskedPhone).isEqualTo("010-****-5678")
+        assertThat(matrix.guests[0].maskedPhone).isEqualTo("***-****-5678")
         assertThat(matrix.guests[0].invitedByName).isEqualTo("강민준")
         assertThat(matrix.guests[0].cells["2026-12-13"]?.status).isEqualTo(ReservationStatus.PENDING_APPROVAL)
     }

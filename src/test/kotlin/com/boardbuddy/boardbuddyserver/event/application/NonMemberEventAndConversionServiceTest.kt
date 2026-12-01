@@ -43,6 +43,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock
@@ -258,11 +260,30 @@ class NonMemberEventAndConversionServiceTest {
         assertThat(receipt.status).isEqualTo(ParticipantStatus.PENDING)
         assertThat(receipt.schoolName).isEqualTo("고려대학교")
         assertThat(receipt.crewName).isEqualTo("고려대 스노우폭스")
-        assertThat(receipt.maskedPhone).isEqualTo("010-****-6789")
+        assertThat(receipt.maskedPhone).isEqualTo("***-****-6789")
         assertThat(receipt.conversionToken).isNotBlank()
         assertThat(receipt.chatAccess).isNull() // Hidden until JOINED
         assertThat(receipt.consentAnswers).hasSize(1)
         assertThat(receipt.consentAnswers.first().responseText).isEqualTo("중급")
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["01023456789", "07023456789", "+827023456789"])
+    fun conversionPrefillFormatsSupportedPhoneNumbers(phone: String) {
+        val profile = NonMemberProfile(id = 301L, phoneLastDigits = "6789")
+        val token = NonMemberConversionToken(
+            tokenHash = "ignored", nonMember = profile, normalizedPhoneNumber = phone,
+            createdAt = now.minusMinutes(5), expiresAt = now.plusMinutes(55)
+        )
+        whenever(conversionTokens.findByTokenHash(any())).thenReturn(Optional.of(token))
+        whenever(verifiedPhones.findByNormalizedPhoneNumber(phone)).thenReturn(Optional.empty())
+        whenever(nonMemberParticipants.findByNonMemberIdAndConvertedParticipantIsNullOrderByJoinedAtAsc(301L))
+            .thenReturn(emptyList())
+
+        val prefill = conversionService.prefill(88L, "raw-token")
+
+        assertThat(prefill.phoneNumber).isEqualTo(if (phone.startsWith("010")) "010-2345-6789" else "070-2345-6789")
+        assertThat(prefill.maskedPhone).isEqualTo("***-****-6789")
     }
 
     @Test

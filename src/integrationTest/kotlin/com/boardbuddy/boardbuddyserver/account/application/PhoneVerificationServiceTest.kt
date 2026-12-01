@@ -21,6 +21,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -90,17 +92,18 @@ class PhoneVerificationServiceTest {
             .hasMessageContaining("5 requests per day")
     }
 
-    @Test
-    fun verifiesAndStoresCanonicalPhoneNumber() {
+    @ParameterizedTest
+    @ValueSource(strings = ["010", "070"])
+    fun verifiesAndStoresCanonicalPhoneNumber(prefix: String) {
         val account = account(SocialLoginProvider.KAKAO, "kakao-new", AccountStatus.PENDING_PROFILE)
 
-        val started = service.start(account.id!!, "010-1234-5678")
+        val started = service.start(account.id!!, "$prefix-1234-5678")
         val result = service.confirm(account.id!!, started.challengeId, sender.lastCode)
 
         assertThat(result.resolution).isEqualTo(PhoneVerificationResolution.VERIFIED)
         assertThat(phoneIdentities.findByAccountId(account.id!!)).get()
             .extracting(VerifiedPhoneIdentity::normalizedPhoneNumber)
-            .isEqualTo("+821012345678")
+            .isEqualTo("+82${prefix.drop(1)}12345678")
     }
 
     @Test

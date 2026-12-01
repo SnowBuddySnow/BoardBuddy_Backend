@@ -216,7 +216,7 @@ class NonMemberConversionService(
     private fun formatKoreanMobile(normalized: String): String {
         val rawDigits = normalized.filter(Char::isDigit)
         val digits = if (rawDigits.startsWith("82")) "0" + rawDigits.drop(2) else rawDigits
-        return if (digits.length == 11 && digits.startsWith("010")) {
+        return if (digits.length == 11 && (digits.startsWith("010") || digits.startsWith("070"))) {
             "${digits.substring(0, 3)}-${digits.substring(3, 7)}-${digits.substring(7)}"
         } else {
             normalized

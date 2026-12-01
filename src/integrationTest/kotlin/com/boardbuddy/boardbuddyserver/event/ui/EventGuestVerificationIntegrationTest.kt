@@ -232,7 +232,7 @@ class EventGuestVerificationIntegrationTest {
         mvc.perform(get(roster).header("Authorization", bearer(other))).andExpect(status().isForbidden)
         mvc.perform(get(roster).header("Authorization", bearer(admin))).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.length()").value(1))
-            .andExpect(jsonPath("$.data[0].maskedPhone").value("010-****-0010"))
+            .andExpect(jsonPath("$.data[0].maskedPhone").value("***-****-0010"))
             .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist())
         event.status = EventStatus.CLOSED
         events.saveAndFlush(event)

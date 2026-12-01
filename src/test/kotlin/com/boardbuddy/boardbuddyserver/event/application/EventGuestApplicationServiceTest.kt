@@ -86,7 +86,7 @@ class EventGuestApplicationServiceTest {
         val view = service.apply(command)
         assertThat(view.receiptCode).isEqualTo("EG-01234567")
         assertThat(view.status).isEqualTo(PENDING)
-        assertThat(view.maskedPhone).isEqualTo("010-****-0016")
+        assertThat(view.maskedPhone).isEqualTo("***-****-0016")
         assertThat(view.question).isEqualTo(link.optionalQuestion)
         assertThat(view.canApprove).isTrue()
         val saved = argumentCaptor<EventGuestApplication>()

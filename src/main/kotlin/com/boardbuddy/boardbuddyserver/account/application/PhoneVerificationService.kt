@@ -293,8 +293,8 @@ class PhoneVerificationService(
         fun normalizeKoreanMobile(value: String?): String {
             var digits = if (value == null) "" else value.replace(Regex("\\D"), "")
             if (digits.startsWith("82")) digits = "0" + digits.substring(2)
-            if (!digits.matches(Regex("010\\d{8}"))) {
-                throw IllegalArgumentException("A valid Korean mobile number is required")
+            if (!digits.matches(Regex("0[17]0\\d{8}"))) {
+                throw IllegalArgumentException("A valid Korean 010 or 070 phone number is required")
             }
             return "+82" + digits.substring(1)
         }

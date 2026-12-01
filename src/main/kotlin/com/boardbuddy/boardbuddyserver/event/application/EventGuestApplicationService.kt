@@ -156,7 +156,7 @@ class EventGuestApplicationService(
         val status = entry.state.status
         return ApplicationView(
             checkNotNull(guest.publicCode), event.title, event.startsAt, guest.name, guest.school, guest.crew,
-            entry.lastDigits?.let { "010-****-$it" }, entry.question.takeIf { guest.phoneFingerprint != null },
+            entry.lastDigits?.let { "***-****-$it" }, entry.question.takeIf { guest.phoneFingerprint != null },
             guest.answer, status, entry.appliedAt, canCancel(entry, event),
             status == ParticipantStatus.PENDING && event.status != EventStatus.CANCELLED && now().isBefore(event.startsAt),
             event.status == EventStatus.CANCELLED
