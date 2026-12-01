@@ -302,6 +302,15 @@ class SeasonHouseService(
         val target = links.firstOrNull { it.crew.id == targetCrewId }
             ?: throw ResourceNotFoundException("이 시즌방에 연결된 크루를 찾을 수 없습니다.")
 
+        val isOwnCrew = ctx.account.isPlatformAdmin || ctx.actingLink?.crew?.id == targetCrewId
+        val touchesCrewPrivateOptions = command.teachingEnabled != null ||
+            command.guestEnabled != null ||
+            command.guestApprovalMode != null ||
+            command.guestPerNightFeeKrw != null
+        if (touchesCrewPrivateOptions && !isOwnCrew) {
+            throw ForbiddenException("강습·게스트 예약 및 요금 설정은 해당 크루 운영진만 변경할 수 있습니다.")
+        }
+
         val oldGuaranteed = target.guaranteedCapacity
         command.guaranteedCapacity?.let { newCap ->
             require(newCap >= 0) { "크루 보장석은 0 이상이어야 합니다." }

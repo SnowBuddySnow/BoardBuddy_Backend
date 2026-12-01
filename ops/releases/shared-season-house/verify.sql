@@ -1,4 +1,5 @@
 -- Run while writes remain paused. Every result must be 0; otherwise STOP before contract.
+SELECT 'active_crews_without_policy', COUNT(*) FROM crews c LEFT JOIN season_house_policies p ON p.crew_id=c.id WHERE c.status='ACTIVE' AND p.crew_id IS NULL;
 SELECT 'unrepresentable_crew_ids', COUNT(*) FROM season_house_policies WHERE crew_id > 999999999;
 SELECT 'house_count_difference', ABS((SELECT COUNT(*) FROM season_house_policies)-(SELECT COUNT(*) FROM season_houses));
 SELECT 'link_count_difference', ABS((SELECT COUNT(*) FROM season_house_policies)-(SELECT COUNT(*) FROM season_house_crews));

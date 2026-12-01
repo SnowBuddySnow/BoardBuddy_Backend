@@ -176,7 +176,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: SnowBuddySnow/BoardBuddy_Web
-          ref: 7baaf916f11965de92cb338a2daed4cdafe29ff8
+          ref: 3e24e51c111590ca1fd51473fcb2b0129ad81697
           path: .ci-web
           persist-credentials: false
       - uses: actions/setup-java@v5

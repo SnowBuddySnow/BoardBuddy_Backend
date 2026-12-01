@@ -162,4 +162,22 @@ class SeasonHouseServiceTest {
         assertThat(owner.displayLabel).isNull()
         assertThat(owner.effectiveDisplayLabel()).isEqualTo(crew.name)
     }
+    @Test fun partnerManagerCanAdjustQuotaAndDisplayButCannotEditOtherCrewLocalOptions() {
+        writable(); saveHouse()
+        whenever(links.saveAndFlush(any())).thenAnswer { it.arguments[0] }
+        val updated = service.updateCrewLink(1, 50, 20, SeasonHouseService.UpdateHouseCrewLinkCommand(
+            expectedVersion = house.version, guaranteedCapacity = 5, displayLabel = "공동팀", badgeColor = SeasonHouseBadgeColor.ROSE))
+        assertThat(updated.totalGuaranteedCapacity).isEqualTo(9)
+        assertThat(cohost.displayLabel).isEqualTo("공동팀")
+        listOf(
+            SeasonHouseService.UpdateHouseCrewLinkCommand(teachingEnabled = true),
+            SeasonHouseService.UpdateHouseCrewLinkCommand(guestEnabled = false),
+            SeasonHouseService.UpdateHouseCrewLinkCommand(guestApprovalMode = GuestApprovalMode.OPEN_LINK),
+            SeasonHouseService.UpdateHouseCrewLinkCommand(guestPerNightFeeKrw = 15000)
+        ).forEach { command ->
+            assertThatThrownBy { service.updateCrewLink(1, 50, 20, command) }.isInstanceOf(ForbiddenException::class.java)
+        }
+        assertThat(cohost.guestPerNightFeeKrw).isZero()
+        assertThat(cohost.teachingEnabled).isFalse()
+    }
 }

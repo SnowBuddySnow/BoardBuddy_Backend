@@ -540,6 +540,20 @@ class SharedSeasonHouseTest {
         // Crew B's usage summary excludes Crew A's stays completely
         val summaryB = usageService.summary(fx.managerB.id!!, fx.crewB.id!!, stayDate.minusDays(1), stayDate.plusDays(1))
         assertThat(summaryB.members.map { it.id }).contains(memberB.id!!).doesNotContain(memberA.id!!)
+
+        // Manager B cannot edit Crew A's crew-local guest/teaching options, but can coordinate house quota
+        assertThatThrownBy {
+            seasonHouseService.updateCrewLink(
+                fx.managerB.id!!, fx.houseId, fx.crewA.id!!,
+                SeasonHouseService.UpdateHouseCrewLinkCommand(guestPerNightFeeKrw = 30000)
+            )
+        }.isInstanceOf(ForbiddenException::class.java)
+        assertThatThrownBy {
+            seasonHouseService.updateCrewLink(
+                fx.managerB.id!!, fx.houseId, fx.crewA.id!!,
+                SeasonHouseService.UpdateHouseCrewLinkCommand(teachingEnabled = true)
+            )
+        }.isInstanceOf(ForbiddenException::class.java)
     }
 
     private data class SharedFixture(
