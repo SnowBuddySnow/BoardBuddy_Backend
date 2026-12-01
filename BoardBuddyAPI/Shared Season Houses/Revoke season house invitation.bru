@@ -1,0 +1,25 @@
+meta {
+  name: Revoke season house invitation
+  type: http
+  seq: 11
+}
+
+delete {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId/invitations/:invitationId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+  invitationId: replace-with-invitation-id
+}
+
+docs {
+  Use the invitation ID from List season house invitations to revoke an unused link.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `seasonHouseId`, `invitationId`.
+  - This route requires the season-house reservation feature to be enabled.
+}

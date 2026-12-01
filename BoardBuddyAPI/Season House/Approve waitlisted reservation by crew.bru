@@ -1,0 +1,31 @@
+meta {
+  name: Approve waitlisted reservation by crew
+  type: http
+  seq: 23
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/reservations/:reservationId/waitlist-approval
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  reservationId: 1
+}
+
+body:json {
+  {
+    "allowCapacityOverride": false
+  }
+}
+
+docs {
+  Approves a waitlisted reservation using the house linked to the crew. If data.errorCode is CAPACITY_OVERRIDE_REQUIRED on HTTP 409, retry with allowCapacityOverride=true only after confirming the capacity exception.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `reservationId`.
+  - The JSON body is optional.
+}

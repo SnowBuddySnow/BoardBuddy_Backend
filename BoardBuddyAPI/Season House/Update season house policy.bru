@@ -16,6 +16,7 @@ params:path {
 
 body:json {
   {
+    "expectedVersion": 1,
     "alwaysOpen": true,
     "bookingWindowDays": 14,
     "windowCountVersion": 2
@@ -23,7 +24,7 @@ body:json {
 }
 
 docs {
-  Use windowCountVersion=2 when saving an exact booking window that includes its first date. Preview proposed schedule changes before saving them.
+  Use windowCountVersion=2 when saving an exact booking window that includes its first date. Set expectedVersion to the version from Get shared season house to guard against concurrent changes.
 
   - Send a BoardBuddy access token.
   - Returns HTTP 200.

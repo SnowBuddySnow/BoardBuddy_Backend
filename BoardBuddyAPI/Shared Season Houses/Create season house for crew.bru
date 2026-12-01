@@ -1,0 +1,32 @@
+meta {
+  name: Create season house for crew
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/season-house
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "name": "Sample Season House",
+    "dailyCapacity": 12
+  }
+}
+
+docs {
+  A crew manager can create a house when the crew has no active link. The crew becomes the owner of the new house.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `capacityLimited`, `displayLabel`, `badgeColor`.
+}

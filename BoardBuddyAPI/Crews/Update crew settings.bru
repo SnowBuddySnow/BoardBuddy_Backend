@@ -21,9 +21,11 @@ body:json {
 }
 
 docs {
+  Update crew identity and join settings here. Use the season house requests for booking, capacity, teaching and guest options. This route rejects season-house fields.
+
   - Send a BoardBuddy access token.
   - Returns HTTP 200.
   - Path parameters are `crewId`.
   - Send a JSON body.
-  - Additional JSON fields include `crewName`, `reservationOpenDay`, `reservationOpenTime`, `reservationOpenOffsetDays`, `reservationPeriodLimitDays`, `dailyCapacity`, `isCapacityLimited`, `schoolVerificationRequired`, `verifiedSchoolAutoJoinEnabled`, `seasonHouseGuestEnabled`, `teachingEnabled`, `reservationWindowDays`, `reservationAlwaysOpen`, `inviteLinkAutoJoinEnabled`.
+  - Additional JSON fields include `crewName`, `verifiedSchoolAutoJoinEnabled`, `inviteLinkAutoJoinEnabled`.
 }
