@@ -38,10 +38,9 @@ jobs:
       - run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/recovery/test -p 'test_*.py' -v
 
   plan:
+    name: Plan recovery (${{ inputs.environment || 'scheduled' }})
     if: >-
-      (github.event_name == 'workflow_dispatch' &&
-       ((inputs.environment == 'staging' && github.ref == 'refs/heads/develop') ||
-        (inputs.environment == 'production' && github.ref == 'refs/heads/main'))) ||
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'schedule' && github.ref == 'refs/heads/main' &&
        vars.AUTOMATED_RECOVERY_ENABLED == 'true')
     runs-on: ubuntu-latest
@@ -53,14 +52,21 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           SELECTED_ENVIRONMENT: ${{ inputs.environment }}
+          SELECTED_REF: ${{ github.ref }}
           STAGING_ENABLED: ${{ vars.AUTOMATED_RECOVERY_STAGING_ENABLED }}
           PRODUCTION_ENABLED: ${{ vars.AUTOMATED_RECOVERY_PRODUCTION_ENABLED }}
         run: |
           python3 - <<'PY'
           import json, os
           if os.environ['EVENT_NAME'] == 'workflow_dispatch':
-              environments = [os.environ['SELECTED_ENVIRONMENT']]
+              selected = os.environ['SELECTED_ENVIRONMENT']
+              allowed_refs = {'staging': 'refs/heads/develop', 'production': 'refs/heads/main'}
+              if selected not in allowed_refs or os.environ['SELECTED_REF'] != allowed_refs[selected]:
+                  raise SystemExit('Recovery dispatch requires develop for staging and main for production.')
+              environments = [selected]
           else:
+              if os.environ['SELECTED_REF'] != 'refs/heads/main':
+                  raise SystemExit('Scheduled recovery requires the default main ref.')
               environments = [name for name, key in [('staging', 'STAGING_ENABLED'), ('production', 'PRODUCTION_ENABLED')]
                               if os.environ[key] == 'true']
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
@@ -68,6 +74,7 @@ jobs:
           PY
 
   recover:
+    name: Recover backend (${{ matrix.environment }})
     needs: plan
     if: needs.plan.outputs.environments != '[]'
     strategy:
@@ -154,7 +161,7 @@ jobs:
         run: |
           set -o pipefail
           timeout 540s ssh -F "$SSH_CONFIG_PATH" boardbuddy-deploy \
-            "python3 - --environment '$SSH_ENVIRONMENT' --action '$RECOVERY_ACTION'" \
+            "timeout --signal=TERM --kill-after=15s 480s python3 - --environment '$SSH_ENVIRONMENT' --action '$RECOVERY_ACTION'" \
             < ops/recovery/recover.py | tee "$RUNNER_TEMP/recovery-result.json"
 
       - name: Verify public health and matching revision from the runner

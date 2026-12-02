@@ -43,7 +43,12 @@ Before a restart it requires:
 - No candidate container, including a stopped candidate; identical persisted/live Caddy config
   and exactly one canonical loopback upstream for the environment API host.
 - Backend image/revision equal the deployed `.env`, and `schema-current/REVISION` equal that
-  revision. Only the canonical `127.0.0.1:8080` mapping is accepted.
+  revision. The canonical `127.0.0.1:8080` mapping is required. An additional metrics mapping
+  must exactly match Compose's configured `METRICS_BIND_IP`/`METRICS_PORT`
+  (defaults `127.0.0.1:9091`) and bind to `127.0.0.1` or an RFC1918 IPv4 address. Extra or public
+  mappings are refused. Legacy hosts with only the canonical mapping remain supported.
+- An absent or empty `MYSQL_DATA_VOLUME` uses Compose's stable `boardbuddy_backend_db_data`
+  default; an explicit volume must match the mounted data volume.
 - Docker health `unhealthy`, at least three consecutive failed checks, and at least ten minutes
   since backend startup. Docker's existing health-check retry threshold also applies.
 - A second preflight with the same container ID, image, start timestamp and revision.
@@ -52,10 +57,14 @@ The host's private `.recovery/state.json` persists intent **before** restarting 
 The limit is two attempts in any rolling 24 hours, at least 30 minutes apart, across workflows
 and host reboots. One failed or interrupted action blocks future restarts until an operator
 investigates. An invalid/future-dated state refuses action; it is never silently reset.
+`inspect` evaluates these same breaker, cooldown and rolling-budget checks before reporting
+`eligible_no_action`; it reports the blocking reason without changing the state.
 
 After restart, verification polls for up to six minutes, subject to bounded host commands and the
-workflow's nine-minute SSH limit. Each verification checks the same ID/image/revision, database
-and proxy prerequisites, Docker health, actuator health/readiness and exact revision directly
+host-side 480-second deadline (then at most 15 seconds before forced termination), inside the
+workflow's nine-minute SSH limit. The host deadline also applies if the SSH connection is lost;
+an interrupted attempt retains its pending marker. Each verification checks the same
+ID/image/revision, database and proxy prerequisites, Docker health, actuator health/readiness and exact revision directly
 and through Caddy's local TLS listener. The runner then checks public HTTPS health/readiness and
 that same revision. A failed public check fails the workflow; host-local success alone is not
 public recovery evidence. Do not replay failed application writes automatically.
@@ -89,8 +98,9 @@ production scheduling off during initial rollout. With production reviewers
 configured, every scheduled production job still waits for that approval; this design does not
 bypass approvals for unattended production mutations.
 
-Manual dispatch must use `develop` for staging and `main` for production. Other refs cannot enter
-the SSH job. `inspect` is the default and does not create recovery state or restart containers.
+Manual dispatch must use `develop` for staging and `main` for production. A mismatched selection
+fails the planner visibly before any SSH job. `inspect` is the default and does not create
+recovery state or restart containers.
 GitHub requires a dispatch/scheduled workflow on the default branch (`main`). Make it available
 through a reviewed feature PR to `develop`, staging verification, then a separate normal
 `develop` → `main` promotion. Do not bypass that route with a feature PR to `main`.
@@ -98,7 +108,11 @@ through a reviewed feature PR to `develop`, staging verification, then a separat
 The opt-in schedule runs at minutes 7, 22, 37, and 52 UTC (96 schedule events/day); GitHub can
 delay or drop scheduled executions. It is not an availability SLA. Each selected environment
 adds an SSH job and consumes Actions minutes, including healthy inspections. Review account
-usage before enabling. When the global flag is absent/false, no scheduled runner is allocated.
+usage before enabling and after the first day. The Discord listener's finding inspection also
+adds up to 96 notification jobs/day when successful-run findings are enabled, plus metadata API
+calls, even when no message is sent. Keep this coverage and review the schedule cadence against
+the account budget. When the global flag is absent/false, recovery jobs allocate no scheduled
+runner; a listener that inspects skipped runs may still allocate a notification runner.
 Detection may take a schedule interval plus health/startup guards and startup verification.
 Use external synthetic alerts for immediate operator visibility.
 
@@ -133,7 +147,9 @@ Use external synthetic alerts for immediate operator visibility.
 6. Confirm failure visibility in Actions and operator notification. Recovery failures are
    included in the existing metadata-only Discord listener and helper allowlist; actual delivery
    still depends on that listener reaching `main` and a valid configured CI webhook. No messages
-   are sent as part of local validation. Assign an incident/recovery human owner before activation.
+   are sent as part of local validation. Alerts derive `STG`/`PROD` from failed target jobs rather
+   than the schedule's `main` ref; an unassigned planner failure is labeled `RECOVERY`.
+   Assign an incident/recovery human owner before activation.
 7. Enable staging schedules by setting the two repository staging/global flags. Begin with
    staging apply disabled for scheduled inspection, then enable apply after the fault drill.
    Record at least one real successful recovery and a retry-limit refusal. Never seed production
@@ -165,7 +181,7 @@ There is no remote reset endpoint, healthy-container restart, or automatic datab
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/recovery/test -p 'test_*.py' -v
-node --test .github/scripts/discord-failure.fixtures.cjs
+node --test .github/scripts/discord-*.fixtures.cjs
 actionlint .github/workflows/automated-recovery.yml .github/workflows/ci-cd.yml .github/workflows/discord-alerts.yml
 git diff --check
 ```
