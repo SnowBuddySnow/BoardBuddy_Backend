@@ -354,12 +354,13 @@ class ReservationBookingService(
                 crewMembershipRepository.findAllByCrewIdAndAccountIdInAndStatus(cid, ids, CrewMembershipStatus.ACTIVE)
             }.associate { (it.crew.id to it.account.id) to it.role.name }
         }
-        val names = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associate { it.accountId to it.displayName }
+        val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
         return view.copy(
             reservations = view.reservations.map { item ->
                 item.copy(
                     memberRole = rolesByCrewAndAccount[item.crewId to item.participantAccountId],
-                    participantName = item.participantName ?: names[item.participantAccountId]
+                    participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
+                    participantGender = participantProfiles[item.participantAccountId]?.gender
                 )
             }
         )
@@ -388,7 +389,17 @@ class ReservationBookingService(
         } else {
             emptyMap()
         }
-        return days.map { day -> ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements) }
+        val ids = days.flatMap { it.bookings }.mapNotNull { it.participantAccount?.id }.distinct()
+        val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
+        return days.map { day ->
+            val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements)
+            view.copy(reservations = view.reservations.map { item ->
+                item.copy(
+                    participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
+                    participantGender = participantProfiles[item.participantAccountId]?.gender
+                )
+            })
+        }
     }
 
     @Transactional
