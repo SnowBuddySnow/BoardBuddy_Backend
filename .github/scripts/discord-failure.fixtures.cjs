@@ -1,8 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { selectAlert, makePayload, deliver, run } = require('./discord-failure.cjs');
+const { selectAlert, makePayload, deliver, run, collectFindings } = require('./discord-failure.cjs');
 const webhook = 'https://discord.com/api/webhooks/123/test-token';
-function fixture(repo = 'BoardBuddy_Backend', conclusion = 'failure', jobs = []) {
+function fixture(repo = 'BoardBuddy_Backend', conclusion = 'failure', jobs = [], annotations = {}) {
   const full_name = `SnowBuddySnow/${repo}`;
   const context = { repo: { owner: 'SnowBuddySnow', repo }, eventName: 'workflow_run', payload: {
     workflow_run: { id: 42, run_attempt: 2, name: repo === 'BoardBuddy_Web' ? 'Web CI' : 'Backend CI/CD',
@@ -10,7 +10,12 @@ function fixture(repo = 'BoardBuddy_Backend', conclusion = 'failure', jobs = [])
       head_branch: 'develop', head_sha: '1234567890abcdef', event: 'push' },
   } };
   const calls = [];
-  const github = { rest: { actions: { listJobsForWorkflowRunAttempt: 'jobs' }, repos: { listDeploymentStatuses: 'statuses' } },
+  const github = { rest: { actions: { listJobsForWorkflowRunAttempt: 'jobs' }, repos: { listDeploymentStatuses: 'statuses' },
+    checks: { listAnnotations: async (params) => {
+      calls.push({ method: 'annotations', params });
+      const rows = annotations[params.check_run_id] ?? [];
+      return { data: rows.slice((params.page - 1) * 100, params.page * 100) };
+    } } },
     paginate: async (method, params) => { calls.push({ method, params }); return jobs; } };
   return { github, context, calls };
 }
@@ -46,13 +51,115 @@ test('PR failures use PR environment even when their branch is main', async () =
   f.context.payload.workflow_run.head_branch = 'main';
   assert.equal((await selectAlert(f.github, f.context)).environment, 'PR');
 });
-test('success, cancellation and unknown workflows send nothing', async () => {
-  for (const result of ['success', 'cancelled', 'skipped', 'neutral']) {
+test('cancellation, skipped runs and unknown workflows send nothing', async () => {
+  for (const result of ['cancelled', 'skipped']) {
     const f = fixture('BoardBuddy_Web', result);
     assert.equal(await selectAlert(f.github, f.context), null); assert.equal(f.calls.length, 0);
   }
   const f = fixture(); f.context.payload.workflow_run.name = 'Discord failure alerts';
   assert.equal(await selectAlert(f.github, f.context), null);
+});
+test('CI failures on both develop and main are reported for Backend and Web', async () => {
+  for (const repo of ['BoardBuddy_Backend', 'BoardBuddy_Web']) {
+    for (const branch of ['develop', 'main']) {
+      const f = fixture(repo, 'failure', [{ name: 'Quality gate', conclusion: 'failure' }]);
+      f.context.payload.workflow_run.head_branch = branch;
+      const alert = await selectAlert(f.github, f.context);
+      assert.equal(alert.category, 'CI'); assert.equal(alert.outcome, 'FAIL');
+      assert.equal(alert.environment, branch === 'main' ? 'PROD' : 'STG');
+      assert.ok(alert.scope.endsWith(branch));
+    }
+  }
+});
+test('Backend deployment failures on develop and main use the deployment route', async () => {
+  for (const branch of ['develop', 'main']) {
+    const f = fixture('BoardBuddy_Backend', 'failure', [{ name: 'Build & Deploy', conclusion: 'failure' }]);
+    f.context.payload.workflow_run.head_branch = branch;
+    assert.equal((await selectAlert(f.github, f.context)).category, 'DEPLOY');
+  }
+});
+test('successful and neutral runs with no findings do not notify', async () => {
+  for (const conclusion of ['success', 'neutral']) {
+    const f = fixture('BoardBuddy_Web', conclusion);
+    assert.equal(await selectAlert(f.github, f.context), null);
+  }
+});
+test('successful check findings on both branches create a finding post without raw annotation text', async () => {
+  for (const repo of ['BoardBuddy_Backend', 'BoardBuddy_Web']) {
+    for (const branch of ['develop', 'main']) {
+      const f = fixture(repo, 'success', [{ name: 'Quality gate', conclusion: 'success',
+        check_run_url: `https://api.github.com/repos/SnowBuddySnow/${repo}/check-runs/123` }],
+      { 123: [{ annotation_level: 'warning', message: 'private source text @everyone' },
+        { annotation_level: 'failure', message: 'private error' }] });
+      f.context.payload.workflow_run.head_branch = branch;
+      const alert = await selectAlert(f.github, f.context);
+      assert.equal(alert.outcome, 'FINDING'); assert.equal(alert.category, 'CI');
+      assert.equal(alert.findings.warnings, 1); assert.equal(alert.findings.errors, 1);
+      const body = makePayload(alert);
+      assert.match(body.thread_name, /^\[CI FINDING\]/);
+      assert.ok(!JSON.stringify(body).includes('private'));
+      assert.deepEqual(body.allowed_mentions, { parse: [] });
+    }
+  }
+});
+test('successful deployment-job warnings use the deployment route', async () => {
+  const f = fixture('BoardBuddy_Web', 'success', [{ name: 'Deploy and Verify Vercel Staging', conclusion: 'success',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Web/check-runs/123' }],
+  { 123: [{ annotation_level: 'warning', message: 'Deployment verification finding' }] });
+  assert.equal((await selectAlert(f.github, f.context)).category, 'DEPLOY');
+});
+test('a failed run with findings remains one failure post with severity counts', async () => {
+  const f = fixture('BoardBuddy_Backend', 'failure', [{ name: 'Quality gate', conclusion: 'failure',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }],
+  { 123: [{ annotation_level: 'failure', message: 'Private failure details' }] });
+  const alert = await selectAlert(f.github, f.context);
+  const body = makePayload(alert);
+  assert.equal(alert.outcome, 'FAIL'); assert.equal(alert.findings.errors, 1);
+  assert.match(body.thread_name, /^\[CI FAIL\]/);
+  assert.match(body.embeds[0].fields.find((field) => field.name === 'Findings').value, /1 error/);
+  assert.ok(!JSON.stringify(body).includes('Private'));
+});
+test('GitHub runtime deprecations and notice annotations do not create finding alerts', async () => {
+  const f = fixture('BoardBuddy_Web', 'success', [{ name: 'Build', conclusion: 'success',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Web/check-runs/123' }],
+  { 123: [{ annotation_level: 'warning', message: 'Node.js 20 is deprecated. The following actions target Node.js 20.' },
+    { annotation_level: 'notice', message: 'Informational note' }] });
+  assert.equal(await selectAlert(f.github, f.context), null);
+});
+test('findings are bound to the exact run attempt check URLs and paginate safely', async () => {
+  const f = fixture('BoardBuddy_Backend', 'success', [{ name: 'Lint', conclusion: 'success',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' },
+  { name: 'Foreign', check_run_url: 'https://evil.test/check-runs/456' }],
+  { 123: [...Array(100).fill({ annotation_level: 'notice' }), { annotation_level: 'warning', message: 'Lint issue' }] });
+  const alert = await selectAlert(f.github, f.context);
+  assert.equal(alert.findings.warnings, 1);
+  assert.deepEqual(f.calls.filter((c) => c.method === 'annotations').map((c) => c.params.page), [1, 2]);
+});
+test('finding inspection errors preserve known failures and fail visibly for green runs', async () => {
+  for (const conclusion of ['failure', 'success']) {
+    const f = fixture('BoardBuddy_Backend', conclusion, [{ name: 'Check', conclusion,
+      check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }]);
+    f.github.rest.checks.listAnnotations = async () => { throw new Error('private API error'); };
+    if (conclusion === 'failure') {
+      const alert = await selectAlert(f.github, f.context);
+      assert.equal(alert.outcome, 'FAIL'); assert.equal(alert.findings.unavailable, true);
+    } else {
+      const errors = [];
+      await run({ ...f, core: { setFailed: (v) => errors.push(v) } });
+      assert.match(errors[0], /Unable to inspect/); assert.ok(!errors[0].includes('private'));
+    }
+  }
+});
+test('non-PR runs outside develop and main are excluded', async () => {
+  const f = fixture(); f.context.payload.workflow_run.head_branch = 'feature/unrelated';
+  assert.equal(await selectAlert(f.github, f.context), null); assert.equal(f.calls.length, 0);
+});
+test('annotation collection is bounded and marks incomplete counts', async () => {
+  const f = fixture('BoardBuddy_Backend', 'success', [], { 123: Array(400).fill({ annotation_level: 'warning', message: 'Finding' }) });
+  const result = await collectFindings(f.github, f.context.repo, [{ name: 'Check',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }]);
+  assert.equal(result.warnings, 300); assert.equal(result.limited, true);
+  assert.equal(f.calls.length, 3);
 });
 test('helper CI failures are included', async () => {
   for (const name of ['Validate serverless monitoring', 'DigitalOcean Terraform CI', 'Verify Deployment SSH']) {
