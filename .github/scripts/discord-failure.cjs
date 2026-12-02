@@ -3,13 +3,23 @@ const CONFIG = {
   BoardBuddy_Backend: {
     primary: 'Backend CI/CD', deploy: 'Build & Deploy', service: 'Backend',
     workflows: ['Backend CI/CD', 'Validate serverless monitoring', 'DigitalOcean Terraform CI',
-      'DigitalOcean Terraform Plan', 'Verify Deployment SSH', 'BoardBuddy incident investigation'],
+      'DigitalOcean Terraform Plan', 'Verify Deployment SSH', 'BoardBuddy incident investigation',
+      'BoardBuddy automated recovery'],
   },
   BoardBuddy_Web: {
     primary: 'Web CI', deploy: 'Deploy and Verify Vercel Staging', service: 'Web',
     workflows: ['Web CI', 'Web Browser Compatibility'],
   },
 };
+function recoveryEnvironment(jobs) {
+  const targets = new Set();
+  for (const job of jobs) {
+    const target = /^(?:Recover backend|recover|Plan recovery) \((staging|production)\)$/.exec(job.name ?? '');
+    if (target) targets.add(target[1]);
+  }
+  return ['staging', 'production'].filter((target) => targets.has(target))
+    .map((target) => target === 'staging' ? 'STG' : 'PROD').join('+') || 'RECOVERY';
+}
 const failed = (value) => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(value);
 const clean = (value) => String(value ?? '').replace(/[`*_~<>\[\]\\\r\n]/g, ' ').slice(0, 180);
 
@@ -85,6 +95,7 @@ async function selectAlert(github, context) {
       category: isDeploy ? 'DEPLOY' : 'CI', service: config.service,
       outcome: hasFailure ? 'FAIL' : 'FINDING', findings,
       environment: run.event === 'pull_request' ? 'PR'
+        : run.name === 'BoardBuddy automated recovery' ? recoveryEnvironment(hasFailure ? failures : findings.checks)
         : run.head_branch === 'main' ? 'PROD' : run.head_branch === 'develop' ? 'STG' : 'BRANCH',
       scope: `${run.name} / ${run.head_branch}`, sha: run.head_sha,
       result: hasFailure && !failed(run.conclusion) ? `job failure (workflow ${run.conclusion})` : run.conclusion,
