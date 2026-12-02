@@ -200,6 +200,10 @@ class ReservationAndGuestApiIntegrationTest {
             ).andExpect(status().isOk).andReturn().response
             val data = objectMapper.readTree(response.contentAsString).path("data")
             val day = if (suffix == "days") data.path(0) else data
+            assertThat(day.path("bookable").asBoolean()).isTrue()
+            assertThat(day.path("cancellable").asBoolean()).isTrue()
+            assertThat(day.path("opensAt").isNull).isTrue()
+            assertThat(day.path("unavailableReason").isNull).isTrue()
             val reservations = day.path("reservations").associateBy { it.path("participantAccountId").asLong() }
             assertThat(reservations[applicants[0].id]!!.path("participantName").stringValue()).isEqualTo("Member One")
             assertThat(reservations[applicants[0].id]!!.path("participantGender").stringValue()).isEqualTo("MALE")

@@ -6,6 +6,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
@@ -307,7 +308,8 @@ class ReservationBookingService(
         val links = seasonHouseService.activeLinksForHouse(house.id!!)
         val canManage = canManageHouse(requester, viewerCrew, house)
         val reservationDay = reservationDayRepository.findBySeasonHouseAndReservationDate(house, reservationDate).orElse(null)
-        val availability = availability(house, reservationDate)
+        val now = nowKst()
+        val availability = ReservationSchedule.availability(house, reservationDate, now)
         val settlements = if (canManage && reservationDay != null) {
             loadReservationSettlements(reservationDay.bookings.filter { it.bookingCrew.id == viewerCrewId })
         } else {
@@ -345,7 +347,7 @@ class ReservationBookingService(
                 )
             },
             reservations = emptyList()
-        )).copy(bookable = availability.first, opensAt = availability.second, unavailableReason = availability.third)
+        )).copy(bookable = availability.first, cancellable = ReservationSchedule.cancellationAllowed(house, reservationDate, now), opensAt = availability.second, unavailableReason = availability.third)
 
         val ids = view.reservations.mapNotNull { it.participantAccountId }.distinct()
         val rolesByCrewAndAccount = if (ids.isEmpty()) emptyMap() else {
@@ -391,14 +393,20 @@ class ReservationBookingService(
         }
         val ids = days.flatMap { it.bookings }.mapNotNull { it.participantAccount?.id }.distinct()
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
+        val now = nowKst()
         return days.map { day ->
+            val available = ReservationSchedule.availability(house, day.reservationDate, now)
             val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements)
-            view.copy(reservations = view.reservations.map { item ->
-                item.copy(
-                    participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
-                    participantGender = participantProfiles[item.participantAccountId]?.gender
-                )
-            })
+            view.copy(
+                bookable = available.first, opensAt = available.second, unavailableReason = available.third,
+                cancellable = ReservationSchedule.cancellationAllowed(house, day.reservationDate, now),
+                reservations = view.reservations.map { item ->
+                    item.copy(
+                        participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
+                        participantGender = participantProfiles[item.participantAccountId]?.gender
+                    )
+                }
+            )
         }
     }
 
@@ -625,8 +633,10 @@ class ReservationBookingService(
         if (!allowManagerOverride) {
             val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
             val cutoffKst = house.cancelCutoffDateTimeKst(reservationDay.reservationDate)
-            require(nowKst.isBefore(cutoffKst)) {
-                "취소 마감 시간(${cutoffKst.toLocalTime()} KST)이 지난 숙박 예약은 운영진에게 문의해 주세요."
+            require(ReservationSchedule.cancellationAllowed(house, reservationDay.reservationDate, nowKst)) {
+                if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD)
+                    "신청·취소 가능 기간이 아닙니다. 운영진에게 문의해 주세요."
+                else "취소 마감 시간(${cutoffKst.toLocalTime()} KST)이 지난 숙박 예약은 운영진에게 문의해 주세요."
             }
         }
 
@@ -742,6 +752,11 @@ class ReservationBookingService(
     private fun validateReservationWindow(house: SeasonHouse, reservationDate: LocalDate) {
         val now = nowKst()
         if (reservationDate.isBefore(now.toLocalDate())) throw IllegalStateException("Reservation date is in the past")
+        if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD) {
+            check(ReservationSchedule.availability(house, reservationDate, now).first) {
+                "신청·취소 가능 기간이 아닙니다. 오픈 일정과 마감 시각을 확인해 주세요."
+            }
+        }
         val window = currentReservationWindow(house, now)
         if (reservationDate.isBefore(window.earliestReservationDate)) {
             throw IllegalStateException("Reservation date is before the current reservation window")
@@ -750,9 +765,6 @@ class ReservationBookingService(
             throw IllegalStateException("Reservation date is outside the current reservation window")
         }
     }
-
-    private fun availability(house: SeasonHouse, date: LocalDate): Triple<Boolean, LocalDateTime?, String?> =
-        ReservationSchedule.availability(house, date, nowKst())
 
     private fun currentReservationWindow(house: SeasonHouse, now: LocalDateTime): ReservationWindow {
         val range = ReservationSchedule.window(house, now)

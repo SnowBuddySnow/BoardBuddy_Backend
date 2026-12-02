@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.reservation.ui
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseBadgeColor
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
@@ -95,10 +96,12 @@ class SeasonHouseController(
                     openOffsetDays = request.openOffsetDays,
                     bookingWindowDays = request.bookingWindowDays,
                     windowCountVersion = request.windowCountVersion,
+                    cancelCutoffMode = request.cancelCutoffMode,
+                    cancelCutoffDayOfWeek = request.cancelCutoffDayOfWeek,
                     cancelCutoffDayOffset = request.cancelCutoffDayOffset,
                     cancelCutoffTimeKst = request.cancelCutoffTimeKst,
                     guestDailyCapacity = request.guestDailyCapacity,
-                    clearGuestDailyCapacity = request.clearGuestDailyCapacity
+                    clearGuestDailyCapacity = request.clearGuestDailyCapacity == true
                 )
             )
         )
@@ -268,10 +271,12 @@ class SeasonHouseController(
         @field:Min(0) val openOffsetDays: Int? = null,
         @field:Min(0) @field:Max(366) val bookingWindowDays: Int? = null,
         val windowCountVersion: Int? = null,
+        val cancelCutoffMode: CancelCutoffMode? = null,
+        val cancelCutoffDayOfWeek: DayOfWeek? = null,
         @field:Min(-7) @field:Max(1) val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         @field:Min(0) val guestDailyCapacity: Int? = null,
-        val clearGuestDailyCapacity: Boolean = false
+        val clearGuestDailyCapacity: Boolean? = null
     )
 
     data class UpdateHouseCrewLinkRequest(

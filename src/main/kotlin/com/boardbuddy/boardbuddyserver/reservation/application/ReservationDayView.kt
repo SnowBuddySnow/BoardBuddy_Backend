@@ -26,6 +26,7 @@ data class ReservationDayView(
     val crewSummaries: List<CrewDaySummary> = emptyList(),
     val reservations: List<ReservationBookingView>,
     val bookable: Boolean = false,
+    val cancellable: Boolean? = null,
     val opensAt: LocalDateTime? = null,
     val unavailableReason: String? = null
 ) {

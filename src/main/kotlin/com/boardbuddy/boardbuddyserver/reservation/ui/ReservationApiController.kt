@@ -276,6 +276,7 @@ class ReservationApiController(
         val crewSummaries: List<CrewDaySummaryResponse> = emptyList(),
         val reservations: List<ReservationBookingResponse>,
         val bookable: Boolean,
+        val cancellable: Boolean? = null,
         val opensAt: java.time.LocalDateTime?,
         val unavailableReason: String?
     ) {
@@ -295,7 +296,7 @@ class ReservationApiController(
                     canManageReservations = view.canManageReservations,
                     crewSummaries = view.crewSummaries.map { CrewDaySummaryResponse.from(it) },
                     reservations = view.reservations.map { ReservationBookingResponse.from(it) },
-                    bookable = view.bookable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
+                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
                 )
             }
         }
