@@ -53,6 +53,14 @@ class SeasonHouse(
     @Column(name = "window_count_version", nullable = false)
     var windowCountVersion: Int = 1,
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_cutoff_mode", nullable = false, length = 20)
+    var cancelCutoffMode: CancelCutoffMode = CancelCutoffMode.STAY_DATE,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancel_cutoff_day_of_week", nullable = false, length = 10)
+    var cancelCutoffDayOfWeek: DayOfWeek = DayOfWeek.FRIDAY,
+
     @Column(name = "cancel_cutoff_day_offset", nullable = false)
     var cancelCutoffDayOffset: Int = 0,
 
@@ -82,7 +90,13 @@ class SeasonHouse(
         (openDayOfWeek == null || openTimeKst == null)) bookingWindowDays + 1 else bookingWindowDays
 
     fun cancelCutoffDateTimeKst(reservationDate: LocalDate): LocalDateTime {
-        return reservationDate.plusDays(cancelCutoffDayOffset.toLong()).atTime(cancelCutoffTimeKst)
+        val cutoffDate = when (cancelCutoffMode) {
+            CancelCutoffMode.STAY_DATE -> reservationDate.plusDays(cancelCutoffDayOffset.toLong())
+            CancelCutoffMode.PREVIOUS_WEEK, CancelCutoffMode.BOOKING_PERIOD -> reservationDate
+                .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                .minusWeeks(1).plusDays(cancelCutoffDayOfWeek.value.toLong() - 1)
+        }
+        return cutoffDate.atTime(cancelCutoffTimeKst)
     }
 
     override fun publicCodePrefix(): String = "SH"

@@ -119,6 +119,8 @@ CREATE TABLE `season_houses` (
   `open_offset_days` int NOT NULL DEFAULT '0',
   `booking_window_days` int NOT NULL DEFAULT '7',
   `window_count_version` int NOT NULL DEFAULT '1',
+  `cancel_cutoff_mode` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'STAY_DATE',
+  `cancel_cutoff_day_of_week` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'FRIDAY',
   `cancel_cutoff_day_offset` int NOT NULL DEFAULT '0',
   `cancel_cutoff_time_kst` time NOT NULL DEFAULT '04:00:00',
   `guest_daily_capacity` int DEFAULT NULL,
@@ -135,6 +137,8 @@ CREATE TABLE `season_houses` (
   CONSTRAINT `chk_sh_open_offset` CHECK (`open_offset_days` >= 0),
   CONSTRAINT `chk_sh_window_version` CHECK (`window_count_version` IN (1,2)),
   CONSTRAINT `chk_sh_window_days` CHECK (`booking_window_days` BETWEEN 0 AND 366),
+  CONSTRAINT `chk_sh_cancel_mode` CHECK (`cancel_cutoff_mode` IN ('STAY_DATE','PREVIOUS_WEEK','BOOKING_PERIOD')),
+  CONSTRAINT `chk_sh_cancel_day` CHECK (`cancel_cutoff_day_of_week` IN ('SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY')),
   CONSTRAINT `chk_sh_cancel_offset` CHECK (`cancel_cutoff_day_offset` BETWEEN -7 AND 1),
   CONSTRAINT `chk_sh_guest_cap` CHECK (`guest_daily_capacity` IS NULL OR (`guest_daily_capacity` >= 0 AND `guest_daily_capacity` <= `daily_capacity`))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
