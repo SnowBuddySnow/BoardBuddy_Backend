@@ -321,6 +321,7 @@ class ReservationApiController(
         val memberRole: String? = null,
         val teachingRequested: Boolean = false,
         val participantName: String? = null,
+        val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus? = null,
         val settlementUpdatedAt: java.time.LocalDateTime? = null
@@ -346,6 +347,7 @@ class ReservationApiController(
                     memberRole = view.memberRole,
                     teachingRequested = view.teachingRequested,
                     participantName = view.participantName,
+                    participantGender = view.participantGender,
                     stayCompleted = view.stayCompleted,
                     settlementStatus = view.settlementStatus,
                     settlementUpdatedAt = view.settlementUpdatedAt

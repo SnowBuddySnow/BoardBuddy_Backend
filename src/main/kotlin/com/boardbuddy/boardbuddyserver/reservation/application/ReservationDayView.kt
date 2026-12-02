@@ -118,6 +118,7 @@ data class ReservationDayView(
         val memberRole: String? = null,
         val teachingRequested: Boolean = false,
         val participantName: String? = null,
+        val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: StayChargeStatus? = null,
         val settlementUpdatedAt: LocalDateTime? = null
