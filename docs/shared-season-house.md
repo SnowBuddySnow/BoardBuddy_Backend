@@ -41,8 +41,8 @@
 Atlas만 구조를 변경합니다. `expand.py`는 중간 desired state를 생성하며, 수동 ALTER/CREATE, 번호 기반 마이그레이션, DB view, Hibernate 자동 변경을 추가하지 않습니다. 기존 MySQL 이미지·명명된 볼륨은 유지합니다.
 
 1. **승인·백업·작업 고정**: 정책 결정을 확정하고 Web/BE의 출시 SHA를 고정합니다. 읽기/쓰기 경로, background job, 관리자 작업을 모두 점검 모드로 막고 기존 BE를 정지합니다. 최신 압축 백업을 검증하고 폐기 DB에서 복원해 확인합니다. 구 이미지·환경·Compose·`schema-current`·DB 스냅샷을 보관합니다. 점검 중에는 새 방·초대·예약·정산 쓰기를 허용하지 않습니다.
-2. **사전 확인**: 배포된 standalone schema가 테스트 기준 `4c47cb96013457104993ec9538de6b32cd8cfd64`와 같은지 실제 Atlas diff로 확인합니다. 기존 `season_house_policies`가 모든 숙박일 크루를 포함하는지, 크루 ID가 999999999 이하인지, 신규 테이블이 비어 있는지 확인합니다. 다르면 이 런북을 적용하지 말고 차이를 검토합니다. 부분 작업 재시도는 아래 매핑 검증 결과와 기존 신규 데이터의 출처를 먼저 확인합니다.
-3. **확장**: 배포된 `schema-current`와 이 출시의 최종 schema로 아래 중간 desired state를 생성합니다. `reservation_days.crew_id`, 기존 FK/unique, `season_house_policies`, 기존 알림 context 제약을 유지하고 새 테이블과 nullable 매핑 컬럼만 추가합니다. pinned Atlas v1.3.0과 폐기용 MySQL 8.4 dev DB로 validate → dry-run을 수행하고 계획을 보관합니다. **추가 외 DROP/MODIFY/RENAME이 있으면 중단**합니다. 검토한 확장 상태만 Atlas로 적용하고 두 번째 dry-run의 수렴을 확인합니다.
+2. **사전 확인**: 배포된 standalone schema가 테스트 기준 `4c47cb96013457104993ec9538de6b32cd8cfd64` 및 보존된 구 `stay_announcements` 선언과 같은지 실제 Atlas diff로 확인합니다. 기존 `season_house_policies`가 모든 숙박일 크루를 포함하는지, 매핑할 크루 ID가 999999999 이하인지, 신규 테이블이 비어 있는지 확인합니다. ACTIVE 상태라도 시즌방 정책·숙박일이 없는 크루는 정상이며 설정이 없는 상태를 보존합니다. 보존된 `stay_announcements`에 행이 있으면 별도 데이터 보존 방안을 검토하기 전에는 contract하지 않습니다. 다르면 이 런북을 적용하지 말고 차이를 검토합니다. 부분 작업 재시도는 아래 매핑 검증 결과와 기존 신규 데이터의 출처를 먼저 확인합니다.
+3. **확장**: 배포된 `schema-current`와 이 출시의 최종 schema로 아래 중간 desired state를 생성합니다. `reservation_days.crew_id`, 기존 FK/unique, `season_house_policies`, 기존 알림 context 제약과 구 `stay_announcements` 테이블을 유지하고 새 테이블과 nullable 매핑 컬럼만 추가합니다. 알려지지 않은 구 schema 전용 파일은 자동으로 제거하지 않고 중단합니다. pinned Atlas v1.3.0과 폐기용 MySQL 8.4 dev DB로 validate → dry-run을 수행하고 계획을 보관합니다. **추가 외 DROP/MODIFY/RENAME이 있으면 중단**합니다. 검토한 확장 상태만 Atlas로 적용하고 두 번째 dry-run의 수렴을 확인합니다.
 
 ```sh
 python3 ops/releases/shared-season-house/expand.py \
@@ -56,8 +56,8 @@ atlas schema apply --env deploy --to file:///secure/release/shared-house-expand 
 ```
 
 4. **백필**: 쓰기가 정지되어 있음을 다시 확인하고 `ops/releases/shared-season-house/backfill.sql`을 DB 전용 클라이언트 설정 파일로 실행합니다. 기존 정책 값을 그대로 새 방/OWNER 링크에 복사하고 기존 숙박일 ID·예약 ID를 유지한 채 새 매핑만 채웁니다. `window_count_version`, 강습·게스트 옵션과 요금, 예약 타임스탬프를 보존합니다. 기존 값은 덮어쓰지 않으며 누락분만 채워 재시도할 수 있습니다. SQL 오류가 나면 중단하고 데이터 상태를 확인합니다.
-5. **동등성 검증**: `verify.sql`의 모든 결과가 0이어야 합니다. 정책/링크 개수, 공통 정책·크루별 옵션의 NULL 포함 동등성, 날짜/예약 매핑을 확인합니다. 백업과 예약·이용권·정산·운영 메모의 행 수/ID/금액/상태/타임스탬프 스냅샷도 대조합니다. 실패하면 contract를 적용하지 않습니다. 정책 계산 version을 강제로 바꾸거나 누락값에 기본값을 넣어 검증을 통과시키지 않습니다.
-6. **축소**: 검증 직후, 쓰기 정지 상태에서 최종 `src/main/resources/db/schema`를 대상으로 Atlas dry-run을 보관합니다. 기존 정책 테이블·숙박일 크루 컬럼 제거와 새 매핑의 NOT NULL 전환 등 파괴적 변경은 이 별도 출시 승인에서 검토합니다. 승인한 계획만 `--var allow_destructive=true`로 적용하고 다시 dry-run으로 수렴을 확인합니다. 최종 schema 디렉터리와 SHA를 원자적으로 `schema-current`에 게시합니다.
+5. **동등성 검증**: `verify.sql`의 모든 결과가 0이어야 합니다. 모든 기존 숙박일 크루의 원본 정책 존재, 정책/링크 개수, 공통 정책·크루별 옵션의 NULL 포함 동등성, 날짜/예약 매핑, 구 `stay_announcements`의 비어 있음을 확인합니다(해당 구 테이블이 없는 환경도 허용). 백업과 예약·이용권·정산·운영 메모·알림의 행 수/ID/금액/상태/타임스탬프 스냅샷도 대조합니다. 실패하면 contract를 적용하지 않습니다. 시즌방 미설정 크루에 기본 정책을 만들어 넣거나 정책 계산 version을 바꾸어 검증을 통과시키지 않습니다.
+6. **축소**: 검증 직후, 쓰기 정지 상태에서 최종 `src/main/resources/db/schema`를 대상으로 Atlas dry-run을 보관합니다. 기존 정책 테이블·숙박일 크루 컬럼 및 비어 있음을 확인한 구 `stay_announcements` 제거와 새 매핑의 NOT NULL 전환 등 파괴적 변경은 이 별도 출시 승인에서 검토합니다. 승인한 계획만 `--var allow_destructive=true`로 적용하고 다시 dry-run으로 수렴을 확인합니다. 최종 schema 디렉터리와 SHA를 원자적으로 `schema-current`에 게시합니다.
 7. **기동·검증·쓰기 재개**: 같은 SHA의 BE 이미지를 `ddl-auto=validate`로 기동해 내부/공개 health·readiness·revision을 확인합니다. 단일 크루의 기존 정책/예약/정산, 두 크루의 초대·정원 경쟁·개인정보 격리를 점검하고 BE 호환 확인 후 Web을 반영합니다. 모든 검증이 끝나야 쓰기를 재개합니다. 이후 일반 배포는 전환 차단 검사를 통과할 수 있습니다.
 
 ### 실패 및 롤백 경계
@@ -70,6 +70,9 @@ atlas schema apply --env deploy --to file:///secure/release/shared-house-expand 
 
 ```sh
 python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker
+# 읽기 전용 Atlas schema inspect의 schema-only SQL을 폐기 DB에 복제해 같은 검증을 실행할 수 있습니다.
+python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker \
+  --legacy-ddl /secure/release/staging-schema.sql
 ```
 
 로컬 합성 데이터/CI 검증은 실제 스테이징·프로덕션 전환이나 백업 복원 완료를 의미하지 않습니다. 실제 실행 승인은 별도로 받고 해당 환경의 사전 diff·백업/복원·점검·전후 검증 결과를 출시 기록으로 남깁니다.

@@ -20,6 +20,10 @@ def generate(legacy, target, output):
         raise ValueError('Expected the deployed standalone-house schema, not a partly migrated schema')
     if output.exists():
         raise ValueError('Output must be a new directory; retain each reviewed plan')
+    target_files = {source.name for source in target.glob('*.sql')}
+    legacy_only = {source.name for source in legacy.glob('*.sql')} - target_files
+    if legacy_only - {'60_stay_announcements.sql'}:
+        raise ValueError('Unexpected legacy-only schema files; review before expanding')
     output.mkdir(parents=True)
     for source in sorted(target.glob('*.sql')):
         sql = source.read_text()
@@ -44,6 +48,10 @@ def generate(legacy, target, output):
             if count != 1:
                 raise ValueError('Unexpected notification context constraint')
         (output / source.name).write_text(sql)
+    if '60_stay_announcements.sql' in legacy_only:
+        retained = table((legacy / '60_stay_announcements.sql').read_text(), 'stay_announcements')
+        (output / '60_stay_announcements.sql').write_text(
+            '-- Retained through expand/backfill; verify empty before the approved contract.\n' + retained + '\n')
 
 
 if __name__ == '__main__':
