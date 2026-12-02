@@ -55,7 +55,8 @@ test('success, cancellation and unknown workflows send nothing', async () => {
   assert.equal(await selectAlert(f.github, f.context), null);
 });
 test('helper CI failures are included', async () => {
-  for (const name of ['Validate serverless monitoring', 'DigitalOcean Terraform CI', 'Verify Deployment SSH']) {
+  for (const name of ['Validate serverless monitoring', 'DigitalOcean Terraform CI', 'Verify Deployment SSH',
+    'BoardBuddy automated recovery']) {
     const f = fixture(); f.context.payload.workflow_run.name = name;
     assert.equal((await selectAlert(f.github, f.context)).category, 'CI');
   }

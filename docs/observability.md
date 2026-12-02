@@ -268,6 +268,11 @@ this repository.
 
 ## Future approved remediation
 
+The first bounded recovery implementation is documented in
+[Automated Recovery](automated-recovery.md). Its separate workflow uses fixed reviewed actions,
+the existing environment/SSH boundary, deployment locking, durable retry limits and post-action
+verification. It starts disabled and does not grant remediation permissions to investigation.
+
 Investigation remains diagnosis-only. Future remediation should be a separate
 job keyed only by a finite `action_id` allowlist implemented in reviewed code,
 never a command or script emitted by Codex. Each action should declare its

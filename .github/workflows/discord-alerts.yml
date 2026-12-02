@@ -2,7 +2,7 @@ name: Discord failure alerts
 
 on:
   workflow_run:
-    workflows: ["Backend CI/CD", "Validate serverless monitoring", "DigitalOcean Terraform CI", "DigitalOcean Terraform Plan", "Verify Deployment SSH", "BoardBuddy incident investigation"]
+    workflows: ["Backend CI/CD", "Validate serverless monitoring", "DigitalOcean Terraform CI", "DigitalOcean Terraform Plan", "Verify Deployment SSH", "BoardBuddy incident investigation", "BoardBuddy automated recovery"]
     types: [completed]
   pull_request:
     branches: [develop, main]

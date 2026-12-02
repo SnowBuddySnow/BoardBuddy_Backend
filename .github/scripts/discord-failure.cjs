@@ -3,7 +3,8 @@ const CONFIG = {
   BoardBuddy_Backend: {
     primary: 'Backend CI/CD', deploy: 'Build & Deploy', service: 'Backend',
     workflows: ['Backend CI/CD', 'Validate serverless monitoring', 'DigitalOcean Terraform CI',
-      'DigitalOcean Terraform Plan', 'Verify Deployment SSH', 'BoardBuddy incident investigation'],
+      'DigitalOcean Terraform Plan', 'Verify Deployment SSH', 'BoardBuddy incident investigation',
+      'BoardBuddy automated recovery'],
   },
   BoardBuddy_Web: {
     primary: 'Web CI', deploy: 'Deploy and Verify Vercel Staging', service: 'Web',
