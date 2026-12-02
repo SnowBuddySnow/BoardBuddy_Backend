@@ -34,6 +34,8 @@ PR without Discord credentials. Do not bypass promotion to activate alerts.
 ## Coverage
 
 - One failed workflow attempt produces one message, including failed job names.
+  Failed jobs also alert when the overall workflow succeeds (for example a
+  non-blocking quality check); these remain FAIL posts, not routine successes.
   Backend monitoring validation, Terraform validation/plan, SSH checks and incident
   investigation failures are included. Web browser compatibility is included.
 - A failed/timed-out `Build & Deploy` job is Backend DEPLOY; a failed/timed-out

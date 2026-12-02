@@ -62,29 +62,31 @@ async function selectAlert(github, context) {
       ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
     });
     const failures = jobs.filter((job) => failed(job.conclusion));
+    const hasFailure = failed(run.conclusion) || failures.length > 0;
     let findings;
     try {
       findings = await collectFindings(github, context.repo, jobs);
     } catch {
       // A Checks API outage must not suppress an already-known workflow failure.
-      if (!failed(run.conclusion)) throw new Error('Unable to inspect workflow findings');
+      if (!hasFailure) throw new Error('Unable to inspect workflow findings');
       findings = { warnings: 0, errors: 0, checks: [], unavailable: true };
     }
-    if (!failed(run.conclusion) && findings.warnings + findings.errors === 0) {
+    if (!hasFailure && findings.warnings + findings.errors === 0) {
       if (findings.limited) throw new Error('Finding inspection exceeded its budget');
       return null;
     }
     const isDeploy = run.name === config.primary && run.event === 'push'
       && ['develop', 'main'].includes(run.head_branch)
       && (failures.some((job) => job.name === config.deploy)
-        || (!failed(run.conclusion) && findings.checks.every((check) => check.name === config.deploy)));
+        || (!hasFailure && findings.checks.every((check) => check.name === config.deploy)));
     return {
       category: isDeploy ? 'DEPLOY' : 'CI', service: config.service,
-      outcome: failed(run.conclusion) ? 'FAIL' : 'FINDING', findings,
+      outcome: hasFailure ? 'FAIL' : 'FINDING', findings,
       environment: run.event === 'pull_request' ? 'PR'
         : run.head_branch === 'main' ? 'PROD' : run.head_branch === 'develop' ? 'STG' : 'BRANCH',
       scope: `${run.name} / ${run.head_branch}`, sha: run.head_sha,
-      result: run.conclusion, details: [...new Set([...failures.map((job) => job.name),
+      result: hasFailure && !failed(run.conclusion) ? `job failure (workflow ${run.conclusion})` : run.conclusion,
+      details: [...new Set([...failures.map((job) => job.name),
         ...findings.checks.map((check) => check.name)])].slice(0, 5).join(', '),
       url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}`,
       key: `run ${run.id}, attempt ${run.run_attempt}`,
@@ -121,7 +123,7 @@ function makePayload(alert, now = new Date()) {
       : [];
   return {
     username: `BoardBuddy ${alert.category}`, allowed_mentions: { parse: [] },
-    // A forum webhook creates a fresh post for every eligible failure notification.
+    // A forum webhook creates a fresh post for every failure/finding notification.
     // Never send thread_id: that would append to an existing post instead.
     thread_name: Array.from(`[${alert.category} ${outcome}] ${clean(alert.service)} · ${clean(alert.environment)} · ${clean(alert.key)}`).slice(0, 100).join(''),
     embeds: [{

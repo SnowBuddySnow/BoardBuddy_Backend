@@ -78,6 +78,15 @@ test('Backend deployment failures on develop and main use the deployment route',
     assert.equal((await selectAlert(f.github, f.context)).category, 'DEPLOY');
   }
 });
+test('non-blocking failed jobs still alert when the overall workflow succeeds', async () => {
+  for (const branch of ['develop', 'main']) {
+    const f = fixture('BoardBuddy_Backend', 'success', [{ name: 'Quality gate', conclusion: 'failure' }]);
+    f.context.payload.workflow_run.head_branch = branch;
+    const alert = await selectAlert(f.github, f.context);
+    assert.equal(alert.outcome, 'FAIL'); assert.equal(alert.category, 'CI');
+    assert.equal(alert.result, 'job failure (workflow success)');
+  }
+});
 test('successful and neutral runs with no findings do not notify', async () => {
   for (const conclusion of ['success', 'neutral']) {
     const f = fixture('BoardBuddy_Web', conclusion);
