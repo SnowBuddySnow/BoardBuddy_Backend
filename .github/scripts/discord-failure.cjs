@@ -32,7 +32,9 @@ async function collectFindings(github, repo, jobs, budgetMs = 20000) {
       for (const annotation of data) {
         if (!['warning', 'failure'].includes(annotation.annotation_level)) continue;
         // GitHub runner maintenance notices are not application/security findings.
-        if (/^Node\.js \d+ (?:is|actions are) deprecated\b/i.test(annotation.message ?? '')) continue;
+        if (annotation.annotation_level === 'warning'
+          && /^(?:Node\.js \d+ (?:is|actions are) deprecated\b|The following actions use a deprecated Node\.js version\b)/i
+            .test((annotation.message ?? '').trim())) continue;
         if (annotation.annotation_level === 'warning') counts.warnings++;
         else counts.errors++;
       }

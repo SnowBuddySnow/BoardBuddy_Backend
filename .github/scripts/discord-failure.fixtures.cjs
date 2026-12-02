@@ -135,6 +135,30 @@ test('GitHub runtime deprecations and notice annotations do not create finding a
     { annotation_level: 'notice', message: 'Informational note' }] });
   assert.equal(await selectAlert(f.github, f.context), null);
 });
+test('GitHub action runtime warning variants do not create finding posts', async () => {
+  for (const message of [
+    'The following actions use a deprecated Node.js version: actions/cache@v3, actions/upload-artifact@v3.',
+    'Node.js 16 actions are deprecated. Please update actions/checkout@v3.',
+    '  The following actions use a deprecated Node.js version and will be forced to run on node20.',
+  ]) {
+    const f = fixture('BoardBuddy_Backend', 'success', [{ name: 'Build', conclusion: 'success',
+      check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }],
+    { 123: [{ annotation_level: 'warning', message }] });
+    assert.equal(await selectAlert(f.github, f.context), null);
+  }
+});
+test('application deprecations and failing action annotations remain findings', async () => {
+  for (const annotation of [
+    { annotation_level: 'warning', message: 'Application dependency uses a deprecated Node.js API.' },
+    { annotation_level: 'failure', message: 'Node.js 16 actions are deprecated. This action cannot run.' },
+    { annotation_level: 'failure', message: 'This request failed because it uses actions/upload-artifact@v3.' },
+  ]) {
+    const f = fixture('BoardBuddy_Backend', 'success', [{ name: 'Build', conclusion: 'success',
+      check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }],
+    { 123: [annotation] });
+    assert.equal((await selectAlert(f.github, f.context)).outcome, 'FINDING');
+  }
+});
 test('findings are bound to the exact run attempt check URLs and paginate safely', async () => {
   const f = fixture('BoardBuddy_Backend', 'success', [{ name: 'Lint', conclusion: 'success',
     check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' },

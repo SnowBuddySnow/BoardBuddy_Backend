@@ -49,8 +49,10 @@ PR without Discord credentials. Do not bypass promotion to activate alerts.
   deployment webhook; other findings use CI. A failed run with findings still
   produces one failure post with finding counts.
 - GitHub Node-runtime deprecation annotations and `notice` annotations are ignored.
-  Checks read permission is required. Only severity counts and affected check
-  names leave GitHub; annotation messages, raw details, source excerpts and logs
+  Only known runner-maintenance warning text is ignored; failing annotations and
+  application dependency/API deprecations remain actionable. Checks read permission
+  is required. Only severity counts and affected check names leave GitHub;
+  annotation messages, raw details, source excerpts and logs
   are not forwarded. Log-only/SARIF-only findings must first be surfaced as
   warning/error annotations or a failed quality gate; this listener does not
   scrape logs or read security-scanning databases. Current Trivy HIGH/CRITICAL
@@ -82,6 +84,21 @@ so retries may create duplicate forum posts. Webhook execution has no exactly-on
 guarantee. A missing secret or failed delivery fails only the separate notification workflow;
 it does not change the source CI/deployment result. Notification failures do not
 recursively notify themselves.
+
+## Actions usage
+
+Inspecting findings on successful/neutral runs intentionally starts a notification
+runner even when the run has no actionable annotations. Keep this coverage for
+both protected branches and same-repository PRs; workflow-run metadata does not
+contain annotation counts that could reliably skip a clean run beforehand.
+Annotation inspection remains bounded by the API/time limits above.
+
+If automated recovery is enabled every 15 minutes, its 96 scheduled events per day
+can also produce up to 96 extra notification jobs, in addition to recovery jobs
+and ordinary CI. Review Actions billed minutes/API usage before enabling the
+schedule and again after the first day. Keep recovery scheduling opt-in; adjust
+its cadence only through the recovery rollout decision, without silently dropping
+successful-run warning/error coverage.
 
 ## Grafana monitoring delivery
 
