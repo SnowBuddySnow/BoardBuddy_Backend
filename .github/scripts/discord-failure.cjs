@@ -11,8 +11,52 @@ const CONFIG = {
     workflows: ['Web CI', 'Web Browser Compatibility'],
   },
 };
+function recoveryEnvironment(jobs) {
+  const targets = new Set();
+  for (const job of jobs) {
+    const target = /^(?:Recover backend|recover|Plan recovery) \((staging|production)\)$/.exec(job.name ?? '');
+    if (target) targets.add(target[1]);
+  }
+  return ['staging', 'production'].filter((target) => targets.has(target))
+    .map((target) => target === 'staging' ? 'STG' : 'PROD').join('+') || 'RECOVERY';
+}
 const failed = (value) => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(value);
 const clean = (value) => String(value ?? '').replace(/[`*_~<>\[\]\\\r\n]/g, ' ').slice(0, 180);
+
+async function collectFindings(github, repo, jobs, budgetMs = 20000) {
+  const deadline = Date.now() + budgetMs;
+  const findings = { warnings: 0, errors: 0, checks: [], limited: false };
+  const prefix = `https://api.github.com/repos/${repo.owner}/${repo.repo}/check-runs/`;
+  const checks = jobs.filter((job) => job.check_run_url?.startsWith(prefix)
+    && /^\d+$/.test(job.check_run_url.slice(prefix.length)));
+  findings.limited = checks.length > 50;
+  for (const job of checks.slice(0, 50)) {
+    const counts = { name: job.name, warnings: 0, errors: 0 };
+    for (let page = 1; page <= 3; page++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Finding inspection exceeded its time budget');
+      const { data } = await github.rest.checks.listAnnotations({
+        ...repo, check_run_id: Number(job.check_run_url.slice(prefix.length)),
+        per_page: 100, page, request: { signal: AbortSignal.timeout(Math.min(10000, remaining)) },
+      });
+      for (const annotation of data) {
+        if (!['warning', 'failure'].includes(annotation.annotation_level)) continue;
+        // GitHub runner maintenance notices are not application/security findings.
+        if (annotation.annotation_level === 'warning'
+          && /^(?:Node\.js \d+ (?:is|actions are) deprecated\b|The following actions use a deprecated Node\.js version\b)/i
+            .test((annotation.message ?? '').trim())) continue;
+        if (annotation.annotation_level === 'warning') counts.warnings++;
+        else counts.errors++;
+      }
+      if (data.length < 100) break;
+      if (page === 3) findings.limited = true;
+    }
+    findings.warnings += counts.warnings;
+    findings.errors += counts.errors;
+    if (counts.warnings + counts.errors > 0) findings.checks.push(counts);
+  }
+  return findings;
+}
 
 async function selectAlert(github, context) {
   const config = CONFIG[context.repo.repo];
@@ -20,23 +64,43 @@ async function selectAlert(github, context) {
   const payload = context.payload;
   if (context.eventName === 'workflow_run') {
     const run = payload.workflow_run;
-    if (!run || !failed(run.conclusion) || !config.workflows.includes(run.name)) return null;
+    if (!run || (!['success', 'neutral'].includes(run.conclusion) && !failed(run.conclusion))
+      || !config.workflows.includes(run.name)) return null;
     if (run.repository?.full_name !== `${context.repo.owner}/${context.repo.repo}`) return null;
     // Reject fork events; no untrusted checkout, cache, artifact, logs or output is consumed.
     if (run.head_repository?.full_name !== run.repository.full_name) return null;
+    if (run.event !== 'pull_request' && !['develop', 'main'].includes(run.head_branch)) return null;
     const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
       ...context.repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100,
     });
     const failures = jobs.filter((job) => failed(job.conclusion));
+    const hasFailure = failed(run.conclusion) || failures.length > 0;
+    let findings;
+    try {
+      findings = await collectFindings(github, context.repo, jobs);
+    } catch {
+      // A Checks API outage must not suppress an already-known workflow failure.
+      if (!hasFailure) throw new Error('Unable to inspect workflow findings');
+      findings = { warnings: 0, errors: 0, checks: [], unavailable: true };
+    }
+    if (!hasFailure && findings.warnings + findings.errors === 0) {
+      if (findings.limited) throw new Error('Finding inspection exceeded its budget');
+      return null;
+    }
     const isDeploy = run.name === config.primary && run.event === 'push'
       && ['develop', 'main'].includes(run.head_branch)
-      && failures.some((job) => job.name === config.deploy);
+      && (failures.some((job) => job.name === config.deploy)
+        || (!hasFailure && findings.checks.every((check) => check.name === config.deploy)));
     return {
       category: isDeploy ? 'DEPLOY' : 'CI', service: config.service,
+      outcome: hasFailure ? 'FAIL' : 'FINDING', findings,
       environment: run.event === 'pull_request' ? 'PR'
+        : run.name === 'BoardBuddy automated recovery' ? recoveryEnvironment(hasFailure ? failures : findings.checks)
         : run.head_branch === 'main' ? 'PROD' : run.head_branch === 'develop' ? 'STG' : 'BRANCH',
       scope: `${run.name} / ${run.head_branch}`, sha: run.head_sha,
-      result: run.conclusion, details: failures.map((job) => job.name).slice(0, 5).join(', '),
+      result: hasFailure && !failed(run.conclusion) ? `job failure (workflow ${run.conclusion})` : run.conclusion,
+      details: [...new Set([...failures.map((job) => job.name),
+        ...findings.checks.map((check) => check.name)])].slice(0, 5).join(', '),
       url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${run.id}/attempts/${run.run_attempt}`,
       key: `run ${run.id}, attempt ${run.run_attempt}`,
     };
@@ -63,19 +127,27 @@ async function selectAlert(github, context) {
 }
 
 function makePayload(alert, now = new Date()) {
+  const outcome = alert.outcome ?? 'FAIL';
+  const findings = alert.findings;
+  const findingFields = findings?.unavailable
+    ? [{ name: 'Findings', value: 'Checks API unavailable; workflow failure still reported.' }]
+    : findings && findings.warnings + findings.errors > 0
+      ? [{ name: 'Findings', value: `${findings.limited ? 'At least ' : ''}${findings.warnings} warning(s), ${findings.errors} error(s). See run for details.` }]
+      : [];
   return {
     username: `BoardBuddy ${alert.category}`, allowed_mentions: { parse: [] },
-    // A forum webhook creates a fresh post for every eligible failure notification.
+    // A forum webhook creates a fresh post for every failure/finding notification.
     // Never send thread_id: that would append to an existing post instead.
-    thread_name: Array.from(`[${alert.category} FAIL] ${clean(alert.service)} · ${clean(alert.environment)} · ${clean(alert.key)}`).slice(0, 100).join(''),
+    thread_name: Array.from(`[${alert.category} ${outcome}] ${clean(alert.service)} · ${clean(alert.environment)} · ${clean(alert.key)}`).slice(0, 100).join(''),
     embeds: [{
-      title: `[${alert.category} FAIL] ${alert.service} · ${alert.environment}`,
+      title: `[${alert.category} ${outcome}] ${alert.service} · ${alert.environment}`,
       description: `${clean(alert.scope)}\n${clean(alert.details)}`,
-      url: alert.url, color: 15158332,
+      url: alert.url, color: outcome === 'FINDING' ? 16753920 : 15158332,
       fields: [
         { name: 'Result', value: clean(alert.result), inline: true },
         { name: 'Commit', value: clean(alert.sha).slice(0, 12) || 'unknown', inline: true },
         { name: 'KST', value: now.toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }) },
+        ...findingFields,
       ], footer: { text: clean(alert.key) }, timestamp: now.toISOString(),
     }],
   };
@@ -116,19 +188,25 @@ async function deliver(webhook, body, fetchImpl = fetch, sleep = (ms) => new Pro
 }
 
 async function run({ github, context, core, env = process.env }) {
-  const alert = await selectAlert(github, context);
-  if (!alert) { core.info('No eligible failure notification.'); return; }
+  let alert;
+  try {
+    alert = await selectAlert(github, context);
+  } catch {
+    core.setFailed('Unable to inspect Discord alert metadata. Check Actions/Checks read permissions and API availability.');
+    return;
+  }
+  if (!alert) { core.info('No eligible failure or finding notification.'); return; }
   const webhook = alert.category === 'DEPLOY' ? env.DISCORD_DEPLOY_WEBHOOK_URL : env.DISCORD_CI_WEBHOOK_URL;
   if (!webhook) {
-    core.setFailed(`Missing DISCORD_${alert.category}_WEBHOOK_URL repository secret; failure alert was not delivered.`);
+    core.setFailed(`Missing DISCORD_${alert.category}_WEBHOOK_URL repository secret; alert was not delivered.`);
     return;
   }
   core.setSecret(webhook);
   try {
     await deliver(webhook, makePayload(alert));
-    core.info(`${alert.category} failure alert delivered (${alert.key}).`);
+    core.info(`${alert.category} ${alert.outcome ?? 'FAIL'} alert delivered (${alert.key}).`);
   } catch {
-    core.setFailed('Discord failure alert delivery failed. Check webhook configuration, Discord availability and rate limits.');
+    core.setFailed('Discord alert delivery failed. Check webhook configuration, Discord availability and rate limits.');
   }
 }
-module.exports = { selectAlert, makePayload, deliver, run };
+module.exports = { selectAlert, makePayload, deliver, run, collectFindings };
