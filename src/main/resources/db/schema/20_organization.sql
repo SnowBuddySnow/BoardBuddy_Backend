@@ -137,7 +137,7 @@ CREATE TABLE `season_houses` (
   CONSTRAINT `chk_sh_open_offset` CHECK (`open_offset_days` >= 0),
   CONSTRAINT `chk_sh_window_version` CHECK (`window_count_version` IN (1,2)),
   CONSTRAINT `chk_sh_window_days` CHECK (`booking_window_days` BETWEEN 0 AND 366),
-  CONSTRAINT `chk_sh_cancel_mode` CHECK (`cancel_cutoff_mode` IN ('STAY_DATE','PREVIOUS_WEEK')),
+  CONSTRAINT `chk_sh_cancel_mode` CHECK (`cancel_cutoff_mode` IN ('STAY_DATE','PREVIOUS_WEEK','BOOKING_PERIOD')),
   CONSTRAINT `chk_sh_cancel_day` CHECK (`cancel_cutoff_day_of_week` IN ('SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY')),
   CONSTRAINT `chk_sh_cancel_offset` CHECK (`cancel_cutoff_day_offset` BETWEEN -7 AND 1),
   CONSTRAINT `chk_sh_guest_cap` CHECK (`guest_daily_capacity` IS NULL OR (`guest_daily_capacity` >= 0 AND `guest_daily_capacity` <= `daily_capacity`))

@@ -92,7 +92,7 @@ class SeasonHouse(
     fun cancelCutoffDateTimeKst(reservationDate: LocalDate): LocalDateTime {
         val cutoffDate = when (cancelCutoffMode) {
             CancelCutoffMode.STAY_DATE -> reservationDate.plusDays(cancelCutoffDayOffset.toLong())
-            CancelCutoffMode.PREVIOUS_WEEK -> reservationDate
+            CancelCutoffMode.PREVIOUS_WEEK, CancelCutoffMode.BOOKING_PERIOD -> reservationDate
                 .with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 .minusWeeks(1).plusDays(cancelCutoffDayOfWeek.value.toLong() - 1)
         }

@@ -38,6 +38,7 @@ class WeeklyCancellationPolicyIntegrationTest {
     @Autowired lateinit var crews: CoreCrewRepository
     @Autowired lateinit var members: CrewMembershipRepository
     @MockitoBean lateinit var clock: Clock
+    @Autowired lateinit var guests: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
     private val cutoff = Instant.parse("2026-12-11T11:00:00Z") // Friday 20:00 KST
     private lateinit var crew: CoreCrew
     private lateinit var manager: Account
@@ -116,5 +117,42 @@ class WeeklyCancellationPolicyIntegrationTest {
         val nextWeek = book("2026-12-21")
         mvc.perform(delete("/api/crews/${crew.id}/reservations/$nextWeek").header("Authorization", bearer(member)))
             .andExpect(status().isOk)
+    }
+    @Test fun matchingBookingPeriodBlocksMemberAndGuestApplicationsAndCancellationTogether() {
+        policy("""{"cancelCutoffMode":"BOOKING_PERIOD","cancelCutoffDayOfWeek":"FRIDAY","cancelCutoffTimeKst":"20:00","openDayOfWeek":"SUNDAY","openTimeKst":"20:00","openOffsetDays":8,"bookingWindowDays":7,"windowCountVersion":2}""")
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.cancelCutoffMode").value("BOOKING_PERIOD"))
+        val beforeClose = book("2026-12-14")
+        mvc.perform(delete("/api/crews/${crew.id}/reservations/$beforeClose").header("Authorization", bearer(member)))
+            .andExpect(status().isOk)
+        val dates = (14..20).map { "2026-12-$it" }
+        val ids = dates.map { book(it) }
+        val guest = guests.saveAndFlush(com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest(
+            name = "Shared deadline", normalizedPhoneNumber = "+8210${System.nanoTime().toString().takeLast(8)}",
+            phoneVerifiedAt = LocalDateTime.of(2026, 12, 1, 0, 0)))
+        whenever(clock.instant()).thenReturn(cutoff)
+        for ((index, date) in dates.withIndex()) {
+            mvc.perform(get("/api/crews/${crew.id}/reservations/days/$date").header("Authorization", bearer(member)))
+                .andExpect(status().isOk).andExpect(jsonPath("$.data.bookable").value(false))
+                .andExpect(jsonPath("$.data.unavailableReason").value("BOOKING_CLOSED"))
+                .andExpect(jsonPath("$.data.cancellable").value(false))
+            for (suffix in listOf("", ",\"guestId\":${guest.id}")) {
+                mvc.perform(post("/api/crews/${crew.id}/reservations").header("Authorization", bearer(member))
+                    .contentType(MediaType.APPLICATION_JSON).content("""{"dates":["$date"],"stayPolicyVersion":1$suffix}"""))
+                    .andExpect(status().isCreated).andExpect(jsonPath("$.data.results[0].success").value(false))
+                    .andExpect(jsonPath("$.data.results[0].message").value("신청·취소 가능 기간이 아닙니다. 오픈 일정과 마감 시각을 확인해 주세요."))
+            }
+            mvc.perform(delete("/api/crews/${crew.id}/reservations/${ids[index]}").header("Authorization", bearer(member)))
+                .andExpect(status().isBadRequest)
+        }
+        // The next week's opening releases both actions together, without reopening the closed week.
+        whenever(clock.instant()).thenReturn(Instant.parse("2026-12-13T11:00:00Z"))
+        val nextId = book("2026-12-21")
+        mvc.perform(delete("/api/crews/${crew.id}/reservations/$nextId").header("Authorization", bearer(member)))
+            .andExpect(status().isOk)
+        mvc.perform(delete("/api/crews/${crew.id}/season-house/reservations/${ids.last()}/override")
+            .param("reason", "shared deadline exception").header("Authorization", bearer(manager))).andExpect(status().isOk)
+        // Changing back to the original mode restores independent booking availability.
+        policy("""{"cancelCutoffMode":"STAY_DATE","alwaysOpen":true,"bookingWindowDays":0}""").andExpect(status().isOk)
+        book("2026-12-20")
     }
 }

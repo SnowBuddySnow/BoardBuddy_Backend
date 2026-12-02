@@ -266,7 +266,7 @@ class SeasonHouseMatrixService(
             }
             MatrixDayColumn(
                 date = date,
-                pastCutoff = !nowKst.isBefore(cutoffKst),
+                pastCutoff = !ReservationSchedule.cancellationAllowed(house, date, nowKst),
                 cancelCutoffAtKst = cutoffKst,
                 confirmedCount = dayBookings.count { it.isConfirmed() },
                 confirmedGuestCount = dayBookings.count { it.isConfirmed() && it.guest != null },
