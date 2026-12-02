@@ -13,8 +13,8 @@ const CONFIG = {
 const failed = (value) => ['failure', 'timed_out', 'action_required', 'startup_failure'].includes(value);
 const clean = (value) => String(value ?? '').replace(/[`*_~<>\[\]\\\r\n]/g, ' ').slice(0, 180);
 
-async function collectFindings(github, repo, jobs) {
-  const deadline = Date.now() + 20000;
+async function collectFindings(github, repo, jobs, budgetMs = 20000) {
+  const deadline = Date.now() + budgetMs;
   const findings = { warnings: 0, errors: 0, checks: [], limited: false };
   const prefix = `https://api.github.com/repos/${repo.owner}/${repo.repo}/check-runs/`;
   const checks = jobs.filter((job) => job.check_run_url?.startsWith(prefix)
@@ -27,7 +27,7 @@ async function collectFindings(github, repo, jobs) {
       if (remaining <= 0) throw new Error('Finding inspection exceeded its time budget');
       const { data } = await github.rest.checks.listAnnotations({
         ...repo, check_run_id: Number(job.check_run_url.slice(prefix.length)),
-        per_page: 100, page, request: { timeout: Math.min(10000, remaining) },
+        per_page: 100, page, request: { signal: AbortSignal.timeout(Math.min(10000, remaining)) },
       });
       for (const annotation of data) {
         if (!['warning', 'failure'].includes(annotation.annotation_level)) continue;

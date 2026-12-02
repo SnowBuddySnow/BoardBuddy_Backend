@@ -170,6 +170,17 @@ test('annotation collection is bounded and marks incomplete counts', async () =>
   assert.equal(result.warnings, 300); assert.equal(result.limited, true);
   assert.equal(f.calls.length, 3);
 });
+test('stalled annotation requests are aborted within the inspection budget', async () => {
+  const f = fixture();
+  f.github.rest.checks.listAnnotations = ({ request }) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve({ data: [] }), 1000);
+    request.signal.addEventListener('abort', () => {
+      clearTimeout(timer); reject(new Error('Annotation request aborted'));
+    }, { once: true });
+  });
+  await assert.rejects(collectFindings(f.github, f.context.repo, [{ name: 'Check',
+    check_run_url: 'https://api.github.com/repos/SnowBuddySnow/BoardBuddy_Backend/check-runs/123' }], 20), /aborted/);
+});
 test('helper CI failures are included', async () => {
   for (const name of ['Validate serverless monitoring', 'DigitalOcean Terraform CI', 'Verify Deployment SSH']) {
     const f = fixture(); f.context.payload.workflow_run.name = name;
