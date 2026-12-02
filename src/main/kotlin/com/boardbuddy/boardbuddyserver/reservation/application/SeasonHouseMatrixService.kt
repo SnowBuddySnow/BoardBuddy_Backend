@@ -502,7 +502,7 @@ class SeasonHouseMatrixService(
 
     private fun maskPhone(normalized: String): String {
         val digits = normalized.replace(Regex("\\D"), "")
-        return if (digits.length >= 4) "010-****-${digits.takeLast(4)}" else "****"
+        return if (digits.length >= 4) "***-****-${digits.takeLast(4)}" else "****"
     }
 
     data class UpdatePolicyCommand(

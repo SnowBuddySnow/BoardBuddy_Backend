@@ -16,6 +16,8 @@ class SignupPolicy(
     var regularEnabled: Boolean = false,
     @Column(name = "student_enabled", nullable = false)
     var studentEnabled: Boolean = true,
+    @Column(name = "phone_070_enabled", nullable = false)
+    var phone070Enabled: Boolean = false,
     @Version var version: Long? = null,
     @UpdateTimestamp @Column(name = "updated_at", nullable = false)
     var updatedAt: LocalDateTime? = null

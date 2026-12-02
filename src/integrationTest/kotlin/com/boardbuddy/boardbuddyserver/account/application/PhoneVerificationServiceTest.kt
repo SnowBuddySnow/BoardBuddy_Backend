@@ -1,5 +1,8 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
+import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationChallenge
@@ -21,6 +24,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -38,9 +43,10 @@ import java.time.LocalDateTime
         "boardbuddy.auth.jwt.secret=phone-verification-test-secret-minimum-32-chars"
     ]
 )
-@Import(PhoneVerificationService::class, FoundationJwtService::class, RefreshTokenService::class, PhoneVerificationServiceTest.Config::class)
+@Import(SignupPolicyService::class, SchoolManagementDeveloperAccess::class, PhoneVerificationService::class, FoundationJwtService::class, RefreshTokenService::class, PhoneVerificationServiceTest.Config::class)
 class PhoneVerificationServiceTest {
 
+    @Resource lateinit var policyRepository: SignupPolicyRepository
     @Resource lateinit var service: PhoneVerificationService
     @Resource lateinit var sender: CapturingSender
     @Resource lateinit var accounts: AccountRepository
@@ -90,17 +96,19 @@ class PhoneVerificationServiceTest {
             .hasMessageContaining("5 requests per day")
     }
 
-    @Test
-    fun verifiesAndStoresCanonicalPhoneNumber() {
+    @ParameterizedTest
+    @ValueSource(strings = ["010", "070"])
+    fun verifiesAndStoresCanonicalPhoneNumber(prefix: String) {
+        policyRepository.saveAndFlush(SignupPolicy(phone070Enabled = true))
         val account = account(SocialLoginProvider.KAKAO, "kakao-new", AccountStatus.PENDING_PROFILE)
 
-        val started = service.start(account.id!!, "010-1234-5678")
+        val started = service.start(account.id!!, "$prefix-1234-5678")
         val result = service.confirm(account.id!!, started.challengeId, sender.lastCode)
 
         assertThat(result.resolution).isEqualTo(PhoneVerificationResolution.VERIFIED)
         assertThat(phoneIdentities.findByAccountId(account.id!!)).get()
             .extracting(VerifiedPhoneIdentity::normalizedPhoneNumber)
-            .isEqualTo("+821012345678")
+            .isEqualTo("+82${prefix.drop(1)}12345678")
     }
 
     @Test

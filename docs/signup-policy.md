@@ -6,7 +6,7 @@ uses these same defaults. Saving a change persists singleton row 1 in `signup_po
 settings survive restarts and apply to the next profile completion request.
 
 `GET /api/signup-policy` is public and sends `Cache-Control: no-store`. It returns
-`regularEnabled`, `studentEnabled` and nullable `version`. Developers change one type
+`regularEnabled`, `studentEnabled`, `phone070Enabled` and nullable `version`. Developers change one type
 with `PATCH /api/admin/signup-policy/REGULAR` or `/KUSBF`, supplying `enabled` and the
 version last read. An outdated version returns 409 and must be reloaded, without
 automatically replaying the write. `GENERAL` is a legacy unconfirmed profile state,
@@ -50,3 +50,25 @@ also removes signup enforcement; retain a policy-aware backend when pausing sign
 Validation includes real MySQL tests for public read access, developer-only writes,
 missing/legacy type bypass attempts, student signup, per-type pause/resume, existing
 member access, stale policy versions and request validation.
+
+## Temporary 070 phone allowance
+
+The developer console's **070 번호** control uses the same persisted policy row and optimistic
+version as member-type signup settings. `phone070Enabled` is returned by `GET /api/signup-policy`.
+It defaults to false, including when no policy row exists. Developers update it with
+`PATCH /api/admin/signup-policy/PHONE_070`, sending `{ "enabled": true, "version": <last read> }`.
+A stale version returns 409; missing `enabled` returns 400. Ordinary users cannot change it.
+
+When enabled, 11-digit domestic 070 numbers and their canonical +8270 equivalents are accepted
+alongside 010. SMS verification, rate limits and number uniqueness remain required. When disabled,
+new 070 verification, profile completion, guest registration and event applications are rejected.
+Admission is checked again at completion, so a previously issued OTP or an open signup form
+cannot bypass a later disable. Existing active 070 members can still log in and verify their
+number to link another social login; existing event receipt lookup/cancellation remains available.
+Normalization and SMS provider conversion continue recognizing 070 so stored identities remain usable.
+
+Atlas adds `phone_070_enabled TINYINT(1) NOT NULL DEFAULT 0` to `signup_policy` from the desired SQL;
+no manual migration is needed. Keep the existing backup, dry-run, apply, convergence and Hibernate
+validation release sequence. Deploy this backend before the matching web client, then turn the
+setting on in the developer console when temporary 070 admissions are desired. The setting has
+no automatic expiry. Verify real 070 SMS delivery separately in staging.
