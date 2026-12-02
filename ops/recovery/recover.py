@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -70,20 +71,46 @@ def upstream(config, hostname):
     require(found in [['127.0.0.1:8080'], ['localhost:8080']], 'noncanonical_proxy_route')
 
 
-def revision(environment):
+def deployed_environment():
     values = {}
     for line in (DEPLOY / '.env').read_text().splitlines():
         if '=' in line and not line.lstrip().startswith('#'):
             key, value = line.split('=', 1)
             require(key not in values, 'duplicate_environment_key')
             values[key] = value.strip().strip('\"\'')
+    return values
+
+
+def revision(environment, values=None):
+    values = deployed_environment() if values is None else values
     expected = values.get('APP_REVISION', '')
     require(re.fullmatch(r'[0-9a-f]{40}', expected), 'invalid_deployed_revision')
     require((DEPLOY / 'schema-current' / 'REVISION').read_text().strip() == expected,
             'schema_application_revision_mismatch')
     require(values.get('OBSERVABILITY_ENVIRONMENT', environment) == environment,
             'environment_mismatch')
-    return expected, values.get('BACKEND_IMAGE'), values.get('MYSQL_DATA_VOLUME', 'boardbuddy_backend_db_data')
+    return expected, values.get('BACKEND_IMAGE'), values.get('MYSQL_DATA_VOLUME') or 'boardbuddy_backend_db_data'
+
+
+def backend_ports(backend, values):
+    """Keep the canonical route and allow only the configured private metrics binding."""
+    address = values.get('METRICS_BIND_IP') or '127.0.0.1'
+    port = values.get('METRICS_PORT') or '9091'
+    try:
+        parsed = ipaddress.IPv4Address(address)
+    except ipaddress.AddressValueError:
+        raise Refused('invalid_metrics_bind_address') from None
+    require(address == '127.0.0.1' or any(parsed in ipaddress.IPv4Network(network)
+            for network in ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']),
+            'invalid_metrics_bind_address')
+    require(bool(re.fullmatch(r'[0-9]+', port)) and 0 < int(port) <= 65535, 'invalid_metrics_bind_port')
+    canonical = {'HostIp': '127.0.0.1', 'HostPort': '8080'}
+    metrics = {'HostIp': address, 'HostPort': str(int(port))}
+    require(metrics != canonical, 'duplicate_backend_bindings')
+    bindings = backend.get('NetworkSettings', {}).get('Ports', {}).get('8080/tcp')
+    require(bindings == [canonical] or
+            (isinstance(bindings, list) and len(bindings) == 2 and canonical in bindings and metrics in bindings),
+            'noncanonical_backend_port')
 
 
 class Host:
@@ -107,7 +134,8 @@ class Host:
         upstream(live, self.hostname)
 
     def preflight(self):
-        expected, image, volume = revision(self.environment)
+        values = deployed_environment()
+        expected, image, volume = revision(self.environment, values)
         names = command(['docker', 'container', 'ls', '-a', '--format', '{{.Names}}']).splitlines()
         require('boardbuddy-backend-candidate' not in names, 'candidate_requires_operator')
         backend, database = self.inspect(BACKEND), self.inspect(MYSQL)
@@ -124,8 +152,7 @@ class Host:
         require(bool(image) and backend['Config'].get('Image') == image, 'application_image_mismatch')
         env = backend['Config'].get('Env', [])
         require(f'APP_REVISION={expected}' in env, 'application_revision_mismatch')
-        require(backend.get('NetworkSettings', {}).get('Ports', {}).get('8080/tcp')
-                == [{'HostIp': '127.0.0.1', 'HostPort': '8080'}], 'noncanonical_backend_port')
+        backend_ports(backend, values)
         self.proxy()
         return backend, expected
 
@@ -201,12 +228,12 @@ def recover(host, action, state_path, now=None):
             'backend_not_persistently_unhealthy')
     started = datetime.fromisoformat(current['State']['StartedAt'].replace('Z', '+00:00')).timestamp()
     require(0 <= now - started and now - started >= STARTUP_GRACE, 'backend_startup_grace')
-    if action == 'inspect':
-        return 'eligible_no_action'
     require(state['outcome'] not in ['pending', 'failed'], 'operator_reset_required')
     attempts = [item for item in state['attempts'] if now - item < WINDOW]
     require(not attempts or now - max(attempts) >= COOLDOWN, 'recovery_cooldown')
     require(len(attempts) < MAX_ATTEMPTS, 'recovery_daily_budget')
+    if action == 'inspect':
+        return 'eligible_no_action'
     # Recheck all prerequisites immediately before recording intent and touching the container.
     latest, latest_revision = host.preflight()
     require(latest['Id'] == current['Id'] and latest['Image'] == current['Image']

@@ -29,7 +29,10 @@ def container(name=r.BACKEND, healthy=False):
                   'StartedAt': datetime.fromtimestamp(NOW - 3600, timezone.utc).isoformat(),
                   'Health': {'Status': 'healthy' if healthy else 'unhealthy', 'FailingStreak': 30}},
         'Mounts': [{'Destination': '/var/lib/mysql', 'Name': 'boardbuddy_backend_db_data'}],
-        'NetworkSettings': {'Ports': {'8080/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '8080'}]}},
+        'NetworkSettings': {'Ports': {'8080/tcp': [
+            {'HostIp': '127.0.0.1', 'HostPort': '8080'},
+            {'HostIp': '127.0.0.1', 'HostPort': '9091'},
+        ]}},
     }
 
 
@@ -132,6 +135,21 @@ class RecoveryTests(unittest.TestCase):
                     self.recover()
         self.assertEqual(self.host.restarts, [])
 
+    def test_inspection_reports_restart_blockers_without_changing_state(self):
+        for state, reason in [
+            ({'attempts': [NOW - 4000], 'outcome': 'pending'}, 'operator_reset_required'),
+            ({'attempts': [NOW - 4000], 'outcome': 'failed'}, 'operator_reset_required'),
+            ({'attempts': [NOW - 10], 'outcome': 'recovered'}, 'recovery_cooldown'),
+            ({'attempts': [NOW - 5000, NOW - 3000], 'outcome': 'recovered'}, 'recovery_daily_budget'),
+        ]:
+            with self.subTest(reason=reason):
+                r.save_state(self.state, state)
+                before = self.state.read_bytes()
+                with self.assertRaisesRegex(r.Refused, reason):
+                    self.recover('inspect')
+                self.assertEqual(self.state.read_bytes(), before)
+                self.assertEqual(self.host.restarts, [])
+
     def test_old_attempts_expire_without_expiring_failed_breaker(self):
         r.save_state(self.state, {'attempts': [NOW - 90000], 'outcome': 'recovered'})
         self.assertEqual(self.recover(), 'recovered')
@@ -213,6 +231,43 @@ class HostGuardsTests(unittest.TestCase):
         current, expected = self.host.preflight()
         self.assertEqual(current['Id'], self.backend['Id'])
         self.assertEqual(expected, REVISION)
+
+    def test_legacy_canonical_port_without_metrics_is_still_supported(self):
+        self.backend['NetworkSettings']['Ports']['8080/tcp'].pop()
+        self.host.preflight()
+
+    def test_configured_private_metrics_binding_is_supported_in_any_order(self):
+        with (self.deploy / '.env').open('a') as env:
+            env.write('METRICS_BIND_IP=10.20.0.5\nMETRICS_PORT=9191\n')
+        self.backend['NetworkSettings']['Ports']['8080/tcp'] = [
+            {'HostIp': '10.20.0.5', 'HostPort': '9191'},
+            {'HostIp': '127.0.0.1', 'HostPort': '8080'},
+        ]
+        self.host.preflight()
+
+    def test_missing_canonical_or_unexpected_metrics_bindings_are_rejected(self):
+        canonical = {'HostIp': '127.0.0.1', 'HostPort': '8080'}
+        metrics = {'HostIp': '127.0.0.1', 'HostPort': '9091'}
+        for bindings in [[], [metrics], [canonical, canonical],
+                         [canonical, {'HostIp': '0.0.0.0', 'HostPort': '9091'}],
+                         [canonical, {'HostIp': '127.0.0.1', 'HostPort': '9092'}],
+                         [canonical, metrics, {'HostIp': '127.0.0.1', 'HostPort': '9093'}]]:
+            with self.subTest(bindings=bindings):
+                self.backend['NetworkSettings']['Ports']['8080/tcp'] = bindings
+                with self.assertRaises(r.Refused):
+                    self.host.preflight()
+
+    def test_public_metrics_binding_is_rejected_even_if_configured(self):
+        with (self.deploy / '.env').open('a') as env:
+            env.write('METRICS_BIND_IP=0.0.0.0\n')
+        self.backend['NetworkSettings']['Ports']['8080/tcp'][1]['HostIp'] = '0.0.0.0'
+        with self.assertRaises(r.Refused):
+            self.host.preflight()
+
+    def test_empty_volume_setting_uses_the_compose_default(self):
+        with (self.deploy / '.env').open('a') as env:
+            env.write('MYSQL_DATA_VOLUME=\n')
+        self.host.preflight()
 
     def test_wrong_host_rejected(self):
         with patch.object(r.socket, 'gethostname', return_value='boardbuddy-prod'):
