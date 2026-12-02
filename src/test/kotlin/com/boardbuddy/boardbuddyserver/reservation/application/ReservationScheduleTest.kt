@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -52,5 +53,39 @@ class ReservationScheduleTest {
         }
         val p = policy().apply { active = false }
         assertThat(ReservationSchedule.availability(p, LocalDate.of(2026, 12, 9), now).third).isEqualTo("CREW_CLOSED")
+    }
+    @Test fun bookingPeriodUsesTheSameOpeningAndClosingForEveryNightAndBothActions() {
+        val p = policy().apply {
+            openDayOfWeek = DayOfWeek.SUNDAY; openOffsetDays = 8
+            cancelCutoffMode = CancelCutoffMode.BOOKING_PERIOD
+            cancelCutoffDayOfWeek = DayOfWeek.FRIDAY; cancelCutoffTimeKst = LocalTime.of(20, 0)
+        }
+        val open = LocalDateTime.of(2026, 12, 6, 20, 0)
+        val close = LocalDateTime.of(2026, 12, 11, 20, 0)
+        for (offset in 0L..6) {
+            val date = LocalDate.of(2026, 12, 14).plusDays(offset)
+            for (now in listOf(open.minusNanos(1), open, close.minusNanos(1), close, close.plusWeeks(1))) {
+                assertThat(ReservationSchedule.cancellationAllowed(p, date, now))
+                    .isEqualTo(ReservationSchedule.availability(p, date, now).first)
+            }
+            assertThat(ReservationSchedule.availability(p, date, open).first).isTrue()
+            assertThat(ReservationSchedule.availability(p, date, close.minusNanos(1)).first).isTrue()
+            assertThat(ReservationSchedule.availability(p, date, close).third).isEqualTo("BOOKING_CLOSED")
+        }
+        p.active = false
+        assertThat(ReservationSchedule.cancellationAllowed(p, LocalDate.of(2026, 12, 14), open)).isFalse()
+        p.active = true
+        assertThat(ReservationSchedule.cancellationAllowed(p, LocalDate.of(2026, 12, 21), open)).isFalse()
+    }
+
+    @Test fun existingCancellationModesDoNotCloseNewBookingsOrFollowTheActiveSwitch() {
+        val p = policy().apply { openDayOfWeek = null; openTimeKst = null; bookingWindowDays = 0 }
+        val date = LocalDate.of(2026, 12, 20)
+        val now = LocalDateTime.of(2026, 12, 12, 20, 0)
+        p.cancelCutoffMode = CancelCutoffMode.PREVIOUS_WEEK
+        assertThat(ReservationSchedule.availability(p, date, now).first).isTrue()
+        assertThat(ReservationSchedule.cancellationAllowed(p, date, now)).isFalse()
+        p.cancelCutoffMode = CancelCutoffMode.STAY_DATE; p.active = false
+        assertThat(ReservationSchedule.cancellationAllowed(p, date, now)).isTrue()
     }
 }

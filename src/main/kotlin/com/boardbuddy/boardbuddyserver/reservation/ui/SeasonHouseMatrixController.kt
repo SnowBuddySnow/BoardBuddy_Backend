@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.reservation.ui
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
@@ -83,6 +84,8 @@ class SeasonHouseMatrixController(
                 openOffsetDays = request.openOffsetDays,
                 bookingWindowDays = request.bookingWindowDays,
                 windowCountVersion = request.windowCountVersion,
+                cancelCutoffMode = request.cancelCutoffMode,
+                cancelCutoffDayOfWeek = request.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = request.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = request.cancelCutoffTimeKst,
                 guestEnabled = request.guestEnabled,
@@ -250,6 +253,8 @@ class SeasonHouseMatrixController(
         val openOffsetDays: Int? = null,
         val bookingWindowDays: Int? = null,
         val windowCountVersion: Int? = null,
+        val cancelCutoffMode: CancelCutoffMode? = null,
+        val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         val guestEnabled: Boolean? = null,
