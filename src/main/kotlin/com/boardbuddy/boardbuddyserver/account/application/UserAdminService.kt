@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
@@ -259,7 +260,7 @@ class UserAdminService(
         val accountStatus: AccountStatus,
         val userType: AccountType,
         val universityVerificationStatus: UniversityVerificationStatus,
-        val isPlatformAdmin: Boolean,
+        @get:JsonProperty("platformAdmin") val isPlatformAdmin: Boolean,
         val createdAt: LocalDateTime?,
         val crewMemberships: List<CrewMembershipSummary>,
         val crewApplications: List<CrewApplicationSummary>
@@ -316,7 +317,7 @@ class UserAdminService(
         val crewCode: String,
         val crewName: String,
         val role: CrewRole,
-        val isCrewManager: Boolean
+        @get:JsonProperty("crewManager") val isCrewManager: Boolean
     ) {
         companion object {
             fun from(membership: CrewMembership): CrewMembershipSummary {

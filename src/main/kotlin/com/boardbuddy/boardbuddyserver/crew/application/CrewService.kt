@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerified
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
@@ -551,7 +552,7 @@ class CrewService(
         val president_name: String,
         val member_count: Int,
         val profile_image_url: String?,
-        val isCapacityLimited: Boolean,
+        @get:JsonProperty("capacityLimited") val isCapacityLimited: Boolean,
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
         val seasonHouseGuestEnabled: Boolean,

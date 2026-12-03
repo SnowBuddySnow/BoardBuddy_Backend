@@ -209,6 +209,18 @@ class SharedHouseBoundaryIntegrationTest {
         val source = crews.findById(a.id!!).orElseThrow(); source.status = CrewStatus.INACTIVE; crews.saveAndFlush(source)
         assertThatThrownBy { invitation.previewPublic(invite.token) }.isInstanceOf(SeasonHouseConflictException::class.java)
     }
+    @Test fun kotlinSupportPreservesPublishedBooleanResponseKeys() {
+        val f = fixture()
+        mvc.perform(get("/api/users/me").header("Authorization", token(f.managerA)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.registered").isBoolean)
+            .andExpect(jsonPath("$.data.isRegistered").doesNotExist())
+        mvc.perform(get("/api/crews/${f.a.id}").header("Authorization", token(f.managerA)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.capacityLimited").value(true))
+            .andExpect(jsonPath("$.data.isCapacityLimited").doesNotExist())
+    }
+
     @Test fun omittedClearDisplayLabelUsesDefaultFalseAndPreservesTheExistingLabel() {
         val f = fixture()
         service.updateCrewLink(f.managerA.id!!, f.houseId, f.a.id!!,
