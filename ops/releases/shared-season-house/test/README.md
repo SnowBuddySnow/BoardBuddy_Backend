@@ -5,3 +5,5 @@
 시즌방이 없는 ACTIVE/INACTIVE 크루는 그대로 유지하고, 원본 정책 없이 숙박일이 있는 크루와 비어 있지 않은 구 숙박 알림 테이블은 contract를 막아야 합니다. 구 알림 테이블은 확장 시 보존하며, 알림 메시지 내용과 타임스탬프도 스냅샷으로 비교합니다.
 
 `--legacy-ddl /path/to/staging-schema.sql`은 읽기 전용 Atlas inspection에서 얻은 schema-only SQL을 폐기 DB에 적재합니다. 우선 커밋된 baseline과 차이가 없는지 확인하고 같은 합성 데이터 검증을 실행합니다. 실제 행이 들어 있는 dump는 입력으로 사용하지 않습니다. 이 옵션도 기존 MySQL 8.4/폐기 DB 검사와 격리를 유지합니다.
+
+`test_expand.py`는 Docker 없이 `expand.py`를 검사합니다. 운영 배포본 `041da8a`처럼 `window_count_version`이 없는 구 정책 선언은 버전 1 컬럼·제약이 추가된 채 확장되고, 컬럼이 있는 이 baseline은 그대로 보존되어야 합니다.
