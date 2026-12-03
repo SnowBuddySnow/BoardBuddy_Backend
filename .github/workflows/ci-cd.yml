@@ -239,7 +239,9 @@ jobs:
       - name: Test Shared Season House Expand Baselines
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/releases/shared-season-house/test -p 'test_*.py' -v
       - name: Rehearse Shared Season House Data Transition
-        run: PYTHONDONTWRITEBYTECODE=1 python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker
+          PYTHONDONTWRITEBYTECODE=1 python3 ops/releases/shared-season-house/test/rehearse.py --atlas "$(command -v atlas)" --docker --baseline production
       - name: Upload shared house transition plans
         if: always()
         uses: actions/upload-artifact@v4
