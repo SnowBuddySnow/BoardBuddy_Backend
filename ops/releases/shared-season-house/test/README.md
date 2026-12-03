@@ -1,3 +1,7 @@
 # 전환 테스트 입력
 
-`legacy-schema/`는 배포된 develop `4c47cb96013457104993ec9538de6b32cd8cfd64`의 Atlas desired state를 그대로 보관한 테스트 입력입니다. 마이그레이션 이력이 아니며 운영 DB에 이 SQL을 직접 실행하지 않습니다. 테스트는 비어 있는 폐기용 DB를 이 스키마로 만들고 합성 데이터를 넣어 기존→expand→backfill→contract 과정을 재현합니다.
+`legacy-schema/`는 배포된 develop `4c47cb96013457104993ec9538de6b32cd8cfd64`의 Atlas desired state와 staging에 보존된 이전 `stay_announcements` 선언(`adfe7e9`)을 담은 테스트 입력입니다. 마이그레이션 이력이 아니며 운영 DB에 이 SQL을 직접 실행하지 않습니다. 테스트는 비어 있는 폐기용 DB를 이 스키마로 만들고 합성 데이터를 넣어 기존→expand→backfill→contract 과정을 재현합니다.
+
+시즌방이 없는 ACTIVE/INACTIVE 크루는 그대로 유지하고, 원본 정책 없이 숙박일이 있는 크루와 비어 있지 않은 구 숙박 알림 테이블은 contract를 막아야 합니다. 구 알림 테이블은 확장 시 보존하며, 알림 메시지 내용과 타임스탬프도 스냅샷으로 비교합니다.
+
+`--legacy-ddl /path/to/staging-schema.sql`은 읽기 전용 Atlas inspection에서 얻은 schema-only SQL을 폐기 DB에 적재합니다. 우선 커밋된 baseline과 차이가 없는지 확인하고 같은 합성 데이터 검증을 실행합니다. 실제 행이 들어 있는 dump는 입력으로 사용하지 않습니다. 이 옵션도 기존 MySQL 8.4/폐기 DB 검사와 격리를 유지합니다.
