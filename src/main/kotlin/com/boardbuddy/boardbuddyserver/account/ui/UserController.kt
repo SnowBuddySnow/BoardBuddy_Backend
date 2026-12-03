@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
@@ -101,7 +102,7 @@ class UserController(
         val socialId: String,
         val socialProvider: String,
         val socialProviders: List<String>,
-        val isRegistered: Boolean,
+        @get:JsonProperty("registered") val isRegistered: Boolean,
         val createdAt: LocalDateTime?,
         val updatedAt: LocalDateTime?,
         val crew: CrewSummary?
