@@ -100,8 +100,6 @@ class SeasonPassService(
         require(registered.none { it.id != existing?.id && it.startsOn <= endsOn && it.endsOn >= startsOn }) {
             "기존 이용권과 기간이 겹칠 수 없습니다."
         }
-        val committed = bookings.countPassCommitted(crewId, accountId, startsOn, endsOn)
-        require(command.totalNights == null || command.totalNights >= committed) { "이미 확정된 박수보다 적게 설정할 수 없습니다." }
         val pass = existing ?: SeasonPass(membership = membership, name = command.name.trim(), startsOn = startsOn,
             endsOn = endsOn, totalNights = command.totalNights, updatedBy = managerId, updatedAt = LocalDateTime.now(clock))
         pass.name = command.name.trim(); pass.totalNights = command.totalNights
