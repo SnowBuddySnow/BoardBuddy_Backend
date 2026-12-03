@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -37,6 +38,7 @@ class CrewServicePinTest {
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var bookingRepository: ReservationBookingRepository
+    @Mock lateinit var seasonHouseCrewRepository: SeasonHouseCrewRepository
     @Mock lateinit var clock: Clock
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @InjectMocks lateinit var service: CrewService
@@ -83,7 +85,7 @@ class CrewServicePinTest {
 
     @Test
     fun memberCanLeaveCrew() {
-        val fixture = prepare(CrewRole.CREW_MEMBER)
+        val fixture = prepareLeaving(CrewRole.CREW_MEMBER)
         val leftAt = Instant.parse("2026-08-28T03:00:00Z")
         `when`(clock.instant()).thenReturn(leftAt)
         `when`(clock.zone).thenReturn(ZoneOffset.UTC)
@@ -97,7 +99,7 @@ class CrewServicePinTest {
 
     @Test
     fun captainMustTransferCaptaincyBeforeLeavingCrew() {
-        val fixture = prepare(CrewRole.CREW_CAPTAIN)
+        val fixture = prepareLeaving(CrewRole.CREW_CAPTAIN)
 
         assertThatThrownBy { service.leaveCrew(fixture.account.id!!, fixture.crew.id!!) }
             .isInstanceOf(IllegalStateException::class.java)
@@ -105,6 +107,15 @@ class CrewServicePinTest {
 
         assertThat(fixture.membership.status).isEqualTo(CrewMembershipStatus.ACTIVE)
         assertThat(fixture.membership.leftAt).isNull()
+    }
+
+    private fun prepareLeaving(role: CrewRole): Fixture {
+        val account = Account(id = 7L)
+        val crew = CoreCrew(id = 11L, name = "Test Crew", status = CrewStatus.ACTIVE, crewPin = "1234", crewPinHash = "h")
+        val membership = CrewMembership(account = account, crew = crew, role = role, status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now())
+        `when`(accountRepository.findForCrewJoin(7L)).thenReturn(Optional.of(account))
+        `when`(membershipRepository.lockActiveMember(11L, 7L)).thenReturn(Optional.of(membership))
+        return Fixture(account, crew, membership)
     }
 
     private fun prepare(role: CrewRole): Fixture {

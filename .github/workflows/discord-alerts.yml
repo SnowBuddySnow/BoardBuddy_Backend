@@ -1,0 +1,51 @@
+name: Discord failure alerts
+
+on:
+  workflow_run:
+    workflows: ["Backend CI/CD", "Validate serverless monitoring", "DigitalOcean Terraform CI", "DigitalOcean Terraform Plan", "Verify Deployment SSH", "BoardBuddy incident investigation", "BoardBuddy automated recovery"]
+    types: [completed]
+  pull_request:
+    branches: [develop, main]
+    paths: ['.github/workflows/discord-alerts.yml', '.github/scripts/discord-*']
+  push:
+    branches: [develop, main]
+    paths: ['.github/workflows/discord-alerts.yml', '.github/scripts/discord-*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test .github/scripts/discord-*.fixtures.cjs
+
+  notify:
+    if: github.event_name == 'workflow_run' && contains(fromJSON('["failure","timed_out","action_required","startup_failure","success","neutral"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      # workflow_sha identifies this trusted workflow's code, never the failed PR's code.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Send one classified failure or finding alert
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          DISCORD_CI_WEBHOOK_URL: ${{ secrets.DISCORD_CI_WEBHOOK_URL }}
+          DISCORD_DEPLOY_WEBHOOK_URL: ${{ secrets.DISCORD_DEPLOY_WEBHOOK_URL }}
+        with:
+          script: |
+            const { run } = require('./.github/scripts/discord-failure.cjs');
+            await run({ github, context, core });

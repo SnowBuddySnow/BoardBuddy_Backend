@@ -20,7 +20,8 @@ class SeasonPassService(
     private val bookings: ReservationBookingRepository,
     private val audit: com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository,
     private val accounts: com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val days: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 ) {
     companion object {
         const val STAY_POLICY_VERSION = 1
@@ -99,8 +100,6 @@ class SeasonPassService(
         require(registered.none { it.id != existing?.id && it.startsOn <= endsOn && it.endsOn >= startsOn }) {
             "기존 이용권과 기간이 겹칠 수 없습니다."
         }
-        val committed = bookings.countPassCommitted(crewId, accountId, startsOn, endsOn)
-        require(command.totalNights == null || command.totalNights >= committed) { "이미 확정된 박수보다 적게 설정할 수 없습니다." }
         val pass = existing ?: SeasonPass(membership = membership, name = command.name.trim(), startsOn = startsOn,
             endsOn = endsOn, totalNights = command.totalNights, updatedBy = managerId, updatedAt = LocalDateTime.now(clock))
         pass.name = command.name.trim(); pass.totalNights = command.totalNights
@@ -115,12 +114,16 @@ class SeasonPassService(
     @Transactional
     fun complete(managerId: Long, crewId: Long, reservationId: Long, completed: Boolean) {
         requireManager(managerId, crewId)
+        val dayId = days.findDayIdByBookingId(reservationId) ?: throw IllegalArgumentException("Reservation not found")
+        days.lockById(dayId).orElseThrow { IllegalArgumentException("Reservation day not found") }
         val booking = bookings.lockForCompletion(reservationId).orElseThrow { IllegalArgumentException("예약을 찾을 수 없습니다.") }
-        require(booking.reservationDay.crew.id == crewId && booking.status == ReservationStatus.CONFIRMED) { "해당 크루의 확정 예약만 처리할 수 있습니다." }
+        require(booking.bookingCrew.id == crewId && booking.status == ReservationStatus.CONFIRMED) { "해당 크루의 확정 예약만 처리할 수 있습니다." }
         require(booking.reservationDay.reservationDate < LocalDate.now(clock)) { "숙박일이 지난 후 이용 완료를 확인해 주세요." }
         if (booking.stayCompleted == completed) return
         audit.save(com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog(managerAccount = accounts.getReferenceById(managerId),
-            targetAccount = booking.participantAccount ?: booking.requestedByAccount, actionType = "STAY_COMPLETION_UPDATED",
+            targetAccount = booking.participantAccount ?: booking.requestedByAccount,
+            seasonHouseId = booking.reservationDay.seasonHouse.id,
+            actionType = "STAY_COMPLETION_UPDATED",
             reason = "crew=$crewId reservation=$reservationId completed=${booking.stayCompleted}->$completed"))
         booking.stayCompleted = completed
         booking.stayCompletedBy = managerId

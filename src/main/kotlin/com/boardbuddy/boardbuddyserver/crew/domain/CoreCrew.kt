@@ -14,7 +14,7 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
-import jakarta.persistence.OneToOne
+import jakarta.persistence.OneToMany
 import jakarta.persistence.Table
 import jakarta.persistence.Transient
 import jakarta.persistence.UniqueConstraint
@@ -85,8 +85,8 @@ class CoreCrew(
     @Column(name = "profile_image_url", length = 500)
     var profileImageUrl: String? = null,
 
-    @OneToOne(mappedBy = "crew", cascade = [CascadeType.ALL], orphanRemoval = true, fetch = FetchType.EAGER)
-    var seasonHousePolicy: SeasonHousePolicy? = null,
+    @OneToMany(mappedBy = "crew", cascade = [CascadeType.PERSIST, CascadeType.MERGE], fetch = FetchType.EAGER)
+    var seasonHouseCrews: MutableList<SeasonHouseCrew> = ArrayList(),
 
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
@@ -96,7 +96,8 @@ class CoreCrew(
     @Column(nullable = false)
     var updatedAt: LocalDateTime? = null,
 
-    // Non-persisted constructor conveniences that initialize the 1:1 SeasonHousePolicy
+    // Convenience constructor parameters that initialize a default standalone SeasonHouse link.
+    createDefaultSeasonHouse: Boolean = true,
     seasonHouseActive: Boolean = true,
     seasonHouseGuestEnabled: Boolean = true,
     teachingEnabled: Boolean = false,
@@ -109,82 +110,104 @@ class CoreCrew(
 ) : PublicCodeEntity() {
 
     init {
-        if (this.seasonHousePolicy == null) {
-            this.seasonHousePolicy = SeasonHousePolicy(
-                crew = this,
+        if (createDefaultSeasonHouse && this.seasonHouseCrews.isEmpty()) {
+            val house = SeasonHouse(
+                name = "${name.trim()} 시즌방".take(80),
                 active = seasonHouseActive,
                 dailyCapacity = dailyCapacity,
                 capacityLimited = capacityLimited,
-                teachingEnabled = teachingEnabled,
                 openDayOfWeek = reservationOpenDay,
                 openTimeKst = reservationOpenTime,
                 openOffsetDays = reservationOpenOffsetDays ?: 0,
-                bookingWindowDays = reservationPeriodLimitDays,
-                guestEnabled = seasonHouseGuestEnabled
+                bookingWindowDays = reservationPeriodLimitDays
+            )
+            this.seasonHouseCrews.add(
+                SeasonHouseCrew(
+                    seasonHouse = house,
+                    crew = this,
+                    role = SeasonHouseCrewRole.OWNER,
+                    status = SeasonHouseCrewStatus.ACTIVE,
+                    guaranteedCapacity = 0,
+                    badgeColor = SeasonHouseBadgeColor.BLUE,
+                    teachingEnabled = teachingEnabled,
+                    guestEnabled = seasonHouseGuestEnabled
+                )
             )
         }
     }
 
-    fun requirePolicy(): SeasonHousePolicy {
-        val existing = this.seasonHousePolicy
+    fun activeSeasonHouseLink(): SeasonHouseCrew? {
+        return this.seasonHouseCrews.firstOrNull { it.isActive() }
+    }
+
+    fun requireActiveSeasonHouseLink(): SeasonHouseCrew {
+        val existing = activeSeasonHouseLink()
         if (existing != null) return existing
-        val created = SeasonHousePolicy(crew = this)
-        this.seasonHousePolicy = created
+        val house = SeasonHouse(name = "${name.trim()} 시즌방".take(80))
+        val created = SeasonHouseCrew(
+            seasonHouse = house,
+            crew = this,
+            role = SeasonHouseCrewRole.OWNER,
+            status = SeasonHouseCrewStatus.ACTIVE
+        )
+        this.seasonHouseCrews.add(created)
         return created
     }
 
+    fun requireActiveSeasonHouse(): SeasonHouse = requireActiveSeasonHouseLink().seasonHouse
+
     @get:Transient
     var seasonHouseActive: Boolean
-        get() = requirePolicy().active
-        set(value) { requirePolicy().active = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.active ?: false
+        set(value) { requireActiveSeasonHouse().active = value }
 
     @get:Transient
     var seasonHouseGuestEnabled: Boolean
-        get() = requirePolicy().guestEnabled
-        set(value) { requirePolicy().guestEnabled = value }
+        get() = activeSeasonHouseLink()?.guestEnabled ?: false
+        set(value) { requireActiveSeasonHouseLink().guestEnabled = value }
 
     @get:Transient
     var teachingEnabled: Boolean
-        get() = requirePolicy().teachingEnabled
-        set(value) { requirePolicy().teachingEnabled = value }
+        get() = activeSeasonHouseLink()?.teachingEnabled ?: false
+        set(value) { requireActiveSeasonHouseLink().teachingEnabled = value }
 
     @get:Transient
     var reservationOpenDay: DayOfWeek?
-        get() = requirePolicy().openDayOfWeek
-        set(value) { requirePolicy().openDayOfWeek = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.openDayOfWeek
+        set(value) { requireActiveSeasonHouse().openDayOfWeek = value }
 
     @get:Transient
     var reservationOpenTime: LocalTime?
-        get() = requirePolicy().openTimeKst
-        set(value) { requirePolicy().openTimeKst = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.openTimeKst
+        set(value) { requireActiveSeasonHouse().openTimeKst = value }
 
     @get:Transient
     var reservationOpenOffsetDays: Int?
         get() {
-            val p = requirePolicy()
-            return if (p.openDayOfWeek == null && p.openOffsetDays == 0) null else p.openOffsetDays
+            val h = activeSeasonHouseLink()?.seasonHouse ?: return null
+            return if (h.openDayOfWeek == null && h.openOffsetDays == 0) null else h.openOffsetDays
         }
-        set(value) { requirePolicy().openOffsetDays = value ?: 0 }
+        set(value) { requireActiveSeasonHouse().openOffsetDays = value ?: 0 }
 
     @get:Transient
     var dailyCapacity: Int
-        get() = requirePolicy().dailyCapacity
-        set(value) { requirePolicy().dailyCapacity = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.dailyCapacity ?: 12
+        set(value) { requireActiveSeasonHouse().dailyCapacity = value }
 
     @get:Transient
     var capacityLimited: Boolean
-        get() = requirePolicy().capacityLimited
-        set(value) { requirePolicy().capacityLimited = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.capacityLimited ?: true
+        set(value) { requireActiveSeasonHouse().capacityLimited = value }
 
     @get:Transient
     var reservationPeriodLimitDays: Int
-        get() = requirePolicy().bookingWindowDays
-        set(value) { requirePolicy().bookingWindowDays = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.bookingWindowDays ?: 7
+        set(value) { requireActiveSeasonHouse().bookingWindowDays = value }
 
     @get:Transient
     var reservationWindowDays: Int?
-        get() = requirePolicy().bookingWindowDays
-        set(value) { if (value != null) requirePolicy().bookingWindowDays = value }
+        get() = activeSeasonHouseLink()?.seasonHouse?.bookingWindowDays
+        set(value) { if (value != null) requireActiveSeasonHouse().bookingWindowDays = value }
 
     fun isActive(): Boolean {
         return this.status == CrewStatus.ACTIVE
@@ -231,6 +254,18 @@ class CoreCrew(
         this.approvalNote = blankToNull(note)
     }
 
+    fun updateCrewIdentity(
+        name: String?,
+        verifiedSchoolAutoJoinEnabled: Boolean? = null
+    ) {
+        if (!name.isNullOrBlank()) {
+            this.name = name.trim()
+        }
+        if (verifiedSchoolAutoJoinEnabled != null) {
+            this.verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled
+        }
+    }
+
     fun updateSettings(
         name: String?,
         reservationOpenDay: DayOfWeek?,
@@ -241,17 +276,22 @@ class CoreCrew(
         capacityLimited: Boolean?,
         verifiedSchoolAutoJoinEnabled: Boolean? = null
     ) {
-        if (!name.isNullOrBlank()) {
-            this.name = name.trim()
+        updateCrewIdentity(name, verifiedSchoolAutoJoinEnabled)
+        val hasHouseChange = reservationOpenDay != null ||
+            reservationOpenTime != null ||
+            reservationOpenOffsetDays != null ||
+            reservationPeriodLimitDays != null ||
+            dailyCapacity != null ||
+            capacityLimited != null
+        if (hasHouseChange) {
+            val house = requireActiveSeasonHouse()
+            if (reservationOpenDay != null) house.openDayOfWeek = reservationOpenDay
+            if (reservationOpenTime != null) house.openTimeKst = reservationOpenTime
+            if (reservationOpenOffsetDays != null) house.openOffsetDays = reservationOpenOffsetDays
+            if (reservationPeriodLimitDays != null) house.bookingWindowDays = reservationPeriodLimitDays
+            if (dailyCapacity != null) house.dailyCapacity = dailyCapacity
+            if (capacityLimited != null) house.capacityLimited = capacityLimited
         }
-        val policy = requirePolicy()
-        if (reservationOpenDay != null) policy.openDayOfWeek = reservationOpenDay
-        if (reservationOpenTime != null) policy.openTimeKst = reservationOpenTime
-        if (reservationOpenOffsetDays != null) policy.openOffsetDays = reservationOpenOffsetDays
-        if (reservationPeriodLimitDays != null) policy.bookingWindowDays = reservationPeriodLimitDays
-        if (dailyCapacity != null) policy.dailyCapacity = dailyCapacity
-        if (capacityLimited != null) policy.capacityLimited = capacityLimited
-        if (verifiedSchoolAutoJoinEnabled != null) this.verifiedSchoolAutoJoinEnabled = verifiedSchoolAutoJoinEnabled
     }
 
     fun resetPin(crewPin: String?, crewPinHash: String?) {

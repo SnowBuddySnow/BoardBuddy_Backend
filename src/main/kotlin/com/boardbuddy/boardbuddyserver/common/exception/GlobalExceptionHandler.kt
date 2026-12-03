@@ -6,16 +6,22 @@ import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.account.application.InvalidRefreshTokenException
 import com.boardbuddy.boardbuddyserver.event.application.EventGuestVerificationRateLimitException
 import com.boardbuddy.boardbuddyserver.event.application.GroupizeConflictException
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseConflictException
 import jakarta.persistence.OptimisticLockException
 import org.springframework.dao.OptimisticLockingFailureException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 
 @RestControllerAdvice
 class GlobalExceptionHandler {
+    @ExceptionHandler(HttpMessageNotReadableException::class)
+    fun handleUnreadableBody(): ResponseEntity<ApiResponse<Void>> =
+        ResponseEntity.badRequest().body(ApiResponse.error(400, "Invalid request body"))
+
     @ExceptionHandler(com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException::class)
     fun invitationRateLimit(ex: com.boardbuddy.boardbuddyserver.crew.application.InvitationRateLimitException): ResponseEntity<ApiResponse<Void>> =
         ResponseEntity.status(429).header("Retry-After", ex.retryAfterSeconds.toString()).body(ApiResponse.error(429, ex.message))
@@ -31,6 +37,12 @@ class GlobalExceptionHandler {
     @ExceptionHandler(GroupizeConflictException::class)
     fun handleGroupizeConflict(ex: GroupizeConflictException): ResponseEntity<ApiResponse<Void>> =
         ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.error(409, ex.message))
+
+    @ExceptionHandler(SeasonHouseConflictException::class)
+    fun handleSeasonHouseConflict(ex: SeasonHouseConflictException): ResponseEntity<ApiResponse<Map<String, Any?>>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(
+            ApiResponse(409, ex.message, mapOf("errorCode" to ex.code) + ex.details)
+        )
 
     @ExceptionHandler(OptimisticLockingFailureException::class, OptimisticLockException::class)
     fun handleConcurrentUpdate(): ResponseEntity<ApiResponse<Void>> {

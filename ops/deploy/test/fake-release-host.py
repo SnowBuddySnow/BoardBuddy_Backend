@@ -150,6 +150,8 @@ if 'up' in args:
     finish()
 if 'exec' in args:
     command=' '.join(args)
+    if 'shared_house_transition_blockers' in command:
+        finish('1' if scenario == 'legacy_shared_house' else 'unreadable' if scenario == 'unreadable_shared_house_state' else '0')
     if 'mysqldump' in command: event('backup'); finish('-- synthetic backup only')
     if 'printf %s "$MYSQL_ROOT_PASSWORD"' in command: finish('private-test-root-secret')
     if 'printf %s "$MYSQL_DATABASE"' in command: finish('boardbuddy')

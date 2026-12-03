@@ -274,9 +274,9 @@ resource "grafana_contact_point" "incident_worker" {
   }
 
   # Set the HMAC secret in the Grafana UI after apply. Keeping the entire
-  # webhook block out of state-change planning prevents Terraform from removing it.
+  # webhook and Discord blocks out of change planning preserves UI-managed secrets.
   lifecycle {
-    ignore_changes = [webhook]
+    ignore_changes = [webhook, discord]
   }
 }
 

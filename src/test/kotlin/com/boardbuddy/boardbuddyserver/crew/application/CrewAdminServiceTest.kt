@@ -46,7 +46,7 @@ class CrewAdminServiceTest {
     @InjectMocks lateinit var service: CrewAdminService
 
     @Test
-    fun activeUserCreatesPendingCrewRequestWithRandomHashedPin() {
+    fun activeUserImmediatelyCreatesCrewAndCaptainWithRandomHashedPin() {
         val requester = activeAccount(1L)
         prepareRequester(requester)
         whenever(crewRepository.save(any<CoreCrew>()))
@@ -59,8 +59,8 @@ class CrewAdminServiceTest {
         val saved = captor.value
         assertThat(saved.name).isEqualTo("Test Crew")
         assertThat(saved.affiliatedSchool).isNull()
-        assertThat(saved.status).isEqualTo(CrewStatus.INACTIVE)
-        assertThat(saved.approvalStatus).isEqualTo(CrewApprovalStatus.PENDING)
+        assertThat(saved.status).isEqualTo(CrewStatus.ACTIVE)
+        assertThat(saved.approvalStatus).isEqualTo(CrewApprovalStatus.APPROVED)
         assertThat(saved.requestedBy).isSameAs(requester)
         assertThat(saved.isSeasonHouseActive()).isFalse()
         assertThat(saved.crewPin).matches("\\d{4}")
@@ -69,11 +69,22 @@ class CrewAdminServiceTest {
         assertThat(saved.reservationOpenDay).isNull()
         assertThat(saved.reservationOpenTime).isNull()
         assertThat(saved.reservationOpenOffsetDays).isNull()
+        assertThat(saved.reviewedBy).isNull()
+        assertThat(saved.reviewedAt).isNull()
+        val membershipCaptor = ArgumentCaptor.forClass(CrewMembership::class.java)
+        verify(membershipRepository).save(membershipCaptor.capture())
+        val captain = membershipCaptor.value
+        assertThat(captain.account).isSameAs(requester)
+        assertThat(captain.crew).isSameAs(saved)
+        assertThat(captain.role).isEqualTo(CrewRole.CREW_CAPTAIN)
+        assertThat(captain.status).isEqualTo(CrewMembershipStatus.ACTIVE)
+        assertThat(captain.managerAccess).isTrue()
+        verify(schoolManagementDeveloperAccess, never()).isDeveloper(any())
     }
 
     @Test
     fun inactiveAccountCannotRequestCrewCreation() {
-        whenever(accountRepository.findById(2L)).thenReturn(Optional.of(Account(id = 2L)))
+        whenever(accountRepository.findForCrewJoin(2L)).thenReturn(Optional.of(Account(id = 2L)))
 
         assertThatThrownBy { service.create(2L, command("Test Crew")) }
             .isInstanceOf(ForbiddenException::class.java)
@@ -81,9 +92,25 @@ class CrewAdminServiceTest {
     }
 
     @Test
+    fun activeCrewMemberCannotCreateAnotherCrew() {
+        val requester = activeAccount(1L)
+        whenever(accountRepository.findForCrewJoin(1L)).thenReturn(Optional.of(requester))
+        whenever(membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE))
+            .thenReturn(Optional.of(CrewMembership(
+                account = requester, crew = approvedCrew(), role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = java.time.LocalDateTime.now()
+            )))
+        assertThatThrownBy { service.create(1L, command("Another Crew")) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("active crew")
+        verify(crewRepository, never()).save(any())
+        verify(membershipRepository, never()).save(any())
+    }
+
+    @Test
     fun requesterCannotCreateSecondPendingCrewRequest() {
         val requester = activeAccount(1L)
-        whenever(accountRepository.findById(1L)).thenReturn(Optional.of(requester))
+        whenever(accountRepository.findForCrewJoin(1L)).thenReturn(Optional.of(requester))
         whenever(membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE))
             .thenReturn(Optional.empty())
         whenever(crewRepository.existsByRequestedByAndApprovalStatus(requester, CrewApprovalStatus.PENDING))
@@ -113,7 +140,7 @@ class CrewAdminServiceTest {
     }
 
     @Test
-    fun creationRequestDoesNotLinkSchoolBeforeSeparateAffiliationApproval() {
+    fun creationDoesNotLinkSchoolBeforeSeparateAffiliationApproval() {
         val requester = activeAccount(1L)
         prepareRequester(requester)
         whenever(crewRepository.save(any<CoreCrew>()))
@@ -272,7 +299,7 @@ class CrewAdminServiceTest {
     }
 
     private fun prepareRequester(requester: Account) {
-        whenever(accountRepository.findById(requester.id!!)).thenReturn(Optional.of(requester))
+        whenever(accountRepository.findForCrewJoin(requester.id!!)).thenReturn(Optional.of(requester))
         whenever(membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE))
             .thenReturn(Optional.empty())
         whenever(crewRepository.existsByRequestedByAndApprovalStatus(requester, CrewApprovalStatus.PENDING))

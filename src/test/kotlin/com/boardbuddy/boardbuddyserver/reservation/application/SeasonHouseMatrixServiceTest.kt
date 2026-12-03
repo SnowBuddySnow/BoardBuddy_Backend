@@ -58,6 +58,7 @@ import java.util.Optional
 class SeasonHouseMatrixServiceTest {
 
     @Mock lateinit var access: SeasonPassService
+    @Mock lateinit var seasonHouseService: SeasonHouseService
     @Mock lateinit var crewRepository: CoreCrewRepository
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var profileRepository: AccountProfileRepository
@@ -78,7 +79,7 @@ class SeasonHouseMatrixServiceTest {
     @BeforeEach
     fun setUp() {
         service = SeasonHouseMatrixService(
-            access, crewRepository, membershipRepository, profileRepository, accountRepository,
+            access, seasonHouseService, crewRepository, membershipRepository, profileRepository, accountRepository,
             dayRepository, bookingRepository, passPlanRepository, passRepository, chargeRepository,
             noteRepository, eventRepository, auditRepository, fixedClock
         )
@@ -87,19 +88,21 @@ class SeasonHouseMatrixServiceTest {
     @Test
     fun getMatrixSortsKoreanAlphabeticallyCombinesDualLayerChargesPrivateNotesGuestsAndEvents() {
         val crew = CoreCrew(id = 10L, name = "Alpine", status = CrewStatus.ACTIVE, dailyCapacity = 12, crewPin = "1234", crewPinHash = "h")
+        val link = crew.requireActiveSeasonHouseLink().also { it.id = 1000L; it.seasonHouse.id = 2000L }
+        val house = link.seasonHouse
         val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
         val memberA = Account(id = 2L, status = AccountStatus.ACTIVE)
         val memberB = Account(id = 3L, status = AccountStatus.ACTIVE)
         val mA = CrewMembership(id = 20L, account = memberA, crew = crew, role = CrewRole.CREW_MEMBER, status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.of(2026, 10, 1, 0, 0))
         val mB = CrewMembership(id = 21L, account = memberB, crew = crew, role = CrewRole.CREW_MEMBER, status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.of(2026, 10, 1, 0, 0))
 
-        val day12 = ReservationDay(id = 100L, crew = crew, reservationDate = LocalDate.of(2026, 12, 12))
-        val day13 = ReservationDay(id = 101L, crew = crew, reservationDate = LocalDate.of(2026, 12, 13))
+        val day12 = ReservationDay(id = 100L, seasonHouse = house, reservationDate = LocalDate.of(2026, 12, 12))
+        val day13 = ReservationDay(id = 101L, seasonHouse = house, reservationDate = LocalDate.of(2026, 12, 13))
         val passA = SeasonPass(id = 300L, membership = mA, name = "예약금형 10박권", startsOn = LocalDate.of(2026, 11, 1), endsOn = LocalDate.of(2027, 4, 30), totalNights = 10, perNightFeeKrw = 10000, updatedBy = 1L, updatedAt = LocalDateTime.of(2026, 11, 1, 0, 0))
         val guest = ReservationGuest(id = 500L, name = "강게스트", normalizedPhoneNumber = "+821012345678", phoneVerifiedAt = LocalDateTime.of(2026, 12, 10, 12, 0))
 
-        val bMember = ReservationBooking(id = 400L, reservationDay = day12, participantAccount = memberA, requestedByAccount = memberA, memberSeasonPass = passA, status = ReservationStatus.CONFIRMED)
-        val bGuest = ReservationBooking(id = 401L, reservationDay = day13, guest = guest, requestedByAccount = memberB, status = ReservationStatus.PENDING_APPROVAL)
+        val bMember = ReservationBooking(id = 400L, reservationDay = day12, bookingCrew = crew, participantAccount = memberA, requestedByAccount = memberA, memberSeasonPass = passA, status = ReservationStatus.CONFIRMED)
+        val bGuest = ReservationBooking(id = 401L, reservationDay = day13, bookingCrew = crew, guest = guest, requestedByAccount = memberB, status = ReservationStatus.PENDING_APPROVAL)
         day12.bookings.add(bMember)
         day13.bookings.add(bGuest)
 
@@ -118,7 +121,9 @@ class SeasonHouseMatrixServiceTest {
         )
 
         whenever(crewRepository.findById(10L)).thenReturn(Optional.of(crew))
-        whenever(dayRepository.findByCrewAndReservationDateBetweenOrderByReservationDateAsc(crew, LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 13)))
+        whenever(seasonHouseService.requireActiveLinkForCrew(10L)).thenReturn(link)
+        whenever(seasonHouseService.activeLinksForHouse(2000L)).thenReturn(listOf(link))
+        whenever(dayRepository.findBySeasonHouseAndReservationDateBetweenOrderByReservationDateAsc(house, LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 13)))
             .thenReturn(listOf(day12, day13))
         whenever(membershipRepository.findAllByCrewIdAndStatus(10L, CrewMembershipStatus.ACTIVE)).thenReturn(listOf(mA, mB))
         whenever(profileRepository.findByAccountIdIn(any())).thenReturn(
@@ -155,7 +160,7 @@ class SeasonHouseMatrixServiceTest {
         // 1.5 Verified external guest with masked phone and inviter
         assertThat(matrix.guests).hasSize(1)
         assertThat(matrix.guests[0].name).isEqualTo("강게스트")
-        assertThat(matrix.guests[0].maskedPhone).isEqualTo("010-****-5678")
+        assertThat(matrix.guests[0].maskedPhone).isEqualTo("***-****-5678")
         assertThat(matrix.guests[0].invitedByName).isEqualTo("강민준")
         assertThat(matrix.guests[0].cells["2026-12-13"]?.status).isEqualTo(ReservationStatus.PENDING_APPROVAL)
     }
@@ -163,9 +168,25 @@ class SeasonHouseMatrixServiceTest {
     @Test
     fun updatePolicyAppliesCutoffAndGuestRules() {
         val crew = CoreCrew(id = 10L, name = "Alpine", status = CrewStatus.ACTIVE, dailyCapacity = 12, crewPin = "1234", crewPinHash = "h")
-        val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
-        whenever(crewRepository.findById(10L)).thenReturn(Optional.of(crew))
-        whenever(accountRepository.getReferenceById(1L)).thenReturn(manager)
+        val link = crew.requireActiveSeasonHouseLink().also { it.id = 1000L; it.seasonHouse.id = 2000L }
+        val house = link.seasonHouse
+        whenever(seasonHouseService.requireActiveLinkForCrew(10L)).thenReturn(link)
+        whenever(seasonHouseService.updateHousePolicy(any(), any(), any())).thenAnswer { inv ->
+            val cmd = inv.getArgument<SeasonHouseService.UpdateHousePolicyCommand>(2)
+            cmd.openDayOfWeek?.let { house.openDayOfWeek = it }
+            cmd.openTimeKst?.let { house.openTimeKst = it }
+            cmd.openOffsetDays?.let { house.openOffsetDays = it }
+            cmd.cancelCutoffDayOffset?.let { house.cancelCutoffDayOffset = it }
+            cmd.cancelCutoffTimeKst?.let { house.cancelCutoffTimeKst = it }
+            cmd.guestDailyCapacity?.let { house.guestDailyCapacity = it }
+            null
+        }
+        whenever(seasonHouseService.updateCrewLink(any(), any(), any(), any())).thenAnswer { inv ->
+            val cmd = inv.getArgument<SeasonHouseService.UpdateHouseCrewLinkCommand>(3)
+            cmd.guestApprovalMode?.let { link.guestApprovalMode = it }
+            cmd.guestPerNightFeeKrw?.let { link.guestPerNightFeeKrw = it }
+            null
+        }
 
         val updated = service.updatePolicy(
             1L, 10L,

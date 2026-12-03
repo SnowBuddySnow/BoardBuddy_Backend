@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.reservation.ui
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHousePolicyService
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -32,8 +34,25 @@ import java.time.LocalTime
 @RequestMapping("/api/crews/{crewId}/season-house")
 class SeasonHouseMatrixController(
     private val matrixService: SeasonHouseMatrixService,
-    private val bookingService: ReservationBookingService
+    private val bookingService: ReservationBookingService,
+    private val policyService: SeasonHousePolicyService,
+    private val usageService: com.boardbuddy.boardbuddyserver.reservation.application.SeasonUsageService
 ) {
+    @GetMapping("/policy")
+    fun getPolicy(@CurrentAccount accountId: Long, @PathVariable crewId: Long) =
+        ApiResponse.success(200, "Season house policy", policyService.get(accountId, crewId))
+
+    @PostMapping("/policy/preview")
+    fun previewPolicy(@CurrentAccount accountId: Long, @PathVariable crewId: Long,
+        @RequestBody command: SeasonHouseMatrixService.UpdatePolicyCommand) =
+        ApiResponse.success(200, "Policy preview", policyService.preview(accountId, crewId, command))
+
+    @GetMapping("/usage-summary")
+    fun usageSummary(@CurrentAccount accountId: Long, @PathVariable crewId: Long,
+        @RequestParam from: LocalDate, @RequestParam to: LocalDate,
+        @RequestParam(defaultValue = "name") sort: String) =
+        ApiResponse.success(200, "Usage summary", usageService.summary(accountId, crewId, from, to, sort))
+
     @GetMapping("/matrix")
     fun getMatrix(
         @CurrentAccount accountId: Long,
@@ -54,6 +73,7 @@ class SeasonHouseMatrixController(
             accountId,
             crewId,
             SeasonHouseMatrixService.UpdatePolicyCommand(
+                expectedVersion = request.expectedVersion,
                 active = request.active,
                 dailyCapacity = request.dailyCapacity,
                 capacityLimited = request.capacityLimited,
@@ -63,6 +83,9 @@ class SeasonHouseMatrixController(
                 openTimeKst = request.openTimeKst,
                 openOffsetDays = request.openOffsetDays,
                 bookingWindowDays = request.bookingWindowDays,
+                windowCountVersion = request.windowCountVersion,
+                cancelCutoffMode = request.cancelCutoffMode,
+                cancelCutoffDayOfWeek = request.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = request.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = request.cancelCutoffTimeKst,
                 guestEnabled = request.guestEnabled,
@@ -119,7 +142,11 @@ class SeasonHouseMatrixController(
                 amountKrw = request.amountKrw,
                 paymentStatus = request.paymentStatus,
                 depositorName = request.depositorName,
-                note = request.note
+                note = request.note,
+                checkExpectedPaymentStatus = request.checkExpectedPaymentStatus == true,
+                expectedPaymentStatus = request.expectedPaymentStatus,
+                expectedUpdatedAt = request.expectedUpdatedAt,
+                preserveDetails = request.preserveDetails == true
             )
         )
     )
@@ -180,6 +207,25 @@ class SeasonHouseMatrixController(
         )
     )
 
+    @PostMapping("/reservations/{reservationId}/waitlist-approval")
+    fun approveWaitlistReservation(
+        @CurrentAccount accountId: Long,
+        @PathVariable crewId: Long,
+        @PathVariable reservationId: Long,
+        @RequestBody(required = false) request: SeasonHouseController.ApproveWaitlistRequest?
+    ) = ApiResponse.success(
+        200,
+        "Waitlisted reservation approved",
+        SeasonHouseController.WaitlistApprovalResponse.from(
+            bookingService.approveWaitingBooking(
+                managerId = accountId,
+                crewId = crewId,
+                reservationId = reservationId,
+                allowCapacityOverride = request?.allowCapacityOverride == true
+            )
+        )
+    )
+
     @DeleteMapping("/reservations/{reservationId}/override")
     fun managerCancelOverride(
         @CurrentAccount accountId: Long,
@@ -196,6 +242,7 @@ class SeasonHouseMatrixController(
     )
 
     data class UpdatePolicyRequest(
+        val expectedVersion: Long? = null,
         val active: Boolean? = null,
         val dailyCapacity: Int? = null,
         val capacityLimited: Boolean? = null,
@@ -205,12 +252,15 @@ class SeasonHouseMatrixController(
         val openTimeKst: LocalTime? = null,
         val openOffsetDays: Int? = null,
         val bookingWindowDays: Int? = null,
+        val windowCountVersion: Int? = null,
+        val cancelCutoffMode: CancelCutoffMode? = null,
+        val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
         val guestDailyCapacity: Int? = null,
-        val clearGuestDailyCapacity: Boolean = false,
+        val clearGuestDailyCapacity: Boolean? = null,
         val guestPerNightFeeKrw: Int? = null
     )
 
@@ -230,7 +280,11 @@ class SeasonHouseMatrixController(
         @field:Min(0) val amountKrw: Int? = null,
         val paymentStatus: StayChargeStatus,
         @field:Size(max = 50) val depositorName: String? = null,
-        @field:Size(max = 300) val note: String? = null
+        @field:Size(max = 300) val note: String? = null,
+        val checkExpectedPaymentStatus: Boolean? = null,
+        val expectedPaymentStatus: StayChargeStatus? = null,
+        val expectedUpdatedAt: java.time.LocalDateTime? = null,
+        val preserveDetails: Boolean? = null
     )
 
     data class AddMemberNoteRequest(

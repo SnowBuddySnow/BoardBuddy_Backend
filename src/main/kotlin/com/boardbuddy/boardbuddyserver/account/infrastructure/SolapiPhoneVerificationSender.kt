@@ -104,8 +104,8 @@ class SolapiPhoneVerificationSender(authProperties: FoundationAuthProperties) : 
         }
 
         fun toDomesticNumber(normalizedPhoneNumber: String?): String {
-            if (normalizedPhoneNumber == null || !normalizedPhoneNumber.matches(Regex("\\+8210\\d{8}"))) {
-                throw IllegalArgumentException("A normalized Korean mobile number is required")
+            if (normalizedPhoneNumber == null || !normalizedPhoneNumber.matches(Regex("\\+82[17]0\\d{8}"))) {
+                throw IllegalArgumentException("A normalized Korean 010 or 070 phone number is required")
             }
             return "0" + normalizedPhoneNumber.substring(3)
         }

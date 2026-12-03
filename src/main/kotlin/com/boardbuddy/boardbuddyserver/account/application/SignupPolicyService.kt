@@ -27,15 +27,31 @@ class SignupPolicyService(
         }
     }
 
+    fun requirePhoneAllowed(normalizedPhone: String) {
+        if (normalizedPhone.startsWith("+8270") && !get().phone070Enabled) {
+            throw ForbiddenException("070 번호의 신규 인증·가입·신청은 현재 허용되지 않습니다. 010 번호를 사용해 주세요.")
+        }
+    }
+
     @Transactional
     fun update(developerAccountId: Long, type: AccountType, enabled: Boolean, expectedVersion: Long?): Snapshot {
+        return change(developerAccountId, expectedVersion) { policy ->
+            require(type == AccountType.REGULAR || type == AccountType.KUSBF) { "REGULAR 또는 KUSBF 유형을 선택해 주세요." }
+            if (type == AccountType.KUSBF) policy.studentEnabled = enabled else policy.regularEnabled = enabled
+        }
+    }
+
+    @Transactional
+    fun updatePhone070(developerAccountId: Long, enabled: Boolean, expectedVersion: Long?): Snapshot =
+        change(developerAccountId, expectedVersion) { it.phone070Enabled = enabled }
+
+    private fun change(developerAccountId: Long, expectedVersion: Long?, apply: (SignupPolicy) -> Unit): Snapshot {
         if (!developerAccess.isDeveloper(developerAccountId)) {
             throw ForbiddenException("Developer access is required")
         }
-        require(type == AccountType.REGULAR || type == AccountType.KUSBF) { "REGULAR 또는 KUSBF 유형을 선택해 주세요." }
         val policy = repository.findById(1L).orElseGet { SignupPolicy() }
         if (policy.version != expectedVersion) throw conflict()
-        if (type == AccountType.KUSBF) policy.studentEnabled = enabled else policy.regularEnabled = enabled
+        apply(policy)
         try {
             repository.saveAndFlush(policy)
         } catch (ex: DataIntegrityViolationException) {
@@ -46,6 +62,6 @@ class SignupPolicyService(
     }
 
     private fun conflict() = OptimisticLockingFailureException("Signup policy changed; reload before saving")
-    private fun snapshot(policy: SignupPolicy) = Snapshot(policy.regularEnabled, policy.studentEnabled, policy.version)
-    data class Snapshot(val regularEnabled: Boolean, val studentEnabled: Boolean, val version: Long?)
+    private fun snapshot(policy: SignupPolicy) = Snapshot(policy.regularEnabled, policy.studentEnabled, policy.version, policy.phone070Enabled)
+    data class Snapshot(val regularEnabled: Boolean, val studentEnabled: Boolean, val version: Long?, val phone070Enabled: Boolean = false)
 }

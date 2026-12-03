@@ -67,8 +67,8 @@ class SeasonStayIntegrationTest {
         val crew = crew(20); val manager = member(crew,true); val bob = member(crew); val alice = member(crew)
         val original = grant(manager,crew,alice,5)
         reserve(alice,crew); reserve(alice,crew,today.plusDays(2))
-        val historicDay = days.saveAndFlush(ReservationDay(crew=crew,reservationDate=today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay=historicDay,participantAccount=alice,requestedByAccount=alice,status=ReservationStatus.CONFIRMED))
+        val historicDay = days.saveAndFlush(ReservationDay(seasonHouse=crew.requireActiveSeasonHouse(),reservationDate=today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay=historicDay,bookingCrew=crew,participantAccount=alice,requestedByAccount=alice,status=ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
         val automatic = SeasonPassService.PassCommand(name="10박권",totalNights=10)
         management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),automatic)
@@ -81,10 +81,16 @@ class SeasonStayIntegrationTest {
         val registered = passes.summary(bob.id!!,crew.id!!,bob.id!!)
         assertThat(registered.startsOn).isEqualTo(LocalDate.of(2026,10,1))
         assertThat(registered.endsOn).isEqualTo(LocalDate.of(2027,3,31))
-        // Bob is updated before Alice; her quota rejection must roll back both writes.
-        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(totalNights=1)) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(passes.summary(bob.id!!,crew.id!!,bob.id!!).totalNights).isEqualTo(10)
+        // Assigning fewer nights than Alice's committed nights (3) still succeeds for all members;
+        // existing bookings stay intact, remainingNights clamps to 0, and additional bookings are blocked.
+        assertThat(management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(name="1박권",totalNights=1))).isEqualTo(2)
+        assertThat(passes.summary(bob.id!!,crew.id!!,bob.id!!).totalNights).isEqualTo(1)
+        val aliceLowered = passes.summary(alice.id!!,crew.id!!,alice.id!!)
+        assertThat(aliceLowered.totalNights).isEqualTo(1)
+        assertThat(aliceLowered.usedNights).isEqualTo(1)
+        assertThat(aliceLowered.reservedNights).isEqualTo(2)
+        assertThat(aliceLowered.remainingNights).isEqualTo(0)
+        assertThatThrownBy { reserve(alice,crew,today.plusDays(3)) }.isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test fun dateFreeHttpUpdatesRegisterNewSeasonAndKeepAuthorizationAndDateValidation() {
@@ -123,8 +129,8 @@ class SeasonStayIntegrationTest {
         val crew = crew(); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
         val foreignCrew = crew(); val outsider = member(foreignCrew,true)
         grant(manager,crew,alice,5); grant(manager,crew,bob,null)
-        val previous = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = previous, participantAccount = alice, requestedByAccount = alice, status = ReservationStatus.CONFIRMED))
+        val previous = days.saveAndFlush(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = previous, bookingCrew = crew, participantAccount = alice, requestedByAccount = alice, status = ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!,crew.id!!,historic.id!!,true)
         reserve(alice,crew)
         val directory = management.list(manager.id!!,crew.id!!,"버디${alice.id}",0,30)
@@ -147,18 +153,22 @@ class SeasonStayIntegrationTest {
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
     }
 
-    @Test fun bulkAssignmentSupportsManagersAndRollsBackEveryMemberOnInvalidTargetOrQuota() {
+    @Test fun bulkAssignmentSupportsManagersAndAllowsLowerQuotaWhileRollingBackInvalidTarget() {
         val crew = crew(20); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
         val membership = memberships.findAllByAccountIdAndStatus(manager.id!!,CrewMembershipStatus.ACTIVE).single()
         membership.role = CrewRole.CREW_MANAGER; memberships.saveAndFlush(membership)
         val command = SeasonPassService.PassCommand("5박권",today.minusDays(10),today.plusDays(100),5)
         assertThat(management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command)).isEqualTo(2)
         reserve(bob,crew); reserve(bob,crew,today.plusDays(2))
-        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(totalNights=1)) }.isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        assertThat(management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(name="1박권",totalNights=1))).isEqualTo(2)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(1)
+        val bobSummary = passes.summary(manager.id!!,crew.id!!,bob.id!!)
+        assertThat(bobSummary.totalNights).isEqualTo(1)
+        assertThat(bobSummary.reservedNights).isEqualTo(2)
+        assertThat(bobSummary.remainingNights).isEqualTo(0)
         val foreign = member(crew())
         assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,foreign.id!!),command.copy(totalNights=null)) }.isInstanceOf(RuntimeException::class.java)
-        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(1)
         assertThatThrownBy { management.assign(alice.id!!,crew.id!!,listOf(alice.id!!),command) }.isInstanceOf(RuntimeException::class.java)
         management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(name="풀상주권",totalNights=null))
         assertThat(passes.summary(manager.id!!,crew.id!!,bob.id!!).totalNights).isNull()
@@ -167,7 +177,7 @@ class SeasonStayIntegrationTest {
     @Test fun consentIsRequiredAndStoredAndOrdinaryMembersCannotGrantPasses() {
         val crew = crew(); val manager = member(crew,true); val member = member(crew)
         assertThatThrownBy { service.reserveMember(member.id!!, crew.id!!, today) }.hasMessageContaining("동의")
-        assertThat(days.findByCrewAndReservationDate(crew, today)).isEmpty()
+        assertThat(days.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(), today)).isEmpty()
         assertThatThrownBy { grant(member, crew, member) }.isInstanceOf(RuntimeException::class.java)
         grant(manager, crew, member)
         val booking = bookings.findById(reserve(member, crew).reservationId!!).orElseThrow()
@@ -190,8 +200,8 @@ class SeasonStayIntegrationTest {
 
     @Test fun usedReservedAndRemainingAreSeparateAndCancellationReleasesOnlyHeldNight() {
         val crew = crew(); val manager = member(crew,true); val member = member(crew); grant(manager, crew, member)
-        val old = days.saveAndFlush(ReservationDay(crew = crew, reservationDate = today.minusDays(1)))
-        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = old, participantAccount = member, requestedByAccount = member, status = ReservationStatus.CONFIRMED))
+        val old = days.saveAndFlush(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = today.minusDays(1)))
+        val historic = bookings.saveAndFlush(ReservationBooking(reservationDay = old, bookingCrew = crew, participantAccount = member, requestedByAccount = member, status = ReservationStatus.CONFIRMED))
         passes.complete(manager.id!!, crew.id!!, historic.id!!, true)
         val result = reserve(member,crew)
         val summary = passes.summary(member.id!!,crew.id!!,member.id!!)
@@ -218,7 +228,8 @@ class SeasonStayIntegrationTest {
         delivery.deliver(job.id!!); delivery.deliver(job.id!!)
         val feed = notifications.feed(next.id!!,100)
         assertThat(feed.items.count { it.type == "RESERVATION_PROMOTED" }).isEqualTo(1)
-        assertThat(feed.items.single().actionUrl).isEqualTo("?view=my_reservations")
+        assertThat(feed.items.single().actionUrl).isEqualTo("?view=my_reservations&date=${today.plusDays(1)}")
+        assertThat(feed.items.single().contextDate).isEqualTo(today.plusDays(1))
         assertThat(notifications.feed(exhausted.id!!,100).items).isEmpty()
     }
 
@@ -262,7 +273,7 @@ class SeasonStayIntegrationTest {
         service.cancelReservation(owner.id!!,crew.id!!,held.reservationId!!)
         assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isWaiting()).isTrue()
         grant(manager,crew,waiting,5)
-        val id = days.findByCrewAndReservationDate(crew,today.plusDays(1)).orElseThrow().id!!
+        val id = days.findBySeasonHouseAndReservationDate(crew.requireActiveSeasonHouse(),today.plusDays(1)).orElseThrow().id!!
         assertThat(days.promotionCandidateIds(today,0L,org.springframework.data.domain.PageRequest.of(0,50))).contains(id)
         service.reconcileWaitingDay(id)
         assertThat(bookings.findById(pending.reservationId!!).orElseThrow().isConfirmed()).isTrue()

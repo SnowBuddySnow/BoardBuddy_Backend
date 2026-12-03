@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
 
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -24,7 +25,8 @@ import java.time.LocalDateTime
 class GuestController(
     private val guestRepository: ReservationGuestRepository,
     private val phoneVerificationService: PhoneVerificationService,
-    private val authProperties: FoundationAuthProperties
+    private val authProperties: FoundationAuthProperties,
+    private val signupPolicyService: SignupPolicyService
 ) {
 
     @PostMapping("/phone-verifications")
@@ -86,6 +88,7 @@ class GuestController(
             existing.phoneVerifiedAt = verifiedAt
             return guestRepository.save(existing)
         }
+        signupPolicyService.requirePhoneAllowed(normalizedPhone)
         return guestRepository.save(
             ReservationGuest(
                 name = name,

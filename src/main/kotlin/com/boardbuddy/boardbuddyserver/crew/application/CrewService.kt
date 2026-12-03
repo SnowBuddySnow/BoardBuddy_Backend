@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerified
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
@@ -17,9 +18,11 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewRole
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplication
 import com.boardbuddy.boardbuddyserver.crew.domain.MembershipApplicationStatus
+import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.MembershipApplicationRepository
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
@@ -44,6 +47,7 @@ class CrewService(
     private val membershipRepository: CrewMembershipRepository,
     private val applicationRepository: MembershipApplicationRepository,
     private val bookingRepository: ReservationBookingRepository,
+    private val seasonHouseCrewRepository: SeasonHouseCrewRepository,
     private val clock: Clock,
     private val events: ApplicationEventPublisher
 ) {
@@ -68,7 +72,20 @@ class CrewService(
             .map { it.displayName }
             .findFirst()
             .orElse("")
-        return CrewView.from(crew, currentMembership, captainName, memberships.size, schoolVerificationEnforcementEnabled)
+        val activeLink = seasonHouseCrewRepository.findByCrewIdAndStatus(crewId, SeasonHouseCrewStatus.ACTIVE).orElse(null)
+        val shared = activeLink?.seasonHouse?.id?.let {
+            seasonHouseCrewRepository.countBySeasonHouseIdAndStatus(it, SeasonHouseCrewStatus.ACTIVE) > 1
+        } ?: false
+        return CrewView.from(
+            crew = crew,
+            membership = currentMembership,
+            captainName = captainName,
+            memberCount = memberships.size,
+            schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
+            seasonHouseId = activeLink?.seasonHouse?.id,
+            seasonHouseName = activeLink?.seasonHouse?.name,
+            seasonHouseShared = shared
+        )
     }
 
     @Transactional(readOnly = true)
@@ -225,10 +242,8 @@ class CrewService(
 
     @Transactional
     fun leaveCrew(accountId: Long, crewId: Long) {
-        val account = requireAccount(accountId)
-        val crew = requireCrew(crewId)
-        val membership = membershipRepository
-            .findByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
+        accountRepository.findForCrewJoin(accountId).orElseThrow { ResourceNotFoundException("Account not found") }
+        val membership = membershipRepository.lockActiveMember(crewId, accountId)
             .orElseThrow { ResourceNotFoundException("Active crew membership not found") }
         if (membership.role == CrewRole.CREW_CAPTAIN) {
             throw IllegalStateException("Crew captain must transfer captaincy before leaving the crew")
@@ -287,23 +302,14 @@ class CrewService(
     fun update(accountId: Long, crewId: Long, command: UpdateCrewCommand) {
         val actor = requireManagedMembership(accountId, crewId)
         val crew = actor.crew
-        val captain = actor.role == CrewRole.CREW_CAPTAIN
-        val updatedName = if (captain) firstNonBlank(command.name, command.crewName) else null
-        command.reservationWindowDays?.let { require(it in 0..366) { "Reservation window days must be 0..366" }; crew.reservationWindowDays = it }
-        if (command.reservationAlwaysOpen == true) { crew.reservationOpenDay = null; crew.reservationOpenTime = null }
-        command.seasonHouseGuestEnabled?.let { crew.seasonHouseGuestEnabled = it }
-        command.teachingEnabled?.let { crew.teachingEnabled = it }
+        require(listOf(
+            command.reservationOpenDay, command.reservationOpenTime, command.reservationOpenOffsetDays,
+            command.reservationPeriodLimitDays, command.reservationWindowDays, command.reservationAlwaysOpen,
+            command.dailyCapacity, command.capacityLimited, command.seasonHouseGuestEnabled, command.teachingEnabled
+        ).all { it == null }) { "시즌방 정책은 시즌방 설정 API에서 변경해 주세요." }
+        val updatedName = if (actor.role == CrewRole.CREW_CAPTAIN) firstNonBlank(command.name, command.crewName) else null
         command.inviteLinkAutoJoinEnabled?.let { crew.inviteLinkAutoJoinEnabled = it }
-        crew.updateSettings(
-            updatedName,
-            command.reservationOpenDay,
-            command.reservationOpenTime,
-            command.reservationOpenOffsetDays,
-            command.reservationPeriodLimitDays,
-            command.dailyCapacity,
-            command.capacityLimited,
-            command.verifiedSchoolAutoJoinEnabled
-        )
+        crew.updateCrewIdentity(updatedName, command.verifiedSchoolAutoJoinEnabled)
     }
 
     @Transactional
@@ -339,7 +345,7 @@ class CrewService(
     fun usage(accountId: Long, crewId: Long): List<UsageView> {
         requireManagedCrew(accountId, crewId)
         val counts = bookingRepository
-            .findAllByReservationDayCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
+            .findAllByBookingCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
             .filter { it.participantAccount != null }
             .groupingBy { it.participantAccount!!.id!! }
             .eachCount()
@@ -356,22 +362,55 @@ class CrewService(
     @Transactional(readOnly = true)
     fun calendar(accountId: Long, crewId: Long, date: LocalDate, includeMine: Boolean): CalendarView {
         requireCrewAccess(accountId, crewId)
-        val crew = requireCrew(crewId)
+        val link = seasonHouseCrewRepository.findByCrewIdAndStatus(crewId, SeasonHouseCrewStatus.ACTIVE).orElse(null)
+            ?: return CalendarView(emptyList(), emptyList())
+        val house = link.seasonHouse
+        val houseId = house.id!!
+        val links = seasonHouseCrewRepository.findAllBySeasonHouseIdAndStatusOrderByIdAsc(houseId, SeasonHouseCrewStatus.ACTIVE)
+        val linksByCrewId = links.associateBy { it.crew.id }
         val from = date.withDayOfMonth(1)
         val until = from.plusMonths(1)
-        val capacity = maxOf(1, crew.dailyCapacity)
-        val days = bookingRepository.countCalendarBookings(crewId, from, until, ReservationStatus.CONFIRMED)
-            .map { CalendarDayView(it.reservationDate, occupancy(it.confirmedCount, capacity)) }
-        val mine = if (includeMine) bookingRepository.findOwnCalendarBookings(
-            crewId, accountId, from, until, ReservationStatus.CANCELED
+        val capacity = maxOf(1, house.dailyCapacity)
+
+        val byCrewDate = bookingRepository
+            .countCalendarBookingsBySeasonHouseAndCrew(houseId, from, until, ReservationStatus.CONFIRMED)
+            .groupBy { it.reservationDate }
+
+        val days = bookingRepository.countCalendarBookingsBySeasonHouse(houseId, from, until, ReservationStatus.CONFIRMED)
+            .map { row ->
+                val crewCounts = byCrewDate[row.reservationDate].orEmpty().map { cc ->
+                    val crewLink = linksByCrewId[cc.crewId]
+                    CrewDayCount(
+                        crew_id = cc.crewId,
+                        short_name = crewLink?.effectiveDisplayLabel() ?: "크루",
+                        color = crewLink?.badgeColor?.name ?: "BLUE",
+                        count = cc.confirmedCount
+                    )
+                }
+                CalendarDayView(
+                    date = row.reservationDate,
+                    occupancy_status = occupancy(row.confirmedCount, capacity),
+                    confirmed_count = row.confirmedCount,
+                    crew_counts = crewCounts
+                )
+            }
+        val mine = if (includeMine) bookingRepository.findOwnCalendarBookingsBySeasonHouse(
+            houseId, accountId, from, until, ReservationStatus.CANCELED
         ).map { CalendarReservationView.from(it) } else emptyList()
-        return CalendarView(days, mine)
+        return CalendarView(
+            calendar = days,
+            my_reservations = mine,
+            season_house_id = houseId,
+            season_house_name = house.name,
+            shared = links.size > 1,
+            capacity = house.dailyCapacity
+        )
     }
 
     @Transactional(readOnly = true)
     fun myCalendar(accountId: Long, crewId: Long, date: LocalDate): MyCalendarView {
         val calendar = calendar(accountId, crewId, date, true)
-        val usageCount = bookingRepository.countByReservationDayCrewIdAndParticipantAccountIdAndStatusNot(
+        val usageCount = bookingRepository.countByBookingCrewIdAndParticipantAccountIdAndStatusNot(
             crewId, accountId, ReservationStatus.CANCELED)
         return MyCalendarView(calendar.my_reservations, usageCount)
     }
@@ -513,12 +552,15 @@ class CrewService(
         val president_name: String,
         val member_count: Int,
         val profile_image_url: String?,
-        val isCapacityLimited: Boolean,
+        @get:JsonProperty("capacityLimited") val isCapacityLimited: Boolean,
         val kusbfAssociated: Boolean,
         val seasonHouseActive: Boolean,
         val seasonHouseGuestEnabled: Boolean,
         val teachingEnabled: Boolean,
         val reservationWindowDays: Int?,
+        val seasonHouseId: Long? = null,
+        val seasonHouseName: String? = null,
+        val seasonHouseShared: Boolean = false,
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
@@ -526,8 +568,16 @@ class CrewService(
         val inviteLinkAutoJoinEnabled: Boolean = false
     ) {
         companion object {
-            fun from(crew: CoreCrew, membership: CrewMembership?, captainName: String, memberCount: Int,
-                     schoolVerificationEnforcementEnabled: Boolean = false): CrewView {
+            fun from(
+                crew: CoreCrew,
+                membership: CrewMembership?,
+                captainName: String,
+                memberCount: Int,
+                schoolVerificationEnforcementEnabled: Boolean = false,
+                seasonHouseId: Long? = crew.activeSeasonHouseLink()?.seasonHouse?.id,
+                seasonHouseName: String? = crew.activeSeasonHouseLink()?.seasonHouse?.name,
+                seasonHouseShared: Boolean = false
+            ): CrewView {
                 return CrewView(
                     crewId = crew.id,
                     crew_id = crew.id,
@@ -557,6 +607,9 @@ class CrewService(
                     seasonHouseGuestEnabled = crew.seasonHouseGuestEnabled,
                     teachingEnabled = crew.teachingEnabled,
                     reservationWindowDays = crew.reservationWindowDays,
+                    seasonHouseId = seasonHouseId,
+                    seasonHouseName = seasonHouseName,
+                    seasonHouseShared = seasonHouseShared,
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
@@ -686,9 +739,18 @@ class CrewService(
         val profile_image_url: String?
     )
 
+    data class CrewDayCount(
+        val crew_id: Long,
+        val short_name: String,
+        val color: String,
+        val count: Long
+    )
+
     data class CalendarDayView(
         val date: LocalDate,
-        val occupancy_status: String
+        val occupancy_status: String,
+        val confirmed_count: Long = 0,
+        val crew_counts: List<CrewDayCount> = emptyList()
     )
 
     data class CalendarReservationView(
@@ -715,7 +777,11 @@ class CrewService(
 
     data class CalendarView(
         val calendar: List<CalendarDayView>,
-        val my_reservations: List<CalendarReservationView>
+        val my_reservations: List<CalendarReservationView>,
+        val season_house_id: Long? = null,
+        val season_house_name: String? = null,
+        val shared: Boolean = false,
+        val capacity: Int? = null
     )
 
     data class MyCalendarView(

@@ -67,7 +67,7 @@ class NonMemberProfile(
     var updatedAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
 
-    fun maskedPhone(): String? = phoneLastDigits?.let { "010-****-$it" }
+    fun maskedPhone(): String? = phoneLastDigits?.let { "***-****-$it" }
 
     override fun publicCodePrefix(): String = "NM"
 }

@@ -27,6 +27,13 @@ class SignupPolicyController(private val service: SignupPolicyService) {
     ): ResponseEntity<ApiResponse<SignupPolicyService.Snapshot>> =
         response(service.update(accountId, type, request.enabled!!, request.version))
 
+    @PatchMapping("/api/admin/signup-policy/PHONE_070")
+    fun updatePhone070(
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: UpdateRequest
+    ): ResponseEntity<ApiResponse<SignupPolicyService.Snapshot>> =
+        response(service.updatePhone070(accountId, request.enabled!!, request.version))
+
     private fun response(policy: SignupPolicyService.Snapshot) = ResponseEntity.ok()
         .cacheControl(CacheControl.noStore())
         .body(ApiResponse.success(200, "Signup policy retrieved", policy))

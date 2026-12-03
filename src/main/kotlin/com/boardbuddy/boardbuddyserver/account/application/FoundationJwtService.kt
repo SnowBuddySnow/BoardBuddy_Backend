@@ -17,6 +17,11 @@ import javax.crypto.SecretKey
 @Service
 class FoundationJwtService(private val authProperties: FoundationAuthProperties) {
 
+    private val signingKey: SecretKey = Keys.hmacShaKeyFor(authProperties.jwt.secret!!.toByteArray(StandardCharsets.UTF_8))
+    // JwtParser is immutable/thread-safe. Build once before concurrent HTTP requests;
+    // rebuilding per request races JJWT 0.12.3's shared ServiceLoader initialization.
+    private val parser = Jwts.parser().verifyWith(signingKey).build()
+
     fun generateAccessToken(accountId: Long?): String {
         return generateToken(accountId, "access", authProperties.jwt.accessTokenExpiration)
     }
@@ -35,7 +40,7 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
             .claim("type", type)
             .issuedAt(Date.from(now))
             .expiration(Date.from(expiresAt))
-            .signWith(signingKey())
+            .signWith(signingKey)
             .compact()
     }
 
@@ -55,11 +60,7 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
 
     private fun parse(token: String): Claims {
         return try {
-            Jwts.parser()
-                .verifyWith(signingKey())
-                .build()
-                .parseSignedClaims(token)
-                .payload
+            parser.parseSignedClaims(token).payload
         } catch (ex: ExpiredJwtException) {
             throw JwtTokenExpiredException("Expired JWT token", ex)
         } catch (ex: JwtException) {
@@ -69,7 +70,4 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
         }
     }
 
-    private fun signingKey(): SecretKey {
-        return Keys.hmacShaKeyFor(authProperties.jwt.secret!!.toByteArray(StandardCharsets.UTF_8))
-    }
 }

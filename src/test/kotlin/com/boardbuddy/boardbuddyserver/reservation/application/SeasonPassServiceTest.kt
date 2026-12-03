@@ -42,6 +42,7 @@ class SeasonPassServiceTest {
     @Mock lateinit var passes: SeasonPassRepository
     @Mock lateinit var bookings: ReservationBookingRepository
     @Mock lateinit var audit: ManagerActionLogRepository
+    @Mock lateinit var days: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
     @Mock lateinit var accounts: AccountRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-20T03:00:00Z"), ZoneOffset.UTC)
@@ -71,7 +72,7 @@ class SeasonPassServiceTest {
 
     @BeforeEach
     fun setUp() {
-        service = SeasonPassService(memberships, passes, bookings, audit, accounts, fixedClock)
+        service = SeasonPassService(memberships, passes, bookings, audit, accounts, fixedClock, days)
     }
 
     @Test
@@ -101,16 +102,19 @@ class SeasonPassServiceTest {
         // Outside pass window -> false
         assertThat(service.canConfirm(5L, 11L, LocalDate.of(2027, 6, 1))).isFalse()
 
-        // Under quota -> true, at quota -> false
+        // Under quota -> true, at quota -> false, over quota -> false
         whenever(bookings.countPassCommitted(5L, 11L, pass.startsOn, pass.endsOn)).thenReturn(2L)
         assertThat(service.canConfirm(5L, 11L, LocalDate.of(2026, 12, 15))).isTrue()
 
         whenever(bookings.countPassCommitted(5L, 11L, pass.startsOn, pass.endsOn)).thenReturn(3L)
         assertThat(service.canConfirm(5L, 11L, LocalDate.of(2026, 12, 15))).isFalse()
+
+        whenever(bookings.countPassCommitted(5L, 11L, pass.startsOn, pass.endsOn)).thenReturn(5L)
+        assertThat(service.canConfirm(5L, 11L, LocalDate.of(2026, 12, 15))).isFalse()
     }
 
     @Test
-    fun updateAssignsAutomaticSeasonPeriodAfterExpiredLegacyPassAndRejectsLowerQuotaThanCommitted() {
+    fun updateAssignsAutomaticSeasonPeriodAfterExpiredLegacyPassAndAllowsLowerQuotaThanCommitted() {
         val crew = crew()
         val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
         val member = Account(id = 11L, status = AccountStatus.ACTIVE)
@@ -133,36 +137,46 @@ class SeasonPassServiceTest {
         whenever(memberships.findAllByAccountIdAndStatus(11L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(memberMembership))
         whenever(memberships.lockActiveMember(5L, 11L)).thenReturn(Optional.of(memberMembership))
-        whenever(passes.findAllByMembershipIdOrderByStartsOnDesc(100L)).thenReturn(listOf(expiredLegacyPass))
+
+        val savedPasses = mutableListOf(expiredLegacyPass)
+        whenever(passes.findAllByMembershipIdOrderByStartsOnDesc(100L))
+            .thenAnswer { savedPasses.sortedByDescending { it.startsOn } }
+        whenever(passes.saveAndFlush(any())).thenAnswer {
+            val saved = it.getArgument<SeasonPass>(0)
+            if (saved !in savedPasses) savedPasses.add(saved)
+            saved
+        }
+        whenever(accounts.getReferenceById(1L)).thenReturn(manager)
         whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31)))
             .thenReturn(4L)
+        whenever(bookings.countPassCompleted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31)))
+            .thenReturn(1L)
 
-        // Setting totalNights < committed (4) fails
-        assertThatThrownBy {
-            service.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "시즌권", totalNights = 3))
-        }.isInstanceOf(IllegalArgumentException::class.java)
-            .hasMessageContaining("이미 확정된 박수")
+        // Setting totalNights < committed (4) succeeds and clamps remainingNights to 0
+        val lowerSummary = service.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "시즌권", totalNights = 3))
 
-        // Valid date-free renewal starts the day after expiredLegacyPass (2026-11-11 .. 2027-03-31)
-        val savedCaptor = argumentCaptor<SeasonPass>()
-        whenever(passes.saveAndFlush(savedCaptor.capture())).thenAnswer { it.getArgument<SeasonPass>(0) }
-        whenever(accounts.getReferenceById(1L)).thenReturn(manager)
-        whenever(bookings.countPassCompleted(5L, 11L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 11, 10)))
-            .thenReturn(0L)
+        assertThat(lowerSummary.startsOn).isEqualTo(LocalDate.of(2026, 11, 11))
+        assertThat(lowerSummary.endsOn).isEqualTo(LocalDate.of(2027, 3, 31))
+        assertThat(lowerSummary.totalNights).isEqualTo(3)
+        assertThat(lowerSummary.usedNights).isEqualTo(1)
+        assertThat(lowerSummary.reservedNights).isEqualTo(3)
+        assertThat(lowerSummary.remainingNights).isEqualTo(0)
 
-        service.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "정규 5박권", totalNights = 5))
+        // Updating the active pass retains its window (2026-11-11 .. 2027-03-31)
+        val raisedSummary = service.update(1L, 5L, 11L, SeasonPassService.PassCommand(name = "정규 5박권", totalNights = 5))
 
-        assertThat(savedCaptor.firstValue.startsOn).isEqualTo(LocalDate.of(2026, 11, 11))
-        assertThat(savedCaptor.firstValue.endsOn).isEqualTo(LocalDate.of(2027, 3, 31))
-        assertThat(savedCaptor.firstValue.totalNights).isEqualTo(5)
-        verify(audit).save(any())
+        assertThat(raisedSummary.startsOn).isEqualTo(LocalDate.of(2026, 11, 11))
+        assertThat(raisedSummary.endsOn).isEqualTo(LocalDate.of(2027, 3, 31))
+        assertThat(raisedSummary.totalNights).isEqualTo(5)
+        assertThat(raisedSummary.remainingNights).isEqualTo(1)
+        verify(audit, org.mockito.kotlin.times(2)).save(any())
     }
 
     @Test
     fun updateAfterMarchTargetsTheComingOctoberToMarchSeason() {
         // April 10, 2027 (KST): the 2026–27 season ended on March 31, so a new pass covers 2027-10-01 .. 2028-03-31.
         val aprilService = SeasonPassService(memberships, passes, bookings, audit, accounts,
-            Clock.fixed(Instant.parse("2027-04-10T03:00:00Z"), ZoneOffset.UTC))
+            Clock.fixed(Instant.parse("2027-04-10T03:00:00Z"), ZoneOffset.UTC), days)
         val crew = crew()
         val manager = Account(id = 1L, status = AccountStatus.ACTIVE)
         val member = Account(id = 11L, status = AccountStatus.ACTIVE)
@@ -172,7 +186,6 @@ class SeasonPassServiceTest {
         whenever(memberships.findAllByAccountIdAndStatus(11L, CrewMembershipStatus.ACTIVE)).thenReturn(listOf(memberMembership))
         whenever(memberships.lockActiveMember(5L, 11L)).thenReturn(Optional.of(memberMembership))
         whenever(passes.findAllByMembershipIdOrderByStartsOnDesc(100L)).thenReturn(emptyList())
-        whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2027, 10, 1), LocalDate.of(2028, 3, 31))).thenReturn(0L)
         val savedCaptor = argumentCaptor<SeasonPass>()
         whenever(passes.saveAndFlush(savedCaptor.capture())).thenAnswer { it.getArgument<SeasonPass>(0) }
         whenever(accounts.getReferenceById(1L)).thenReturn(manager)
@@ -199,28 +212,34 @@ class SeasonPassServiceTest {
         whenever(memberships.findAllByAccountIdAndStatus(1L, CrewMembershipStatus.ACTIVE))
             .thenReturn(listOf(managerMembership))
 
-        val futureDay = ReservationDay(id = 1L, crew = crew, reservationDate = LocalDate.of(2026, 11, 20))
+        val futureDay = ReservationDay(id = 1L, seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = LocalDate.of(2026, 11, 20))
         val futureBooking = ReservationBooking(
             id = 900L,
             reservationDay = futureDay,
+            bookingCrew = crew,
             requestedByAccount = member,
             participantAccount = member,
             status = ReservationStatus.CONFIRMED
         )
+        whenever(days.findDayIdByBookingId(900L)).thenReturn(1L)
+        whenever(days.lockById(1L)).thenReturn(Optional.of(futureDay))
         whenever(bookings.lockForCompletion(900L)).thenReturn(Optional.of(futureBooking))
 
         assertThatThrownBy { service.complete(1L, 5L, 900L, true) }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("숙박일이 지난 후")
 
-        val pastDay = ReservationDay(id = 2L, crew = crew, reservationDate = LocalDate.of(2026, 11, 19))
+        val pastDay = ReservationDay(id = 2L, seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = LocalDate.of(2026, 11, 19))
         val pastBooking = ReservationBooking(
             id = 901L,
             reservationDay = pastDay,
+            bookingCrew = crew,
             requestedByAccount = member,
             participantAccount = member,
             status = ReservationStatus.CONFIRMED
         )
+        whenever(days.findDayIdByBookingId(901L)).thenReturn(2L)
+        whenever(days.lockById(2L)).thenReturn(Optional.of(pastDay))
         whenever(bookings.lockForCompletion(901L)).thenReturn(Optional.of(pastBooking))
         whenever(accounts.getReferenceById(1L)).thenReturn(manager)
 

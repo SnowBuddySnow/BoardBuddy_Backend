@@ -86,6 +86,7 @@ class BrowserJourneyIntegrationTest {
     @Autowired private lateinit var memberships: CrewMembershipRepository
     @Autowired private lateinit var invitations: CrewInvitationService
     @Autowired private lateinit var refreshTokens: RefreshTokenService
+    @Autowired private lateinit var passes: com.boardbuddy.boardbuddyserver.reservation.application.SeasonPassService
     @Autowired private lateinit var bookings: ReservationBookingRepository
     @Autowired private lateinit var jwt: FoundationJwtService
     @Autowired private lateinit var clock: Clock
@@ -112,12 +113,14 @@ class BrowserJourneyIntegrationTest {
             listOf(session(host), session(member)),
             mapOf(
                 "organizerName" to organizer.name,
+                "hostCrewName" to hostCrew.name,
                 "eventTitle" to title,
                 "eventStartsAt" to startsAt.toString(),
             )
         )
 
-        val event = events.findByOrganizerGroupId(organizer.id!!).single()
+        val event = events.findAll().single { it.createdByUserId == host.id && it.title == title }
+        assertThat(event.hostCrew?.id).isEqualTo(hostCrew.id)
         assertThat(event.title).isEqualTo(title)
         assertThat(event.startsAt).isEqualTo(startsAt)
         assertThat(event.status).isEqualTo(EventStatus.OPEN)
@@ -152,6 +155,13 @@ class BrowserJourneyIntegrationTest {
         val second = createMember("Browser waitlisted member")
         addMembership(first, crew)
         addMembership(second, crew)
+        val captain = createMember("Browser reservation captain")
+        addMembership(captain, crew, CrewRole.CREW_CAPTAIN)
+        listOf(first, second).forEach { account ->
+            passes.update(captain.id!!, crew.id!!, account.id!!,
+                com.boardbuddy.boardbuddyserver.reservation.application.SeasonPassService.PassCommand(
+                    "테스트 이용권", LocalDate.now(clock).minusDays(1), LocalDate.now(clock).plusDays(10), null))
+        }
         val date = LocalDate.now(clock).plusDays(1)
 
         runBrowserJourney(
