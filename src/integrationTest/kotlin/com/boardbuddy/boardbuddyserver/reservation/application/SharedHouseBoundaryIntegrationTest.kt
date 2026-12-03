@@ -209,6 +209,64 @@ class SharedHouseBoundaryIntegrationTest {
         val source = crews.findById(a.id!!).orElseThrow(); source.status = CrewStatus.INACTIVE; crews.saveAndFlush(source)
         assertThatThrownBy { invitation.previewPublic(invite.token) }.isInstanceOf(SeasonHouseConflictException::class.java)
     }
+    @Test fun omittedClearDisplayLabelUsesDefaultFalseAndPreservesTheExistingLabel() {
+        val f = fixture()
+        service.updateCrewLink(f.managerA.id!!, f.houseId, f.a.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(displayLabel = "기존표시"))
+        val version = service.getHouse(f.managerA.id!!, f.houseId).version
+
+        mvc.perform(put("/api/season-houses/${f.houseId}/crews/${f.a.id}")
+            .header("Authorization", token(f.managerA)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":$version,"guaranteedCapacity":1}"""))
+            .andExpect(status().isOk)
+        val saved = service.getHouse(f.managerA.id!!, f.houseId).crews.single { it.crewId == f.a.id }
+        assertThat(saved.displayLabel).isEqualTo("기존표시")
+        assertThat(saved.guaranteedCapacity).isEqualTo(1)
+    }
+
+    @Test fun currentWebPayloadsSaveOwnAndPartnerSettingsWithoutWeakeningLocalOptionPermissions() {
+        val f = fixture()
+        for (crew in listOf(f.a, f.b)) {
+            val version = service.getHouse(f.managerA.id!!, f.houseId).version
+            val localOptions = if (crew.id == f.a.id)
+                ""","teachingEnabled":true,"guestEnabled":false,"guestApprovalMode":"INVITE_REQUIRED","guestPerNightFeeKrw":12300"""
+            else ""
+            mvc.perform(put("/api/season-houses/${f.houseId}/crews/${crew.id}")
+                .header("Authorization", token(f.managerA)).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"expectedVersion":$version,"guaranteedCapacity":1,"displayLabel":"표시","clearDisplayLabel":false,"badgeColor":"EMERALD"$localOptions}"""))
+                .andExpect(status().isOk)
+        }
+        val own = service.getHouse(f.managerA.id!!, f.houseId).crews.single { it.crewId == f.a.id }
+        assertThat(own.teachingEnabled).isTrue()
+        assertThat(own.guestEnabled).isFalse()
+        assertThat(own.guestPerNightFeeKrw).isEqualTo(12300)
+        val version = service.getHouse(f.managerA.id!!, f.houseId).version
+        mvc.perform(put("/api/season-houses/${f.houseId}/crews/${f.b.id}")
+            .header("Authorization", token(f.managerA)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"expectedVersion":$version,"clearDisplayLabel":false,"guestEnabled":false}"""))
+            .andExpect(status().isForbidden)
+    }
+
+    @Test fun unreadableBodiesReturnSafeJsonErrorsAndDoNotChangeSettings() {
+        val f = fixture()
+        val before = service.getHouse(f.managerA.id!!, f.houseId)
+        for (body in listOf("""{"guaranteedCapacity":}""", """{"clearDisplayLabel":"invalid"}""", """{"clearDisplayLabel":null}""")) {
+            mvc.perform(put("/api/season-houses/${f.houseId}/crews/${f.a.id}")
+                .header("Authorization", token(f.managerA)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest)
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.message").value("Invalid request body"))
+        }
+        // Kotlin's required constructor parameters must stay required, even when defaults are supported.
+        mvc.perform(post("/api/crews/${f.a.id}/season-house")
+            .header("Authorization", token(f.managerA)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value("Invalid request body"))
+        val after = service.getHouse(f.managerA.id!!, f.houseId)
+        assertThat(after.version).isEqualTo(before.version)
+        assertThat(after.crews.single { it.crewId == f.a.id }).isEqualTo(before.crews.single { it.crewId == f.a.id })
+    }
+
     @Test fun simultaneousInvitationsForOneCrewReturnConflictRatherThanDatabase500() {
         val sourceA = crew(); val sourceB = crew()
         val ownerA = member(sourceA, true); val ownerB = member(sourceB, true)
