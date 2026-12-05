@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
@@ -75,7 +76,8 @@ class NonMemberEventService(
     private val collaboration: EventCrewCollaborationService,
     private val eventService: EventService,
     private val clock: Clock,
-    private val signupPolicyService: SignupPolicyService
+    private val signupPolicyService: SignupPolicyService,
+    private val admission: ApplicationAdmissionService? = null
 ) {
     private val random = SecureRandom()
 
@@ -110,14 +112,15 @@ class NonMemberEventService(
             paymentDeadlineAt = event.paymentDeadlineAt,
             allowNonMemberApplications = event.allowNonMemberApplications,
             registrationState = registrationState(event),
-            consentItems = items.map(::consentItemView)
+            consentItems = items.map(::consentItemView),
+            consentRevision = consentRevision(items)
         )
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun startApplyPhoneVerification(eventCode: String, phoneNumber: String): PhoneVerificationService.ChallengeStarted {
         val event = findPublicEvent(eventCode)
-        requireNonMemberApplicationsOpen(event)
+        requireNonMemberPreparationAllowed(event)
         return createPhoneChallenge(event.id!!, NonMemberPhoneChallengePurpose.EVENT_APPLY, null, phoneNumber)
     }
 
@@ -138,6 +141,18 @@ class NonMemberEventService(
             expiresInSeconds = PROOF_TTL_SECONDS,
             existingAccountDetected = existingAccount
         )
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    fun admissionStatus(eventCode: String, proofToken: String, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
+        val event = findPublicEvent(eventCode)
+        val proof = verifiedProof(proofToken, NonMemberPhoneChallengePurpose.EVENT_APPLY, event.id!!)
+        if (action != ApplicationAdmissionService.Action.LEAVE) {
+            signupPolicyService.requirePhoneAllowed(proof.normalizedPhoneNumber)
+            requireNonMemberApplicationsOpen(event)
+        }
+        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!),
+            "PHONE:${phoneHash.lookup(proof.normalizedPhoneNumber)}", action)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -205,6 +220,7 @@ class NonMemberEventService(
         if (existingParticipation != null && existingParticipation.convertedParticipant == null &&
             existingParticipation.status in EventNonMemberParticipant.ACTIVE_STATUSES
         ) {
+            admission?.completeExisting(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${phoneHash.lookup(normalizedPhone)}")
             return receiptView(existingParticipation, issueConversionToken(profile, normalizedPhone))
         }
         if (existingParticipation != null && existingParticipation.status == ParticipantStatus.REMOVED) {
@@ -212,9 +228,13 @@ class NonMemberEventService(
         }
 
         requireNonMemberApplicationsOpen(event)
+        admission?.requireTurn(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${phoneHash.lookup(normalizedPhone)}")
         requireAvailableCapacity(event)
 
         val eventItems = consentItems.findByEventIdOrderByDisplayOrderAscIdAsc(event.id!!)
+        if (command.consentRevision != null && command.consentRevision != consentRevision(eventItems)) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Event consent changed; reload and review the current questions")
+        }
         val validatedConsents = validateConsentResponses(eventItems, command.consentResponses)
 
         val initialStatus = if (event.joinPolicy == JoinPolicy.APPROVAL_REQUIRED) {
@@ -614,6 +634,10 @@ class NonMemberEventService(
         val result = mutableListOf<Pair<EventConsentItem, ConsentResponseInput>>()
         for (item in items) {
             val response = byItemId[item.id!!]
+            if (response != null && ((response.documentVersion != null && response.documentVersion != item.documentVersion) ||
+                    (response.contentHash != null && response.contentHash != item.contentHash))) {
+                throw ResponseStatusException(HttpStatus.CONFLICT, "Event consent changed; reload and review the current questions")
+            }
             if (item.responseType == ConsentResponseType.INFORMATION) {
                 if (response != null) result.add(item to response)
                 continue
@@ -650,6 +674,12 @@ class NonMemberEventService(
         val found = findPublicEvent(eventCode)
         return events.findByIdForUpdate(found.id!!)
             .orElseThrow { ResourceNotFoundException("Event not found") }
+    }
+
+    private fun requireNonMemberPreparationAllowed(event: Event) {
+        if (!event.allowNonMemberApplications || event.joinPolicy == JoinPolicy.INVITE_ONLY || registrationState(event) == "CLOSED") {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Non-member preparation is not available")
+        }
     }
 
     private fun requireNonMemberApplicationsOpen(event: Event) {
@@ -756,6 +786,10 @@ class NonMemberEventService(
         )
     }
 
+    private fun consentRevision(items: List<EventConsentItem>): String = sha256(items.joinToString("|") {
+        "${it.id}:${it.documentVersion}:${it.contentHash}:${it.required}:${it.responseType}:${it.displayOrder}"
+    })
+
     private fun consentItemView(item: EventConsentItem) = PublicConsentItem(
         id = item.id!!,
         category = item.category,
@@ -820,7 +854,8 @@ class NonMemberEventService(
         val paymentDeadlineAt: LocalDateTime?,
         val allowNonMemberApplications: Boolean,
         val registrationState: String,
-        val consentItems: List<PublicConsentItem>
+        val consentItems: List<PublicConsentItem>,
+        val consentRevision: String? = null
     )
 
     data class PhoneVerifiedResult(
@@ -832,7 +867,9 @@ class NonMemberEventService(
     data class ConsentResponseInput(
         val consentItemId: Long,
         val agreed: Boolean? = null,
-        val responseText: String? = null
+        val responseText: String? = null,
+        val documentVersion: Int? = null,
+        val contentHash: String? = null
     )
 
     data class ApplyCommand(
@@ -844,7 +881,8 @@ class NonMemberEventService(
         val crewName: String,
         val privacyAccepted: Boolean,
         val privacyVersion: Int,
-        val consentResponses: List<ConsentResponseInput>
+        val consentResponses: List<ConsentResponseInput>,
+        val consentRevision: String? = null
     )
 
     data class ConsentSummary(

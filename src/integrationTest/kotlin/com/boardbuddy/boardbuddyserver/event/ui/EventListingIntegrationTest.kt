@@ -100,4 +100,31 @@ class EventListingIntegrationTest {
         }
         mvc.perform(get("/api/events/page")).andExpect(status().isUnauthorized)
     }
+    @Test fun `anonymous listing filters before paging and exposes only public summaries`() {
+        account(); val hosts = group()
+        val visible = event(hosts).also { it.startsAt = LocalDateTime.now().plusYears(10); it.allowNonMemberApplications = true }
+        event(hosts, VisibilityType.LINK_ONLY).startsAt = visible.startsAt
+        event(hosts, VisibilityType.CREW_LIMITED).startsAt = visible.startsAt
+        event(hosts, VisibilityType.INVITE_ONLY).startsAt = visible.startsAt
+        event(hosts).also { it.status = EventStatus.DRAFT; it.startsAt = visible.startsAt }
+        event(hosts).startsAt = LocalDateTime.now().minusYears(1)
+        event(hosts).also { it.parentEvent = visible; it.startsAt = visible.startsAt }
+        em.flush(); em.clear()
+        val statistics = emf.unwrap(SessionFactory::class.java).statistics
+        statistics.clear()
+        val result = mvc.perform(get("/api/public/events?size=1")).andExpect(status().isOk).andReturn()
+        val data = json.readTree(result.response.contentAsString).path("data")
+        assertThat(data.path("items").size()).isEqualTo(1)
+        assertThat(data.path("items")[0].path("eventCode").asString()).isEqualTo(visible.publicCode)
+        assertThat(data.path("hasNext").asBoolean()).isFalse()
+        assertThat(statistics.prepareStatementCount).isLessThanOrEqualTo(5)
+        for (privateField in listOf("chatUrl", "bankAccountNumber", "phoneNumber", "createdByUserId", "consentItems")) {
+            assertThat(data.path("items")[0].has(privateField)).isFalse()
+        }
+        assertThat(result.response.getHeader("Cache-Control")).contains("no-store")
+        for (parameters in listOf("size=0", "size=31", "page=-1")) {
+            mvc.perform(get("/api/public/events?$parameters")).andExpect(status().isBadRequest)
+        }
+    }
+
 }
