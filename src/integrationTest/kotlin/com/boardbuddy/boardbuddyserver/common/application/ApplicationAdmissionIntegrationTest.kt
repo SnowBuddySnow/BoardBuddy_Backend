@@ -106,6 +106,17 @@ class ApplicationAdmissionIntegrationTest {
         assertThat(queue.update("$scope:other", "outsider", join).status).isEqualTo("ADMITTED")
     }
 
+    @Test fun `completion hands the turn over immediately and the next applicants poll faster`() {
+        val scope = UUID.randomUUID().toString()
+        queue.update(scope, "head", join)
+        assertThat(queue.update(scope, "second", join).pollAfterMs).isEqualTo(500L)
+        (3..5).forEach { assertThat(queue.update(scope, "p$it", join).pollAfterMs).isEqualTo(1000L) }
+        assertThat(queue.update(scope, "p6", join).pollAfterMs).isEqualTo(2000L)
+        tx.executeWithoutResult { queue.requireTurn(scope, "head") }
+        val promoted = jdbc.queryForObject("SELECT principal_key FROM application_admission_entries WHERE scope_key=? AND status='ADMITTED'", String::class.java, scope)
+        assertThat(promoted).isEqualTo("second")
+    }
+
     @Test fun `event API gates direct joins and final capacity while retries remain idempotent`() {
         val ids = tx.execute {
             val first = Account(status = AccountStatus.ACTIVE).also(em::persist)

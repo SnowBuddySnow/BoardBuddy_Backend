@@ -42,11 +42,13 @@ class EventGuestApplicationService(
 ) {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun admissionStatus(linkToken: String, proofToken: String, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
-        val (link, event) = verification.applicationLink(linkToken)
+        val (link, event) = verification.applicationLinkForQueue(linkToken)
         val proof = verification.verifiedProof(proofToken)
         if (proof.eventId != event.id || proof.linkRevision != link.revision || proof.applicationNumber != null) throw invalidAccess()
         if (action != ApplicationAdmissionService.Action.LEAVE) verification.requirePublicApplicationsOpen(event)
-        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${proof.phoneFingerprint}", action)
+        val view = checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${proof.phoneFingerprint}", action)
+        if (view.status in ApplicationAdmissionService.LIVE) verification.keepProofAlive(proof, link)
+        return view
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

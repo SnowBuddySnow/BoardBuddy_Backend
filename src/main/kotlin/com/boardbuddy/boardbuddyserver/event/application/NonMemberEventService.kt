@@ -151,8 +151,14 @@ class NonMemberEventService(
             signupPolicyService.requirePhoneAllowed(proof.normalizedPhoneNumber)
             requireNonMemberApplicationsOpen(event)
         }
-        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!),
+        val view = checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!),
             "PHONE:${phoneHash.lookup(proof.normalizedPhoneNumber)}", action)
+        // A long queue must not outlast the proof of someone who is actively waiting.
+        if (view.status in ApplicationAdmissionService.LIVE) {
+            val extended = now().plusSeconds(PROOF_TTL_SECONDS)
+            if (proof.proofExpiresAt!!.isBefore(extended)) proof.proofExpiresAt = extended
+        }
+        return view
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

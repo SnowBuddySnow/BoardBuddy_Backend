@@ -47,7 +47,7 @@ class ApplicationAdmissionService(private val jdbc: JdbcTemplate, private val cl
             "SELECT COUNT(*) FROM application_admission_entries WHERE scope_key=? AND status IN ('WAITING','ADMITTED') AND sequence_number<=?",
             Long::class.java, scope, entry.sequence
         ) else null
-        return View(entry.status, entry.sequence, position, entry.lease)
+        return View(entry.status, entry.sequence, position, entry.lease, pollAfter(entry.status, position))
     }
 
     /**
@@ -61,12 +61,15 @@ class ApplicationAdmissionService(private val jdbc: JdbcTemplate, private val cl
             throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Application queue: wait for your turn")
         }
         jdbc.update("UPDATE application_admission_entries SET status='COMPLETED', lease_until=NULL WHERE scope_key=? AND principal_key=?", scope, principal)
+        // Hand the turn over in the same commit so the next applicant does not wait for a poll.
+        advance(scope, clock.millis())
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     fun completeExisting(scope: String, principal: String) {
         lock(scope)
         jdbc.update("UPDATE application_admission_entries SET status='COMPLETED', lease_until=NULL WHERE scope_key=? AND principal_key=? AND status IN ('WAITING','ADMITTED')", scope, principal)
+        advance(scope, clock.millis())
     }
 
     private fun lock(scope: String) {
@@ -107,7 +110,13 @@ class ApplicationAdmissionService(private val jdbc: JdbcTemplate, private val cl
     ).firstOrNull()
 
     companion object {
-        private val LIVE = setOf("WAITING", "ADMITTED")
+        val LIVE = setOf("WAITING", "ADMITTED")
+        /** The next applicants poll faster so a single lease turns over in well under a second. */
+        fun pollAfter(status: String, position: Long?): Long = when {
+            status == "WAITING" && position != null && position <= 2 -> 500L
+            status == "WAITING" && position != null && position <= 5 -> 1000L
+            else -> 2000L
+        }
         const val LEASE_MS = 30_000L
         const val WAITING_IDLE_MS = 120_000L
         const val RETENTION_MS = 86_400_000L
