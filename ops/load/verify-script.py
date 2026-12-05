@@ -74,6 +74,34 @@ class ScriptContractTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertEqual(self.requests, [])
 
+    def inspect_k6(self, origin, target_env="staging"):
+        # `k6 inspect` runs only the init code (the target guard); it never sends a request.
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.directory.name,
+            "BASE_URL": origin, "CONFIRM_TARGET": origin, "TARGET_ENV": target_env,
+            "CREW_ID": "7", "RESERVATION_DATE": "2099-01-01", "USERS_FILE": str(self.users), "MODE": "smoke"}
+        return subprocess.run([K6, "inspect", str(SCRIPT)], env=env, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+
+    def test_configured_staging_api_origin_is_accepted(self):
+        result = self.inspect_k6("https://api-stg.boardbuddy.kr")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(self.requests, [])
+
+    def test_production_lookalike_and_http_staging_origins_are_refused(self):
+        for origin, target_env in [
+            ("https://api.boardbuddy.kr", "staging"),
+            ("https://api-stg.boardbuddy.kr.example.com", "staging"),
+            ("https://api-stgx.boardbuddy.kr", "staging"),
+            ("https://xapi-stg.boardbuddy.kr", "staging"),
+            ("http://api-stg.boardbuddy.kr", "staging"),
+            ("https://api-stg.boardbuddy.kr", "local"),
+        ]:
+            with self.subTest(origin=origin, target_env=target_env):
+                result = self.inspect_k6(origin, target_env)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("Only loopback local or HTTPS stg/staging hosts are supported", result.stdout)
+        self.assertEqual(self.requests, [])
+
     def test_userinfo_cannot_disguise_a_production_host(self):
         result = self.run_k6(BASE_URL="https://stg.example.com@api.example.com", CONFIRM_TARGET="https://stg.example.com@api.example.com", TARGET_ENV="staging")
         self.assertNotEqual(result.returncode, 0, result.stdout)

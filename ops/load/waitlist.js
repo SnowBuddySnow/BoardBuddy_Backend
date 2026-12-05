@@ -19,7 +19,11 @@ const origin = /^(https?):\/\/([^/?#]+)$/.exec(base);
 if (!origin || origin[2].includes('@') || __ENV.CONFIRM_TARGET !== base) throw new Error('Set BASE_URL and matching CONFIRM_TARGET origin');
 const host = origin[2].replace(/:\d+$/, '');
 const local = ['127.0.0.1', 'localhost', '[::1]'].includes(host);
-const staging = /(^|\.)(stg|staging)[.-]/.test(host) && origin[1] === 'https';
+// The configured staging API origin (ops/deploy STG host, CI PUBLIC_API_URL) is matched exactly;
+// other hosts still need a leading stg/staging label. HTTPS only, so production and lookalikes such
+// as api-stg.boardbuddy.kr.example.com or http:// origins stay refused.
+const STAGING_API_HOSTS = ['api-stg.boardbuddy.kr'];
+const staging = origin[1] === 'https' && (STAGING_API_HOSTS.includes(host) || /(^|\.)(stg|staging)[.-]/.test(host));
 if (!(local && __ENV.TARGET_ENV === 'local') && !(staging && __ENV.TARGET_ENV === 'staging')) {
   throw new Error('Only loopback local or HTTPS stg/staging hosts are supported');
 }
