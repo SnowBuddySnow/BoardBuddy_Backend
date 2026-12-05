@@ -95,9 +95,9 @@ class ReservationAndGuestApiIntegrationTest {
 
     private fun bearer(account: Account): String = "Bearer ${jwtService.generateAccessToken(account.id)}"
 
-    private fun createAccount(name: String): Account {
+    private fun createAccount(name: String, gender: ProfileGender = ProfileGender.MALE): Account {
         val account = accountRepository.save(Account(status = AccountStatus.ACTIVE))
-        profileRepository.save(AccountProfile(account = account, displayName = name, gender = ProfileGender.MALE))
+        profileRepository.save(AccountProfile(account = account, displayName = name, gender = gender))
         return account
     }
 
@@ -137,7 +137,7 @@ class ReservationAndGuestApiIntegrationTest {
     @Test
     fun reservationCapacityWaitlistPromotionTeachingAndManagementFlow() {
         val captain = createAccount("Captain")
-        val applicants = listOf(createAccount("Member One"), createAccount("Member Two"))
+        val applicants = listOf(createAccount("Member One"), createAccount("Member Two", ProfileGender.FEMALE))
 
         val crew = crewRepository.save(
             CoreCrew(
@@ -201,6 +201,26 @@ class ReservationAndGuestApiIntegrationTest {
         assertThat(replayResult.path("success").asBoolean()).isTrue()
         assertThat(replayResult.path("reservationId").asLong()).isEqualTo(waitlistedId)
         assertThat(replayResult.path("waitlistPosition").asInt()).isEqualTo(1)
+
+        // Both calendar APIs use the participant's profile, including when another member views it.
+        for (suffix in listOf("days/$targetDate", "days")) {
+            val response = mockMvc.perform(
+                get("/api/crews/${crew.id}/reservations/$suffix")
+                    .param("from", targetDate.toString()).param("to", targetDate.toString())
+                    .header("Authorization", bearer(captain))
+            ).andExpect(status().isOk).andReturn().response
+            val data = objectMapper.readTree(response.contentAsString).path("data")
+            val day = if (suffix == "days") data.path(0) else data
+            assertThat(day.path("bookable").asBoolean()).isTrue()
+            assertThat(day.path("cancellable").asBoolean()).isTrue()
+            assertThat(day.path("opensAt").isNull).isTrue()
+            assertThat(day.path("unavailableReason").isNull).isTrue()
+            val reservations = day.path("reservations").associateBy { it.path("participantAccountId").asLong() }
+            assertThat(reservations[applicants[0].id]!!.path("participantName").stringValue()).isEqualTo("Member One")
+            assertThat(reservations[applicants[0].id]!!.path("participantGender").stringValue()).isEqualTo("MALE")
+            assertThat(reservations[applicants[1].id]!!.path("participantName").stringValue()).isEqualTo("Member Two")
+            assertThat(reservations[applicants[1].id]!!.path("participantGender").stringValue()).isEqualTo("FEMALE")
+        }
 
         mockMvc.perform(
             post("/api/crews/${crew.id}/reservations/$confirmedId/teaching")

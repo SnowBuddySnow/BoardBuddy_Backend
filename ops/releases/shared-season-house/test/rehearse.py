@@ -16,7 +16,28 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 
 
-def rehearse(atlas, docker):
+def production_baseline(ddl):
+    """The PROD deployed schema (041da8a) predates season_house_policies.window_count_version."""
+    ddl = re.sub(r"  `window_count_version` int[^\n]*\n", '', ddl)
+    ddl = re.sub(r"  CONSTRAINT `chk_shp_window_version`[^\n]*\n", '', ddl)
+    return ddl
+
+
+def production_seed(seed):
+    """Drop window_count_version from the synthetic legacy policy rows (the 10th value of each)."""
+    seed = seed.replace('booking_window_days,window_count_version,', 'booking_window_days,')
+
+    def row(match):
+        values = match.group(0).split(',')
+        del values[9]
+        return ','.join(values)
+
+    seed = re.sub(r'(?m)^ \((?:10|20),[^\n]*', row, seed)
+    assert 'window_count_version' not in seed
+    return seed
+
+
+def rehearse(atlas, docker, legacy_ddl=None, production=False):
     password = secrets.token_hex(24) if docker else os.environ['BOARD_BUDDY_TEST_MYSQL_PASSWORD']
     container = 'bb-shared-rehearsal-' + uuid.uuid4().hex[:12]
     created = []
@@ -65,9 +86,28 @@ def rehearse(atlas, docker):
             created.append(name)
         db_url = f'mysql://root:{password}@127.0.0.1:{port}/{database}'
         dev_url = f'mysql://root:{password}@127.0.0.1:{port}/{dev}'
-        sql('\n'.join(p.read_text() for p in sorted((HERE / 'legacy-schema').glob('*.sql'))), database)
-        sql((HERE / 'seed.sql').read_text(), database)
-        tables = ['accounts', 'crews', 'crew_memberships', 'member_season_passes', 'reservation_days', 'reservations', 'guests', 'stay_charges', 'crew_member_manager_notes']
+        legacy_sql = legacy_ddl.read_text() if legacy_ddl else '\n'.join(
+            p.read_text() for p in sorted((HERE / 'legacy-schema').glob('*.sql')))
+        if production:
+            assert not legacy_ddl, 'The production baseline is derived from the committed fixtures'
+            legacy_sql = production_baseline(legacy_sql)
+            assert 'window_count_version' not in legacy_sql[legacy_sql.index('CREATE TABLE `season_house_policies`'):].split(') ENGINE', 1)[0]
+        if legacy_ddl and re.search(r'(?mi)^\s*(INSERT|REPLACE|UPDATE|DELETE|LOAD|USE|GRANT|CREATE\s+(DATABASE|USER)|ALTER\s+USER|DROP\s+DATABASE)\b', legacy_sql):
+            raise ValueError('The legacy DDL input must contain schema only, never row data or database selection')
+        sql(legacy_sql, database)
+        artifacts = REPO / 'build/releases/shared-season-house' / ('production-baseline' if production else 'staging-baseline')
+        artifacts.mkdir(parents=True, exist_ok=True)
+        if legacy_ddl:
+            plan = run([str(atlas), 'schema', 'apply', '--env', 'deploy', '--url', db_url,
+                        '--dev-url', dev_url, '--to', 'file://' + str(HERE / 'legacy-schema'), '--dry-run'])
+            (artifacts / 'legacy-baseline-plan.sql').write_text(plan)
+            assert 'Planning migration statements' not in plan, 'Actual legacy DDL differs from the rehearsed baseline'
+        seed = (HERE / 'seed.sql').read_text()
+        sql(production_seed(seed) if production else seed, database)
+        # Rows without the column keep the pre-existing N+1-dates meaning, which is version 1.
+        expected_version = 1 if production else 2
+        changed_version = 2 if production else 1
+        tables = ['accounts', 'crews', 'crew_memberships', 'member_season_passes', 'reservation_days', 'reservations', 'guests', 'stay_charges', 'crew_member_manager_notes', 'notification_messages']
         columns = {table: sql(f'SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name="{table}" ORDER BY ordinal_position;', database).splitlines() for table in tables}
         columns['reservation_days'].remove('crew_id')
 
@@ -75,8 +115,6 @@ def rehearse(atlas, docker):
             return {table: sql('SELECT ' + ','.join(f'`{c}`' for c in names) + f' FROM `{table}` ORDER BY id;', database) for table, names in columns.items()}
 
         before = snapshot()
-        artifacts = REPO / 'build/releases/shared-season-house'
-        artifacts.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='bb-shared-expand-') as temporary:
             spec = importlib.util.spec_from_file_location('shared_expand', HERE.parent / 'expand.py')
             module = importlib.util.module_from_spec(spec)
@@ -106,12 +144,30 @@ def rehearse(atlas, docker):
             sql((HERE.parent / 'backfill.sql').read_text(), database)
             assert valid(), 'Backfill verification failed'
             assert snapshot() == before, 'Backfill changed reservation history, timestamps, passes, charges or notes'
+            assert sql('SELECT COUNT(*) FROM season_house_crews WHERE crew_id IN (30,40);', database) == '0', 'Unconfigured crews must remain unconfigured'
+            # Missing policies for historical stays are unsafe regardless of crew status.
+            for crew_id in [30, 40]:
+                sql(f"INSERT INTO reservation_days(id,crew_id,reservation_date) VALUES(402,{crew_id},'2026-12-21');", database)
+                assert 'reservation_crews_without_policy\t1' in sql(verify, database)
+                assert not valid(), 'A reservation crew with no legacy policy must block contract'
+                sql('DELETE FROM reservation_days WHERE id=402;', database)
+                assert valid()
+            # Hosts may have no old announcement table; populated retained tables must stop contract.
+            assert sql('SELECT COUNT(*) FROM stay_announcements;', database) == '0'
+            sql('DROP TABLE stay_announcements;', database)
+            assert valid(), 'An absent legacy announcement table is supported'
+            sql((HERE / 'legacy-schema/60_stay_announcements.sql').read_text(), database)
+            sql("INSERT INTO stay_announcements(id,crew_id,stay_date,request_key,notification_id) VALUES(901,10,'2026-12-20','legacy-request',900);", database)
+            assert 'unmigrated_legacy_stay_announcements\t1' in sql(verify, database)
+            assert not valid(), 'Nonempty legacy announcements require a separate preservation decision'
+            sql('DELETE FROM stay_announcements WHERE id=901;', database)
+            assert valid()
             # A partial mapping is repaired on retry; pre-existing mismatches never silently pass.
             sql('UPDATE reservations SET booking_crew_id=NULL,updated_at=updated_at WHERE id=501;', database)
             assert not valid()
             sql((HERE.parent / 'backfill.sql').read_text(), database)
             assert valid()
-            sql('UPDATE season_houses SET window_count_version=1 WHERE public_code="SH000000010";', database)
+            sql(f'UPDATE season_houses SET window_count_version={changed_version} WHERE public_code="SH000000010";', database)
             assert not valid(), 'Changed window semantics must be rejected'
             sql('UPDATE season_houses h JOIN season_house_policies p ON h.public_code=CONCAT("SH",LPAD(p.crew_id,9,"0")) SET h.window_count_version=p.window_count_version,h.updated_at=p.updated_at;', database)
             assert valid()
@@ -120,10 +176,11 @@ def rehearse(atlas, docker):
             apply(REPO / 'src/main/resources/db/schema', 'contract')
             assert snapshot() == before, 'Contract changed retained data'
             assert sql('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name="season_house_policies";', database) == '0'
+            assert sql('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name="stay_announcements";', database) == '0'
             assert sql('SELECT COUNT(*) FROM reservation_days WHERE season_house_id IS NULL;', database) == '0'
             assert sql('SELECT COUNT(*) FROM reservations WHERE booking_crew_id IS NULL;', database) == '0'
-            assert sql('SELECT booking_window_days,window_count_version FROM season_houses WHERE public_code="SH000000010";', database) == '7\t2'
-        print('PASS: legacy -> additive expand -> backfill/retry/mismatch detection -> contract/convergence; reservation IDs/history, timestamps, passes, paid charges and notes preserved.')
+            assert sql('SELECT booking_window_days,window_count_version FROM season_houses WHERE public_code="SH000000010";', database) == f'7\t{expected_version}'
+        print(('PASS (production baseline 041da8a): ' if production else 'PASS: ') + 'legacy -> additive expand -> backfill/retry/mismatch detection -> contract/convergence; reservation IDs/history, timestamps, passes, paid charges and notes preserved.')
     finally:
         if docker:
             subprocess.run(['docker', 'rm', '-f', container], capture_output=True)
@@ -135,6 +192,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--atlas', type=Path, required=True)
     parser.add_argument('--docker', action='store_true', help='Start a private MySQL 8.4.10 container (CI)')
+    parser.add_argument('--baseline', choices=['staging', 'production'], default='staging',
+                        help='production rehearses the deployed 041da8a schema that lacks window_count_version')
+    parser.add_argument('--legacy-ddl', type=Path, help='Rehearse a read-only schema-only inspection against the committed baseline')
     args = parser.parse_args()
     os.chdir(REPO)
-    rehearse(args.atlas.resolve(), args.docker)
+    rehearse(args.atlas.resolve(), args.docker, args.legacy_ddl, args.baseline == 'production')

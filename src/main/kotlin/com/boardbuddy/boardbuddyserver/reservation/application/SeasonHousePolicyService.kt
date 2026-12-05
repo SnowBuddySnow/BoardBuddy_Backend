@@ -36,6 +36,8 @@ class SeasonHousePolicyService(
             openOffsetDays = command.openOffsetDays ?: saved.openOffsetDays,
             bookingWindowDays = if (command.bookingWindowDays == 367 && saved.effectiveBookingWindowDays() == 367) 366 else command.bookingWindowDays ?: saved.effectiveBookingWindowDays(),
             windowCountVersion = if (command.bookingWindowDays == 367 && saved.effectiveBookingWindowDays() == 367) 1 else 2,
+            cancelCutoffMode = command.cancelCutoffMode ?: saved.cancelCutoffMode,
+            cancelCutoffDayOfWeek = command.cancelCutoffDayOfWeek ?: saved.cancelCutoffDayOfWeek,
             cancelCutoffDayOffset = command.cancelCutoffDayOffset ?: saved.cancelCutoffDayOffset,
             cancelCutoffTimeKst = command.cancelCutoffTimeKst ?: saved.cancelCutoffTimeKst
         )

@@ -1,5 +1,15 @@
 -- Run while writes remain paused. Every result must be 0; otherwise STOP before contract.
-SELECT 'active_crews_without_policy', COUNT(*) FROM crews c LEFT JOIN season_house_policies p ON p.crew_id=c.id WHERE c.status='ACTIVE' AND p.crew_id IS NULL;
+-- Crews without a season house are valid; every legacy reservation day still needs a policy.
+SELECT 'reservation_crews_without_policy', COUNT(DISTINCT d.crew_id) FROM reservation_days d LEFT JOIN season_house_policies p ON p.crew_id=d.crew_id WHERE p.crew_id IS NULL;
+-- Some deployments retain this earlier table. Never contract away unreviewed announcement data.
+SET @legacy_announcement_check = IF(
+ (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='stay_announcements') > 0,
+ 'SELECT ''unmigrated_legacy_stay_announcements'', COUNT(*) FROM stay_announcements',
+ 'SELECT ''unmigrated_legacy_stay_announcements'', 0'
+);
+PREPARE legacy_announcement_check FROM @legacy_announcement_check;
+EXECUTE legacy_announcement_check;
+DEALLOCATE PREPARE legacy_announcement_check;
 SELECT 'unrepresentable_crew_ids', COUNT(*) FROM season_house_policies WHERE crew_id > 999999999;
 SELECT 'house_count_difference', ABS((SELECT COUNT(*) FROM season_house_policies)-(SELECT COUNT(*) FROM season_houses));
 SELECT 'link_count_difference', ABS((SELECT COUNT(*) FROM season_house_policies)-(SELECT COUNT(*) FROM season_house_crews));

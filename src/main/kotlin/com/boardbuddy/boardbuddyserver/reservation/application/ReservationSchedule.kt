@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -31,6 +32,8 @@ object ReservationSchedule {
     fun availability(house: SeasonHouse, date: LocalDate, now: LocalDateTime): Triple<Boolean, LocalDateTime?, String?> {
         if (!house.active) return Triple(false, null, "CREW_CLOSED")
         if (date < now.toLocalDate()) return Triple(false, null, "PAST_DATE")
+        if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD &&
+            !now.isBefore(house.cancelCutoffDateTimeKst(date))) return Triple(false, null, "BOOKING_CLOSED")
         if (window(house, now).contains(date)) return Triple(true, null, null)
         val day = house.openDayOfWeek
         val time = house.openTimeKst
@@ -46,6 +49,11 @@ object ReservationSchedule {
         val range = cycle(house, candidate, candidate.toLocalDate().plusDays(house.openOffsetDays.toLong()))
         return if (range.contains(date)) Triple(false, candidate, "NOT_OPEN_YET") else Triple(false, null, "OUTSIDE_WINDOW")
     }
+
+    /** In BOOKING_PERIOD mode, opening, closing and date bounds are shared by both actions. */
+    fun cancellationAllowed(house: SeasonHouse, date: LocalDate, now: LocalDateTime): Boolean =
+        if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD) availability(house, date, now).first
+        else now.isBefore(house.cancelCutoffDateTimeKst(date))
 
     private fun cycle(house: SeasonHouse, open: LocalDateTime?, start: LocalDate) = Window(
         open, start, if (house.effectiveBookingWindowDays() <= 0) null else start.plusDays(house.effectiveBookingWindowDays().toLong() - 1)

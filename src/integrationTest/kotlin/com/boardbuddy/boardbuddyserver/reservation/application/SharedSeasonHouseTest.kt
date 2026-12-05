@@ -22,6 +22,8 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseInvitation
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationAccountTargetRepository
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.NotificationMessageRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeKind
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
@@ -90,6 +92,7 @@ class SharedSeasonHouseTest {
     @Resource lateinit var reservationBookingRepository: ReservationBookingRepository
     @Resource lateinit var notificationMessageRepository: NotificationMessageRepository
     @Resource lateinit var notificationTargetRepository: NotificationAccountTargetRepository
+    @Resource lateinit var transactionManager: PlatformTransactionManager
 
     private val stayDate: LocalDate = LocalDate.of(2026, 6, 5)
 
@@ -486,6 +489,63 @@ class SharedSeasonHouseTest {
         val failure = outcomes.single { it.isFailure }.exceptionOrNull()
         assertThat(failure).isInstanceOfSatisfying(SeasonHouseConflictException::class.java) { ex ->
             assertThat(ex.code).isEqualTo("INVITATION_USED")
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun acceptWaitsForAnInFlightBookingAndThenRefusesToDeactivateTheHouseItAttachedTo() {
+        val host = saveCrew("교체경쟁호스트", 12)
+        val joining = saveCrew("교체경쟁합류", 6)
+        val hostManager = saveMember(host, "호스트운영", CrewRole.CREW_CAPTAIN)
+        val joiningManager = saveMember(joining, "합류운영", CrewRole.CREW_CAPTAIN)
+        val participant = saveMember(joining, "합류부원")
+        val hostHouseId = seasonHouseService.requireActiveLinkForCrew(host.id!!).seasonHouse.id!!
+        val oldHouse = seasonHouseService.requireActiveLinkForCrew(joining.id!!).seasonHouse
+        val invite = invitationService.create(hostManager.id!!, hostHouseId, proposedGuaranteedCapacity = 2)
+
+        val locked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val attempted = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            // Same lock reserveOnce takes first; the booking is uncommitted while accept starts.
+            val booking = pool.submit {
+                TransactionTemplate(transactionManager).executeWithoutResult {
+                    seasonHouseCrewRepository.lockActiveForCrewId(joining.id!!).orElseThrow()
+                    val day = reservationDayRepository.saveAndFlush(ReservationDay(seasonHouse = oldHouse, reservationDate = stayDate))
+                    reservationBookingRepository.saveAndFlush(
+                        ReservationBooking(
+                            reservationDay = day,
+                            bookingCrew = joining,
+                            participantAccount = participant,
+                            requestedByAccount = participant,
+                            status = ReservationStatus.CONFIRMED
+                        )
+                    )
+                    locked.countDown()
+                    check(release.await(15, TimeUnit.SECONDS))
+                }
+            }
+            assertThat(locked.await(15, TimeUnit.SECONDS)).isTrue()
+            val accept = pool.submit(Callable {
+                attempted.countDown()
+                runCatching { invitationService.accept(joiningManager.id!!, invite.token, replaceEmptyExisting = true) }
+            })
+            assertThat(attempted.await(15, TimeUnit.SECONDS)).isTrue()
+            Thread.sleep(500) // let accept reach the link lock and count bookings (pre-fix: before the commit)
+            release.countDown()
+            booking.get(15, TimeUnit.SECONDS)
+
+            val failure = accept.get(30, TimeUnit.SECONDS).exceptionOrNull()
+            assertThat(failure).isInstanceOfSatisfying(SeasonHouseConflictException::class.java) { ex ->
+                assertThat(ex.code).isEqualTo("EXISTING_HOUSE_HAS_UPCOMING_BOOKINGS")
+            }
+            assertThat(seasonHouseRepository.findById(oldHouse.id!!).orElseThrow().active).isTrue()
+            assertThat(seasonHouseService.requireActiveLinkForCrew(joining.id!!).seasonHouse.id).isEqualTo(oldHouse.id)
+        } finally {
+            release.countDown()
+            pool.shutdownNow()
         }
     }
 

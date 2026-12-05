@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
 import com.boardbuddy.boardbuddyserver.account.application.InvalidPhoneVerificationCodeException
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
@@ -52,6 +53,7 @@ class EventGuestVerificationService(
     private val sender: PhoneVerificationSender,
     private val authProperties: FoundationAuthProperties,
     private val clock: Clock,
+    private val signupPolicyService: SignupPolicyService,
     transactionManager: PlatformTransactionManager,
     @Value("\${boardbuddy.features.event-guest-verification-enabled:false}") private val enabled: Boolean
 ) {
@@ -121,7 +123,10 @@ class EventGuestVerificationService(
         val challenge = checkNotNull(reserveChallenge.execute {
             val scope = verificationScope(linkToken, receiptCode)
             val now = now()
-            if (scope.applicationNumber == null) requireOpen(scope.event, now)
+            if (scope.applicationNumber == null) {
+                signupPolicyService.requirePhoneAllowed(phone)
+                requireOpen(scope.event, now)
+            }
             else if (scope.recordedFingerprint != normalizedHash) throw unavailableLink()
             phones.lockIdentity(normalizedHash, phone.takeLast(4))
             if (challenges.countByPhoneFingerprintAndCreatedAtAfter(normalizedHash, now.minusDays(1)) >= config.maxRequestsPerDay ||

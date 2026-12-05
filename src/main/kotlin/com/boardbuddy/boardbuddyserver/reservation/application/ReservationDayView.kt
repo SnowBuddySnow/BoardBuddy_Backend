@@ -26,6 +26,7 @@ data class ReservationDayView(
     val crewSummaries: List<CrewDaySummary> = emptyList(),
     val reservations: List<ReservationBookingView>,
     val bookable: Boolean = false,
+    val cancellable: Boolean? = null,
     val opensAt: LocalDateTime? = null,
     val unavailableReason: String? = null
 ) {
@@ -117,6 +118,7 @@ data class ReservationDayView(
         val memberRole: String? = null,
         val teachingRequested: Boolean = false,
         val participantName: String? = null,
+        val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: StayChargeStatus? = null,
         val settlementUpdatedAt: LocalDateTime? = null

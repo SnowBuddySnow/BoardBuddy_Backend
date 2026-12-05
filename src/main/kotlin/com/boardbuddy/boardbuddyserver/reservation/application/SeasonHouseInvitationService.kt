@@ -250,8 +250,9 @@ class SeasonHouseInvitationService(
             throw SeasonHouseConflictException("이미 이 시즌방에 연결된 크루입니다.", code = "ALREADY_CONNECTED")
         }
 
-        // Handle caller crew's existing active season house link
-        val currentLink = seasonHouseService.findActiveLinkForCrew(joiningCrew.id!!)
+        // Handle caller crew's existing active season house link. Booking holds this link lock, so take it
+        // before counting upcoming bookings; a booking that committed first is then visible to the count.
+        val currentLink = seasonHouseCrewRepository.lockActiveForCrewId(joiningCrew.id!!).orElse(null)
         if (currentLink != null) {
             val currentHouseId = currentLink.seasonHouse.id!!
             val currentHouseCrewCount = seasonHouseCrewRepository.countBySeasonHouseIdAndStatus(

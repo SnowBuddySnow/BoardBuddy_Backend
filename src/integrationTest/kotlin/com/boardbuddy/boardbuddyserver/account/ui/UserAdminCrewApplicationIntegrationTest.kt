@@ -47,6 +47,8 @@ class UserAdminCrewApplicationIntegrationTest {
         val url = "/api/admin/users/${user.id}/crew-applications/${application.id}/approve"
         mvc.perform(get("/api/admin/users").param("query", user.id.toString()).header("Authorization", bearer(developer)))
             .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data[0].platformAdmin").value(false))
+            .andExpect(jsonPath("$.data[0].isPlatformAdmin").doesNotExist())
             .andExpect(jsonPath("$.data[0].crewApplications[0].applicationId").value(application.id))
             .andExpect(jsonPath("$.data[0].crewApplications[0].status").value("PENDING"))
             .andExpect(jsonPath("$.data[0].crewApplications[0].crewName").value(application.crew.name))
@@ -56,6 +58,8 @@ class UserAdminCrewApplicationIntegrationTest {
             .andExpect(jsonPath("$.data.crewApplications[0].status").value("APPROVED"))
             .andExpect(jsonPath("$.data.crewApplications[0].processedAt").isNotEmpty)
             .andExpect(jsonPath("$.data.crewMemberships[0].role").value("CREW_MEMBER"))
+            .andExpect(jsonPath("$.data.crewMemberships[0].crewManager").value(false))
+            .andExpect(jsonPath("$.data.crewMemberships[0].isCrewManager").doesNotExist())
             .andExpect(jsonPath("$.data.universityVerificationStatus").value("NOT_VERIFIED"))
         mvc.perform(patch(url).header("Authorization", bearer(developer))).andExpect(status().isBadRequest)
         assertThat(memberships.findAllByAccountIdAndStatus(user.id!!, CrewMembershipStatus.ACTIVE)).hasSize(1)

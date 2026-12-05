@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMemberManagerNote
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
@@ -265,7 +266,7 @@ class SeasonHouseMatrixService(
             }
             MatrixDayColumn(
                 date = date,
-                pastCutoff = !nowKst.isBefore(cutoffKst),
+                pastCutoff = !ReservationSchedule.cancellationAllowed(house, date, nowKst),
                 cancelCutoffAtKst = cutoffKst,
                 confirmedCount = dayBookings.count { it.isConfirmed() },
                 confirmedGuestCount = dayBookings.count { it.isConfirmed() && it.guest != null },
@@ -331,6 +332,8 @@ class SeasonHouseMatrixService(
                 openOffsetDays = command.openOffsetDays,
                 bookingWindowDays = command.bookingWindowDays,
                 windowCountVersion = command.windowCountVersion,
+                cancelCutoffMode = command.cancelCutoffMode,
+                cancelCutoffDayOfWeek = command.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = command.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = command.cancelCutoffTimeKst,
                 guestDailyCapacity = command.guestDailyCapacity,
@@ -502,7 +505,7 @@ class SeasonHouseMatrixService(
 
     private fun maskPhone(normalized: String): String {
         val digits = normalized.replace(Regex("\\D"), "")
-        return if (digits.length >= 4) "010-****-${digits.takeLast(4)}" else "****"
+        return if (digits.length >= 4) "***-****-${digits.takeLast(4)}" else "****"
     }
 
     data class UpdatePolicyCommand(
@@ -517,6 +520,8 @@ class SeasonHouseMatrixService(
         val openOffsetDays: Int? = null,
         val bookingWindowDays: Int? = null,
         val windowCountVersion: Int? = null,
+        val cancelCutoffMode: CancelCutoffMode? = null,
+        val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         val guestEnabled: Boolean? = null,
@@ -565,6 +570,8 @@ class SeasonHouseMatrixService(
         val openTimeKst: LocalTime?,
         val openOffsetDays: Int,
         val bookingWindowDays: Int,
+        val cancelCutoffMode: CancelCutoffMode = CancelCutoffMode.STAY_DATE,
+        val cancelCutoffDayOfWeek: DayOfWeek = DayOfWeek.FRIDAY,
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
         val guestEnabled: Boolean,
@@ -583,6 +590,8 @@ class SeasonHouseMatrixService(
                 openTimeKst = h.openTimeKst,
                 openOffsetDays = h.openOffsetDays,
                 bookingWindowDays = if (exactCount) h.effectiveBookingWindowDays() else h.bookingWindowDays,
+                cancelCutoffMode = h.cancelCutoffMode,
+                cancelCutoffDayOfWeek = h.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = h.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = h.cancelCutoffTimeKst,
                 guestEnabled = link.guestEnabled,

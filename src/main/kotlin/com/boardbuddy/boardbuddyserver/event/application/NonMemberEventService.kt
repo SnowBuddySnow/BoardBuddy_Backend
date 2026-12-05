@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -73,7 +74,8 @@ class NonMemberEventService(
     private val authProperties: FoundationAuthProperties,
     private val collaboration: EventCrewCollaborationService,
     private val eventService: EventService,
-    private val clock: Clock
+    private val clock: Clock,
+    private val signupPolicyService: SignupPolicyService
 ) {
     private val random = SecureRandom()
 
@@ -143,6 +145,7 @@ class NonMemberEventService(
         val event = lockPublicEvent(eventCode)
         val proof = verifiedProof(command.proofToken, NonMemberPhoneChallengePurpose.EVENT_APPLY, event.id!!)
         val normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
+        signupPolicyService.requirePhoneAllowed(normalizedPhone)
         if (proof.normalizedPhoneNumber != normalizedPhone) {
             throw ForbiddenException("A fresh phone verification is required")
         }
@@ -500,6 +503,7 @@ class NonMemberEventService(
         phoneNumber: String
     ): PhoneVerificationService.ChallengeStarted {
         val normalized = PhoneVerificationService.normalizeKoreanMobile(phoneNumber)
+        if (purpose == NonMemberPhoneChallengePurpose.EVENT_APPLY) signupPolicyService.requirePhoneAllowed(normalized)
         val fingerprint = phoneHash.lookup(normalized)
         val now = now()
         val props = authProperties.phoneVerification
