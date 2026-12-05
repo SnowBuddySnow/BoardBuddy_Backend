@@ -61,10 +61,10 @@ class CrewAdminController(
         @Valid @RequestBody request: CreateCrewRequest
     ): ResponseEntity<ApiResponse<CrewResponse>> {
         val crew = crewAdminService.create(accountId, request.toCommand())
-        return ResponseEntity.status(HttpStatus.ACCEPTED)
+        return ResponseEntity.status(HttpStatus.CREATED)
             .body(
                 ApiResponse.success(
-                    202, "Crew creation requested",
+                    201, "Crew created",
                     CrewResponse.from(crew, crewAdminService.requesterDetails(crew))
                 )
             )

@@ -81,10 +81,16 @@ class SeasonStayIntegrationTest {
         val registered = passes.summary(bob.id!!,crew.id!!,bob.id!!)
         assertThat(registered.startsOn).isEqualTo(LocalDate.of(2026,10,1))
         assertThat(registered.endsOn).isEqualTo(LocalDate.of(2027,3,31))
-        // Bob is updated before Alice; her quota rejection must roll back both writes.
-        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(totalNights=1)) }
-            .isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(passes.summary(bob.id!!,crew.id!!,bob.id!!).totalNights).isEqualTo(10)
+        // Assigning fewer nights than Alice's committed nights (3) still succeeds for all members;
+        // existing bookings stay intact, remainingNights clamps to 0, and additional bookings are blocked.
+        assertThat(management.assign(manager.id!!,crew.id!!,listOf(bob.id!!,alice.id!!),automatic.copy(name="1박권",totalNights=1))).isEqualTo(2)
+        assertThat(passes.summary(bob.id!!,crew.id!!,bob.id!!).totalNights).isEqualTo(1)
+        val aliceLowered = passes.summary(alice.id!!,crew.id!!,alice.id!!)
+        assertThat(aliceLowered.totalNights).isEqualTo(1)
+        assertThat(aliceLowered.usedNights).isEqualTo(1)
+        assertThat(aliceLowered.reservedNights).isEqualTo(2)
+        assertThat(aliceLowered.remainingNights).isEqualTo(0)
+        assertThatThrownBy { reserve(alice,crew,today.plusDays(3)) }.isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test fun dateFreeHttpUpdatesRegisterNewSeasonAndKeepAuthorizationAndDateValidation() {
@@ -147,18 +153,22 @@ class SeasonStayIntegrationTest {
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
     }
 
-    @Test fun bulkAssignmentSupportsManagersAndRollsBackEveryMemberOnInvalidTargetOrQuota() {
+    @Test fun bulkAssignmentSupportsManagersAndAllowsLowerQuotaWhileRollingBackInvalidTarget() {
         val crew = crew(20); val manager = member(crew,true); val alice = member(crew); val bob = member(crew)
         val membership = memberships.findAllByAccountIdAndStatus(manager.id!!,CrewMembershipStatus.ACTIVE).single()
         membership.role = CrewRole.CREW_MANAGER; memberships.saveAndFlush(membership)
         val command = SeasonPassService.PassCommand("5박권",today.minusDays(10),today.plusDays(100),5)
         assertThat(management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command)).isEqualTo(2)
         reserve(bob,crew); reserve(bob,crew,today.plusDays(2))
-        assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(totalNights=1)) }.isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        assertThat(management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(name="1박권",totalNights=1))).isEqualTo(2)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(1)
+        val bobSummary = passes.summary(manager.id!!,crew.id!!,bob.id!!)
+        assertThat(bobSummary.totalNights).isEqualTo(1)
+        assertThat(bobSummary.reservedNights).isEqualTo(2)
+        assertThat(bobSummary.remainingNights).isEqualTo(0)
         val foreign = member(crew())
         assertThatThrownBy { management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,foreign.id!!),command.copy(totalNights=null)) }.isInstanceOf(RuntimeException::class.java)
-        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(5)
+        assertThat(passes.summary(manager.id!!,crew.id!!,alice.id!!).totalNights).isEqualTo(1)
         assertThatThrownBy { management.assign(alice.id!!,crew.id!!,listOf(alice.id!!),command) }.isInstanceOf(RuntimeException::class.java)
         management.assign(manager.id!!,crew.id!!,listOf(alice.id!!,bob.id!!),command.copy(name="풀상주권",totalNights=null))
         assertThat(passes.summary(manager.id!!,crew.id!!,bob.id!!).totalNights).isNull()

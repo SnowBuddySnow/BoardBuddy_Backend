@@ -63,12 +63,14 @@ class CrewAdminService(
 
     @Transactional
     fun create(accountId: Long, command: CreateCrewCommand): CoreCrew {
-        val requester = requireAccount(accountId)
+        // Share the account lock with crew joining so creation cannot race another membership.
+        val requester = accountRepository.findForCrewJoin(accountId)
+            .orElseThrow { ResourceNotFoundException("Account not found") }
         if (!requester.isActive()) {
-            throw ForbiddenException("An active account is required to request crew creation")
+            throw ForbiddenException("An active account is required to create a crew")
         }
         if (membershipRepository.findByAccountAndStatus(requester, CrewMembershipStatus.ACTIVE).isPresent) {
-            throw IllegalStateException("An account with an active crew cannot request another crew")
+            throw IllegalStateException("An account with an active crew cannot create another crew")
         }
         if (crewRepository.existsByRequestedByAndApprovalStatus(requester, CrewApprovalStatus.PENDING)) {
             throw IllegalStateException("A pending crew creation request already exists")
@@ -85,12 +87,12 @@ class CrewAdminService(
 
         val pin = CrewPinGenerator.generate()
 
-        return crewRepository.save(
+        val crew = crewRepository.save(
             CoreCrew(
                 name = name,
                 affiliatedSchool = null,
-                status = CrewStatus.INACTIVE,
-                approvalStatus = CrewApprovalStatus.PENDING,
+                status = CrewStatus.ACTIVE,
+                approvalStatus = CrewApprovalStatus.APPROVED,
                 requestedBy = requester,
                 seasonHouseActive = false,
                 reservationOpenDay = null,
@@ -104,6 +106,16 @@ class CrewAdminService(
                 profileImageUrl = blankToNull(command.profileImageUrl)
             )
         )
+        membershipRepository.save(
+            CrewMembership(
+                account = requester,
+                crew = crew,
+                role = CrewRole.CREW_CAPTAIN,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now()
+            ).apply { updateManagerAccess(true) }
+        )
+        return crew
     }
 
     @Transactional

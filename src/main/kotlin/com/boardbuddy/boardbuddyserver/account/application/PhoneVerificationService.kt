@@ -35,7 +35,8 @@ class PhoneVerificationService(
     private val sender: PhoneVerificationSender,
     private val authProperties: FoundationAuthProperties,
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
-    private val jwtService: FoundationJwtService
+    private val jwtService: FoundationJwtService,
+    private val signupPolicyService: SignupPolicyService
 ) {
 
     private val secureRandom = SecureRandom()
@@ -50,6 +51,7 @@ class PhoneVerificationService(
                 throw IllegalStateException("Phone number changes require a separate recovery flow")
             }
         }
+        requireNewPhoneAllowed(normalized)
         enforceRequestLimits(accountId, normalized)
 
         val id = UUID.randomUUID().toString()
@@ -97,6 +99,7 @@ class PhoneVerificationService(
             throw InvalidPhoneVerificationCodeException()
         }
 
+        requireNewPhoneAllowed(challenge.normalizedPhoneNumber)
         challenge.markVerified(now)
         val requested = accountRepository.findById(accountId)
             .orElseThrow { IllegalArgumentException("Account not found: $accountId") }
@@ -140,6 +143,7 @@ class PhoneVerificationService(
     @Transactional
     fun startGuestVerification(phoneNumber: String, guestInvitationId: String? = null): ChallengeStarted {
         val normalized = normalizeKoreanMobile(phoneNumber)
+        signupPolicyService.requirePhoneAllowed(normalized)
         enforceGuestPhoneRequestLimits(normalized)
 
         val id = UUID.randomUUID().toString()
@@ -167,6 +171,7 @@ class PhoneVerificationService(
     fun confirmGuestVerification(challengeId: String, code: String?): GuestPhoneVerified {
         val challenge = challengeRepository.findById(challengeId)
             .orElseThrow { IllegalArgumentException("Phone verification challenge not found") }
+        signupPolicyService.requirePhoneAllowed(challenge.normalizedPhoneNumber)
         require(challenge.purpose == PhoneVerificationPurpose.GUEST_SEASON_BOOKING) {
             "Guest verification challenge is required"
         }
@@ -288,13 +293,20 @@ class PhoneVerificationService(
         val guestInvitationId: String?
     )
 
+    private fun requireNewPhoneAllowed(normalized: String) {
+        // Keep linking an existing active account available when new 070 admissions are closed.
+        if (!normalized.startsWith("+8270")) return
+        val existing = phoneIdentityRepository.findByNormalizedPhoneNumber(normalized).orElse(null)
+        if (existing?.account?.status != AccountStatus.ACTIVE) signupPolicyService.requirePhoneAllowed(normalized)
+    }
+
     companion object {
         @JvmStatic
         fun normalizeKoreanMobile(value: String?): String {
             var digits = if (value == null) "" else value.replace(Regex("\\D"), "")
             if (digits.startsWith("82")) digits = "0" + digits.substring(2)
-            if (!digits.matches(Regex("010\\d{8}"))) {
-                throw IllegalArgumentException("A valid Korean mobile number is required")
+            if (!digits.matches(Regex("0[17]0\\d{8}"))) {
+                throw IllegalArgumentException("A valid Korean 010 or 070 phone number is required")
             }
             return "+82" + digits.substring(1)
         }

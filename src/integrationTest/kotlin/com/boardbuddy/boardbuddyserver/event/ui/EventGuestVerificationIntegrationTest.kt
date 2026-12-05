@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
+import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
@@ -35,6 +37,8 @@ import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.verifyNoInteractions
@@ -73,6 +77,7 @@ class EventGuestVerificationIntegrationTest {
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
     }
 
+    @Autowired private lateinit var signupPolicies: SignupPolicyRepository
     @Autowired private lateinit var mvc: MockMvc
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var accounts: AccountRepository
@@ -92,7 +97,10 @@ class EventGuestVerificationIntegrationTest {
     @MockitoBean private lateinit var sender: PhoneVerificationSender
 
     @BeforeEach
-    fun resetClock() = clock.reset()
+    fun resetClock() {
+        clock.reset()
+        signupPolicies.deleteAll()
+    }
 
     @Test
     fun onlyManagersIssueLinksAndSignedOutPreviewRespectsEligibilityAndOpening() {
@@ -208,8 +216,10 @@ class EventGuestVerificationIntegrationTest {
         start(link, "010-0000-0005").andExpect(status().isTooManyRequests)
     }
 
-    @Test
-    fun signedOutApplicationIsIdempotentAndReceiptWorksAfterLinkRevocation() {
+    @ParameterizedTest
+    @ValueSource(strings = ["010", "070"])
+    fun signedOutApplicationIsIdempotentAndReceiptWorksAfterLinkRevocation(prefix: String) {
+        signupPolicies.saveAndFlush(SignupPolicy(phone070Enabled = true))
         val admin = account(admin = true)
         val other = account()
         val event = event(admin)
@@ -218,13 +228,18 @@ class EventGuestVerificationIntegrationTest {
             .andExpect(status().isOk), "linkToken")
         preview(link).andExpect(jsonPath("$.data.optionalQuestion").value("What game?"))
         val sent = captureSms()
-        val phone = "010-0000-0010"
+        val phone = "$prefix-0000-0010"
         val proof = applicationProof(link, phone, sent)
         apply(link, proof, "010-0000-0011").andExpect(status().isForbidden)
         apply(link, proof, phone, privacyVersion = 0).andExpect(status().isBadRequest)
         val receipt = field(apply(link, proof, phone, answer = "Co-op").andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("JOINED"))
             .andExpect(jsonPath("$.data.answer").value("Co-op")), "receiptCode")
+        signupPolicies.findById(1L).orElseThrow().let {
+            it.phone070Enabled = false
+            signupPolicies.saveAndFlush(it)
+        }
+        start(link, "070-0000-0099").andExpect(status().isForbidden)
         apply(link, proof, phone, name = "Unintended retry").andExpect(status().isOk)
             .andExpect(jsonPath("$.data.receiptCode").value(receipt))
             .andExpect(jsonPath("$.data.name").value("Guest Test"))
@@ -232,7 +247,7 @@ class EventGuestVerificationIntegrationTest {
         mvc.perform(get(roster).header("Authorization", bearer(other))).andExpect(status().isForbidden)
         mvc.perform(get(roster).header("Authorization", bearer(admin))).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.length()").value(1))
-            .andExpect(jsonPath("$.data[0].maskedPhone").value("010-****-0010"))
+            .andExpect(jsonPath("$.data[0].maskedPhone").value("***-****-0010"))
             .andExpect(jsonPath("$.data[0].phoneNumber").doesNotExist())
         event.status = EventStatus.CLOSED
         events.saveAndFlush(event)

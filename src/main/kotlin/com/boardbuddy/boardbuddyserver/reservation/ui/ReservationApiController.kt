@@ -276,6 +276,7 @@ class ReservationApiController(
         val crewSummaries: List<CrewDaySummaryResponse> = emptyList(),
         val reservations: List<ReservationBookingResponse>,
         val bookable: Boolean,
+        val cancellable: Boolean? = null,
         val opensAt: java.time.LocalDateTime?,
         val unavailableReason: String?
     ) {
@@ -295,7 +296,7 @@ class ReservationApiController(
                     canManageReservations = view.canManageReservations,
                     crewSummaries = view.crewSummaries.map { CrewDaySummaryResponse.from(it) },
                     reservations = view.reservations.map { ReservationBookingResponse.from(it) },
-                    bookable = view.bookable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
+                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
                 )
             }
         }
@@ -320,6 +321,7 @@ class ReservationApiController(
         val memberRole: String? = null,
         val teachingRequested: Boolean = false,
         val participantName: String? = null,
+        val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus? = null,
         val settlementUpdatedAt: java.time.LocalDateTime? = null
@@ -345,6 +347,7 @@ class ReservationApiController(
                     memberRole = view.memberRole,
                     teachingRequested = view.teachingRequested,
                     participantName = view.participantName,
+                    participantGender = view.participantGender,
                     stayCompleted = view.stayCompleted,
                     settlementStatus = view.settlementStatus,
                     settlementUpdatedAt = view.settlementUpdatedAt

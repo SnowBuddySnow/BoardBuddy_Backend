@@ -12,14 +12,38 @@ def table(sql, name):
     return match.group()
 
 
+WINDOW_VERSION_COLUMN = "  `window_count_version` int NOT NULL DEFAULT '1',\n"
+WINDOW_VERSION_CHECK = "  CONSTRAINT `chk_shp_window_version` CHECK (`window_count_version` IN (1,2)),\n"
+
+
+def with_window_count_version(policy):
+    """Production's deployed schema (041da8a) predates window_count_version; add it as version 1.
+
+    Version 1 is the pre-existing "N + 1 dates" meaning, so rows keep their behaviour. Schemas that already
+    have the column (the rehearsed 4c47cb9 baseline) are returned unchanged.
+    """
+    if '`window_count_version`' in policy:
+        return policy
+    column_anchor = re.search(r"  `booking_window_days` int [^\n]*,\n", policy)
+    check_anchor = re.search(r"  CONSTRAINT `chk_shp_open_offset` CHECK [^\n]*,\n", policy)
+    if not column_anchor or not check_anchor or column_anchor.end() > check_anchor.start():
+        raise ValueError('Unexpected legacy season_house_policies declaration; review before expanding')
+    return (policy[:column_anchor.end()] + WINDOW_VERSION_COLUMN + policy[column_anchor.end():check_anchor.end()]
+            + WINDOW_VERSION_CHECK + policy[check_anchor.end():])
+
+
 def generate(legacy, target, output):
     legacy_org = (legacy / '20_organization.sql').read_text()
     legacy_days = table((legacy / '40_reservations.sql').read_text(), 'reservation_days')
-    policy = table(legacy_org, 'season_house_policies')
+    policy = with_window_count_version(table(legacy_org, 'season_house_policies'))
     if 'season_houses' in legacy_org:
         raise ValueError('Expected the deployed standalone-house schema, not a partly migrated schema')
     if output.exists():
         raise ValueError('Output must be a new directory; retain each reviewed plan')
+    target_files = {source.name for source in target.glob('*.sql')}
+    legacy_only = {source.name for source in legacy.glob('*.sql')} - target_files
+    if legacy_only - {'60_stay_announcements.sql'}:
+        raise ValueError('Unexpected legacy-only schema files; review before expanding')
     output.mkdir(parents=True)
     for source in sorted(target.glob('*.sql')):
         sql = source.read_text()
@@ -44,6 +68,10 @@ def generate(legacy, target, output):
             if count != 1:
                 raise ValueError('Unexpected notification context constraint')
         (output / source.name).write_text(sql)
+    if '60_stay_announcements.sql' in legacy_only:
+        retained = table((legacy / '60_stay_announcements.sql').read_text(), 'stay_announcements')
+        (output / '60_stay_announcements.sql').write_text(
+            '-- Retained through expand/backfill; verify empty before the approved contract.\n' + retained + '\n')
 
 
 if __name__ == '__main__':

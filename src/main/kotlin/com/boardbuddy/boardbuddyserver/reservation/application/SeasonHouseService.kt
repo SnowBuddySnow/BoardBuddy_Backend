@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
+import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
@@ -257,6 +258,8 @@ class SeasonHouseService(
                 house.windowCountVersion = command.windowCountVersion ?: house.windowCountVersion
             }
         }
+        command.cancelCutoffMode?.let { house.cancelCutoffMode = it }
+        command.cancelCutoffDayOfWeek?.let { house.cancelCutoffDayOfWeek = it }
         command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; house.cancelCutoffDayOffset = it }
         command.cancelCutoffTimeKst?.let { house.cancelCutoffTimeKst = it }
 
@@ -278,7 +281,7 @@ class SeasonHouseService(
                 managerAccount = ctx.account,
                 seasonHouseId = saved.id,
                 actionType = "SEASON_HOUSE_POLICY_UPDATED",
-                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst}"
+                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffMode}/${saved.cancelCutoffDayOfWeek}/${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst}"
             )
         )
         notifyPartnerCrewManagers(
@@ -547,6 +550,8 @@ class SeasonHouseService(
             openTimeKst = house.openTimeKst,
             openOffsetDays = house.openOffsetDays,
             bookingWindowDays = house.bookingWindowDays,
+            cancelCutoffMode = house.cancelCutoffMode,
+            cancelCutoffDayOfWeek = house.cancelCutoffDayOfWeek,
             cancelCutoffDayOffset = house.cancelCutoffDayOffset,
             cancelCutoffTimeKst = house.cancelCutoffTimeKst,
             guestDailyCapacity = house.guestDailyCapacity,
@@ -606,6 +611,8 @@ class SeasonHouseService(
         val openOffsetDays: Int? = null,
         val bookingWindowDays: Int? = null,
         val windowCountVersion: Int? = null,
+        val cancelCutoffMode: CancelCutoffMode? = null,
+        val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
         val guestDailyCapacity: Int? = null,
@@ -659,6 +666,8 @@ class SeasonHouseService(
         val openTimeKst: LocalTime?,
         val openOffsetDays: Int,
         val bookingWindowDays: Int,
+        val cancelCutoffMode: CancelCutoffMode = CancelCutoffMode.STAY_DATE,
+        val cancelCutoffDayOfWeek: DayOfWeek = DayOfWeek.FRIDAY,
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
         val guestDailyCapacity: Int?,
