@@ -573,7 +573,7 @@ class ReservationBookingService(
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
         val existing = reservationDay.bookings.firstOrNull { booking ->
-            booking.status != ReservationStatus.CANCELED && if (guest == null)
+            booking.isActive() && if (guest == null)
                 booking.participantAccount?.id == accountId else booking.guest?.id == guest.id
         }
         if (existing != null && existing.bookingCrew.id == crewId &&
@@ -609,8 +609,13 @@ class ReservationBookingService(
 
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
-        reservationDayRepository.saveAndFlush(reservationDay)
-        val persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking)
+        val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)
+        // Rejected/canceled history is not the new booking. Cascade merge may replace
+        // the new object, so select its active managed copy from the saved aggregate.
+        val persistedBooking = persistedDay.bookings.single { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
 
         val autoFee = defaultUsageFeeForBooking(persistedBooking, link)
         if (autoFee > 0 && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
@@ -700,26 +705,6 @@ class ReservationBookingService(
         StayChargeStatus.PAID -> PaymentStatus.PAID
         StayChargeStatus.UNPAID -> PaymentStatus.UNPAID
         StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED -> null
-    }
-
-    private fun findPersistedActiveBooking(
-        reservationDay: ReservationDay,
-        requester: Account,
-        guest: ReservationGuest?,
-        fallback: ReservationBooking
-    ): ReservationBooking {
-        if (guest != null) {
-            return reservationBookingRepository.findByReservationDayAndGuestAndStatusNot(
-                reservationDay,
-                guest,
-                ReservationStatus.CANCELED
-            ).orElse(fallback)
-        }
-        return reservationBookingRepository.findByReservationDayAndParticipantAccountAndStatusNot(
-            reservationDay,
-            requester,
-            ReservationStatus.CANCELED
-        ).orElse(fallback)
     }
 
     private fun findOrCreateReservationDay(house: SeasonHouse, reservationDate: LocalDate): ReservationDay {
