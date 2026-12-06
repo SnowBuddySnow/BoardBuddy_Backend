@@ -572,12 +572,18 @@ class ReservationBookingService(
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
-        val existing = reservationDay.bookings.firstOrNull { booking ->
-            booking.isActive() && if (guest == null)
-                booking.participantAccount?.id == accountId else booking.guest?.id == guest.id
+        // The day row is the serialization point for creation and promotion. Replays must
+        // observe the committed active row before quota checks or any write side effects.
+        val existing = reservationDay.bookings.firstOrNull { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
         }
-        if (existing != null && existing.bookingCrew.id == crewId &&
-            (guest == null || existing.requestedByAccount.id == accountId)) {
+        if (existing != null) {
+            check(existing.bookingCrew.id == crewId &&
+                (guest == null || existing.requestedByAccount.id == accountId)) {
+                if (guest == null) "Participant already has a reservation for this day"
+                else "Guest already has a reservation for this day"
+            }
             admission?.completeExisting(ApplicationAdmissionService.houseScope(house.id!!, reservationDate), ApplicationAdmissionService.reservationPrincipal(accountId))
             return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
         }

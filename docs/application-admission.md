@@ -49,7 +49,9 @@ COMPLETED, LEFT or EXPIRED. Eligibility/opening is checked at enqueue and final 
 Signed-out callers cannot select an arbitrary identity.
 
 GET /api/public/events?page=0&size=12 returns a summary slice (maximum size 30), ordered by
-start time and ID. Only published PUBLIC root events that have not ended are discoverable.
+start time and ID. Only published, non-cancelled PUBLIC root events that have not ended are
+discoverable. DRAFT and CANCELLED events are excluded before pagination; ordinary CLOSED
+events remain visible until they end.
 LINK_ONLY, crew/invite-only, unpublished drafts and child events are excluded before paging.
 OPEN, UPCOMING, FULL and CLOSED are computed server-side. Summaries contain no attendee,
 contact, chat, bank or consent details. Existing share links retain their access rules.
