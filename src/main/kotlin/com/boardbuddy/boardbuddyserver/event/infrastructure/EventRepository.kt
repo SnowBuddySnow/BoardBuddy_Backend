@@ -69,6 +69,7 @@ interface EventRepository : JpaRepository<Event, Long> {
         select event from Event event
         where event.visibilityType = com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.PUBLIC
           and event.status <> com.boardbuddy.boardbuddyserver.event.domain.EventStatus.DRAFT
+          and event.status <> com.boardbuddy.boardbuddyserver.event.domain.EventStatus.CANCELLED
           and event.parentEvent is null
           and coalesce(event.endsAt, event.startsAt) >= :now
         order by event.startsAt, event.id

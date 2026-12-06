@@ -100,6 +100,28 @@ class EventListingIntegrationTest {
         }
         mvc.perform(get("/api/events/page")).andExpect(status().isUnauthorized)
     }
+    @Test fun `anonymous discovery excludes cancelled events before paging`() {
+        account(); val hosts = group()
+        val start = LocalDateTime.now().plusYears(10)
+        event(hosts).also { it.status = EventStatus.CANCELLED; it.startsAt = start }
+        val first = event(hosts).also { it.startsAt = start.plusDays(1) }
+        event(hosts).also { it.status = EventStatus.CANCELLED; it.startsAt = start.plusDays(2) }
+        val last = event(hosts).also { it.status = EventStatus.CLOSED; it.startsAt = start.plusDays(3) }
+        em.flush(); em.clear()
+
+        fun page(index: Int) = mvc.perform(get("/api/public/events?size=1&page=$index"))
+            .andExpect(status().isOk).andReturn().let { json.readTree(it.response.contentAsString).path("data") }
+        val firstPage = page(0)
+        assertThat(firstPage.path("items").size()).isEqualTo(1)
+        assertThat(firstPage.path("items")[0].path("eventCode").asString()).isEqualTo(first.publicCode)
+        assertThat(firstPage.path("hasNext").asBoolean()).isTrue()
+        val lastPage = page(1)
+        assertThat(lastPage.path("items").size()).isEqualTo(1)
+        assertThat(lastPage.path("items")[0].path("eventCode").asString()).isEqualTo(last.publicCode)
+        assertThat(lastPage.path("hasNext").asBoolean()).isFalse()
+        assertThat(page(2).path("items").size()).isZero()
+    }
+
     @Test fun `anonymous listing filters before paging and exposes only public summaries`() {
         account(); val hosts = group()
         val visible = event(hosts).also { it.startsAt = LocalDateTime.now().plusYears(10); it.allowNonMemberApplications = true }
