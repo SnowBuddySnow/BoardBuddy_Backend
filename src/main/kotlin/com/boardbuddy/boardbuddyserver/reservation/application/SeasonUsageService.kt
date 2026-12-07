@@ -52,9 +52,10 @@ class SeasonUsageService(
 
     private fun row(kind: String, id: Long, name: String, bookings: List<ReservationBooking>, today: LocalDate) = Row(
         kind, id, name,
-        bookings.count { it.status == ReservationStatus.CONFIRMED && it.stayCompleted },
-        bookings.count { it.status == ReservationStatus.CONFIRMED && !it.stayCompleted && it.reservationDay.reservationDate >= today },
-        bookings.count { it.status == ReservationStatus.CONFIRMED && !it.stayCompleted && it.reservationDay.reservationDate < today },
+        bookings.count { it.isStayCompleted(today) },
+        bookings.count { it.status == ReservationStatus.CONFIRMED && !it.isStayCompleted(today) && it.reservationDay.reservationDate >= today },
+        // Past confirmed stays complete automatically; only completions recorded before that rule could differ.
+        bookings.count { it.status == ReservationStatus.CONFIRMED && !it.isStayCompleted(today) && it.reservationDay.reservationDate < today },
         bookings.count { it.status == ReservationStatus.WAITING },
         bookings.count { it.status == ReservationStatus.PENDING_APPROVAL }
     )

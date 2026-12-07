@@ -40,21 +40,23 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     @Query(
         """select b.participantAccount.id as accountId, count(b.id) as completed from ReservationBooking b
         where b.bookingCrew.id = :crewId and b.participantAccount.id in :accountIds
-        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED and b.stayCompleted = true
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        and (b.stayCompleted = true or b.reservationDay.reservationDate < :today)
         group by b.participantAccount.id"""
     )
-    fun completedByMembers(crewId: Long, accountIds: Collection<Long>): List<CompletedUsage>
+    fun completedByMembers(crewId: Long, accountIds: Collection<Long>, today: LocalDate): List<CompletedUsage>
 
     @Query(
         """select b.participantAccount.id as accountId, p.startsOn as startsOn,
-        count(b.id) as committed, sum(case when b.stayCompleted = true then 1 else 0 end) as completed
+        count(b.id) as committed,
+        sum(case when b.stayCompleted = true or b.reservationDay.reservationDate < :today then 1 else 0 end) as completed
         from ReservationBooking b, SeasonPass p
         where p.membership.id in :membershipIds and b.participantAccount.id = p.membership.account.id
         and b.bookingCrew.id = :crewId and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
         and b.reservationDay.reservationDate between p.startsOn and p.endsOn
         group by b.participantAccount.id, p.startsOn"""
     )
-    fun summarizePassUsage(crewId: Long, membershipIds: Collection<Long>): List<PassUsage>
+    fun summarizePassUsage(crewId: Long, membershipIds: Collection<Long>, today: LocalDate): List<PassUsage>
 
     @EntityGraph(attributePaths = ["reservationDay", "bookingCrew"])
     @Query(
@@ -112,9 +114,10 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     @Query(
         """select count(b) from ReservationBooking b where b.participantAccount.id = :accountId
         and b.bookingCrew.id = :crewId and b.reservationDay.reservationDate between :fromDate and :toDate
-        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED and b.stayCompleted = true"""
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        and (b.stayCompleted = true or b.reservationDay.reservationDate < :today)"""
     )
-    fun countPassCompleted(crewId: Long, accountId: Long, fromDate: LocalDate, toDate: LocalDate): Long
+    fun countPassCompleted(crewId: Long, accountId: Long, fromDate: LocalDate, toDate: LocalDate, today: LocalDate): Long
 
     @Query(
         """select b.reservationDay.reservationDate as reservationDate, count(b.id) as confirmedCount

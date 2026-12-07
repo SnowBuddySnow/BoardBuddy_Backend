@@ -37,7 +37,8 @@ data class ReservationDayView(
             links: List<SeasonHouseCrew>,
             canManageReservations: Boolean,
             chargePayments: Map<Long, PaymentStatus> = emptyMap(),
-            settlements: Map<Long, StayCharge> = emptyMap()
+            settlements: Map<Long, StayCharge> = emptyMap(),
+            today: LocalDate = LocalDate.now(ReservationBookingService.KST)
         ): ReservationDayView {
             val house = reservationDay.seasonHouse
             val linksByCrewId = links.associateBy { it.crew.id }
@@ -82,7 +83,8 @@ data class ReservationDayView(
                             includeManagementDetails = canSeePrivateDetails,
                             paymentStatus = if (canSeePrivateDetails) booking.id?.let { chargePayments[it] } else null,
                             settlement = if (canSeePrivateDetails) booking.id?.let { settlements[it] } else null,
-                            crewLink = link
+                            crewLink = link,
+                            today = today
                         )
                     }
             )
@@ -129,7 +131,8 @@ data class ReservationDayView(
                 includeManagementDetails: Boolean,
                 paymentStatus: PaymentStatus? = null,
                 settlement: StayCharge? = null,
-                crewLink: SeasonHouseCrew? = null
+                crewLink: SeasonHouseCrew? = null,
+                today: LocalDate = LocalDate.now(ReservationBookingService.KST)
             ): ReservationBookingView {
                 val crew = booking.bookingCrew
                 val rawName = crew.name.trim()
@@ -153,7 +156,7 @@ data class ReservationDayView(
                     managerMemo = if (includeManagementDetails) booking.managerMemo else null,
                     teachingRequested = booking.teachingRequested,
                     participantName = booking.guest?.name,
-                    stayCompleted = booking.stayCompleted,
+                    stayCompleted = booking.isStayCompleted(today),
                     settlementStatus = if (includeManagementDetails) settlement?.paymentStatus else null,
                     settlementUpdatedAt = if (includeManagementDetails) settlement?.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS) else null
                 )

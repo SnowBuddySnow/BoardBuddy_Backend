@@ -228,6 +228,20 @@ class ReservationAndGuestApiIntegrationTest {
                 .content(memberMemoBody)
         ).andExpect(status().isBadRequest)
 
+        // A stay without a pass fee has nothing to collect, so payment cannot be confirmed until a fee is set.
+        mockMvc.perform(
+            patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"paymentStatus":"PAID"}""")
+        ).andExpect(status().isBadRequest)
+        mockMvc.perform(
+            put("/api/crews/${crew.id}/season-house/charges")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"chargeKind":"STAY_USAGE_FEE","reservationId":$confirmedId,"amountKrw":15000,"paymentStatus":"UNPAID"}""")
+        ).andExpect(status().isOk)
+
         // 1.3: Regular crew members can also record per-reservation actual usage fee (실제 이용금)
         mockMvc.perform(
             patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
