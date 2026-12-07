@@ -69,7 +69,8 @@ class CrewAdminServiceTest {
         // Always-open booking is no longer the default for a new crew.
         assertThat(saved.reservationOpenDay).isEqualTo(java.time.DayOfWeek.WEDNESDAY)
         assertThat(saved.reservationOpenTime).isEqualTo(java.time.LocalTime.of(20, 0))
-        assertThat(saved.reservationOpenOffsetDays).isNull()
+        // A weekly opening keeps the house default of opening on that day itself.
+        assertThat(saved.reservationOpenOffsetDays).isEqualTo(0)
         assertThat(saved.reviewedBy).isNull()
         assertThat(saved.reviewedAt).isNull()
         val membershipCaptor = ArgumentCaptor.forClass(CrewMembership::class.java)
