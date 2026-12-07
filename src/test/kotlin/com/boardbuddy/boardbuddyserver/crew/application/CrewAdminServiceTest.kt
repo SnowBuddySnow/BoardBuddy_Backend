@@ -68,7 +68,7 @@ class CrewAdminServiceTest {
         assertThat(BCryptPasswordEncoder().matches(saved.crewPin, saved.crewPinHash)).isTrue()
         // Always-open booking is no longer the default for a new crew.
         assertThat(saved.reservationOpenDay).isEqualTo(java.time.DayOfWeek.WEDNESDAY)
-        assertThat(saved.reservationOpenTime).isNull()
+        assertThat(saved.reservationOpenTime).isEqualTo(java.time.LocalTime.of(20, 0))
         assertThat(saved.reservationOpenOffsetDays).isNull()
         assertThat(saved.reviewedBy).isNull()
         assertThat(saved.reviewedAt).isNull()
