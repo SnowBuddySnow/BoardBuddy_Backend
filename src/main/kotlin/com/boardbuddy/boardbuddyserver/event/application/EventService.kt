@@ -192,7 +192,7 @@ class EventService(
             if (!user.isActive() || !hasGroupizeAdmission(accountId, event) || !meetsEventCrewRequirements(user, event)) {
                 throw ForbiddenException("You are not eligible to apply for this event")
             }
-            check(event.status == EventStatus.OPEN && !isBeforeApplicationStart(event) &&
+            check(event.status == EventStatus.OPEN &&
                 !isAfterPaymentDeadline(event) && LocalDateTime.now(clock).isBefore(event.startsAt)) { "Event applications are not open" }
             if (participantRepository.existsByEventIdAndAccountIdAndStatus(eventId, accountId, ParticipantStatus.REMOVED)) {
                 throw ForbiddenException("You have been removed from this event")
@@ -200,13 +200,17 @@ class EventService(
             if (event.joinPolicy == JoinPolicy.INVITE_ONLY && !participantRepository.existsByEventIdAndAccountIdAndStatus(
                     eventId, accountId, ParticipantStatus.PENDING)) throw ForbiddenException("Invite required")
         }
-        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(eventId), ApplicationAdmissionService.accountPrincipal(accountId), action)
+        // Before opening, applicants wait in the room and are shuffled at the opening instant.
+        val opensAt = event.applicationStartsAt?.takeIf { isBeforeApplicationStart(event) }
+            ?.atZone(clock.zone)?.toInstant()?.toEpochMilli()
+        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(eventId),
+            ApplicationAdmissionService.accountPrincipal(accountId), action, opensAt)
     }
 
     // Counts and retries must observe commits made by the previous event-lock holder, not the
     // REPEATABLE_READ snapshot that the initial account lookup can establish before waiting.
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    fun joinEvent(accountId: Long, eventId: Long): EventParticipant {
+    fun joinEvent(accountId: Long, eventId: Long, admissionTicket: String? = null): EventParticipant {
         val user = getAccount(accountId)
         if (!user.isActive()) {
             throw ForbiddenException("Complete your profile before joining an event")
@@ -255,7 +259,6 @@ class EventService(
                 (existing.status == ParticipantStatus.PENDING && event.joinPolicy != JoinPolicy.INVITE_ONLY)
             )
         ) {
-            admission?.completeExisting(ApplicationAdmissionService.eventScope(eventId), ApplicationAdmissionService.accountPrincipal(accountId))
             return existing
         }
 
@@ -264,7 +267,7 @@ class EventService(
             throw IllegalStateException("Event applications have closed because the event has started")
         }
 
-        admission?.requireTurn(ApplicationAdmissionService.eventScope(event.id!!), ApplicationAdmissionService.accountPrincipal(accountId))
+        admission?.requireTicket(ApplicationAdmissionService.eventScope(event.id!!), ApplicationAdmissionService.accountPrincipal(accountId), admissionTicket)
         requireNoGuestApplication(user.id!!, event.id!!)
         val occupiedCount = occupiedSlots(event)
         if (event.capacityLimited && occupiedCount >= event.capacity) {

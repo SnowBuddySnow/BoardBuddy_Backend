@@ -58,7 +58,8 @@ class NonMemberEventController(
     @PostMapping("/api/public/events/{eventCode}/non-member/apply")
     fun apply(
         @PathVariable eventCode: String,
-        @Valid @RequestBody request: ApplyRequest
+        @Valid @RequestBody request: ApplyRequest,
+        @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<NonMemberEventService.NonMemberReceiptView>> =
         privateResponse(
             "Non-member application submitted",
@@ -74,6 +75,7 @@ class NonMemberEventController(
                     privacyAccepted = request.privacyAccepted == true,
                     privacyVersion = request.privacyVersion ?: 1,
                     consentRevision = request.consentRevision,
+                    admissionTicket = admissionTicket,
                     consentResponses = (request.consentResponses ?: emptyList()).map {
                         NonMemberEventService.ConsentResponseInput(it.consentItemId, it.agreed, it.responseText, it.documentVersion, it.contentHash)
                     }

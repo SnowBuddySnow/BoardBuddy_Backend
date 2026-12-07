@@ -23,7 +23,9 @@ import org.springframework.web.server.ResponseStatusException
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false", "boardbuddy.features.season-house-reservations-enabled=true"])
+// One place in the room so the second partner crew member has to wait.
+@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false", "boardbuddy.features.season-house-reservations-enabled=true",
+    "boardbuddy.admission.concurrent=1"])
 class SeasonHouseAdmissionIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("season_house_admission")
@@ -65,7 +67,7 @@ class SeasonHouseAdmissionIntegrationTest {
         assertThat(history.count { it.isActive() }).isEqualTo(1)
     }
 
-    @Test fun `partner crews share admission order while capacity waitlists and separate dates remain independent`() {
+    @Test fun `partner crews share one room per house, one admission books several dates, and capacity waitlists still decide`() {
         val date = LocalDate.now().plusDays(1)
         val ids = tx.execute {
             val first = Account(status = AccountStatus.ACTIVE).also(em::persist)
@@ -82,20 +84,31 @@ class SeasonHouseAdmissionIntegrationTest {
             em.flush()
             listOf(first.id!!, second.id!!, crews[0].id!!, crews[1].id!!)
         }!!
-        val (first, second, firstCrew, secondCrew) = ids
+        val (firstAccount, secondAccount, firstCrew, secondCrew) = ids
         val join = ApplicationAdmissionService.Action.JOIN
         val poll = ApplicationAdmissionService.Action.STATUS
-        assertThat(bookings.admissionStatus(first, firstCrew, date, null, join).status).isEqualTo("ADMITTED")
-        assertThat(bookings.admissionStatus(second, secondCrew, date, null, join).position).isEqualTo(2)
-        assertThat(bookings.admissionStatus(second, secondCrew, date.plusDays(1), null, join).status).isEqualTo("ADMITTED")
-        val blocked = assertThrows<ResponseStatusException> { bookings.reserveMember(second, secondCrew, date, 1) }
+        val leave = ApplicationAdmissionService.Action.LEAVE
+        val first = bookings.admissionStatus(firstAccount, firstCrew, date, null, join)
+        assertThat(first.status).isEqualTo("ADMITTED")
+        // Both crews share the house's room, whichever date they start from.
+        val waiting = bookings.admissionStatus(secondAccount, secondCrew, date.plusDays(1), null, join)
+        assertThat(waiting.status).isEqualTo("WAITING")
+        assertThat(waiting.position).isEqualTo(1)
+        val blocked = assertThrows<ResponseStatusException> { bookings.requireAdmission(secondAccount, secondCrew, null) }
         assertThat(blocked.statusCode.value()).isEqualTo(429)
-        val confirmed = bookings.reserveMember(first, firstCrew, date, 1)
-        assertThat(confirmed.status).isEqualTo(ReservationStatus.CONFIRMED)
-        assertThat(bookings.admissionStatus(second, secondCrew, date, null, poll).status).isEqualTo("ADMITTED")
-        val waiting = bookings.reserveMember(second, secondCrew, date, 1)
-        assertThat(waiting.status).isEqualTo(ReservationStatus.WAITING)
-        assertThat(waiting.waitlistPosition).isEqualTo(1)
-        assertThat(bookings.reserveMember(second, secondCrew, date, 1).reservationId).isEqualTo(waiting.reservationId)
+        // One admission covers every date in the request.
+        bookings.requireAdmission(firstAccount, firstCrew, first.ticket)
+        listOf(date, date.plusDays(1)).forEach {
+            assertThat(bookings.reserveMember(firstAccount, firstCrew, it, 1).status).isEqualTo(ReservationStatus.CONFIRMED)
+        }
+        bookings.admissionStatus(firstAccount, firstCrew, date, null, leave)
+        val admitted = bookings.admissionStatus(secondAccount, secondCrew, date, null, poll)
+        assertThat(admitted.status).isEqualTo("ADMITTED")
+        bookings.requireAdmission(secondAccount, secondCrew, admitted.ticket)
+        // The room meters throughput; the day's capacity still puts the second member on the waitlist.
+        val queued = bookings.reserveMember(secondAccount, secondCrew, date, 1)
+        assertThat(queued.status).isEqualTo(ReservationStatus.WAITING)
+        assertThat(queued.waitlistPosition).isEqualTo(1)
+        assertThat(bookings.reserveMember(secondAccount, secondCrew, date, 1).reservationId).isEqualTo(queued.reservationId)
     }
 }

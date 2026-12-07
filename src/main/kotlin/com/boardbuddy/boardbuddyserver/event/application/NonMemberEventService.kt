@@ -149,10 +149,12 @@ class NonMemberEventService(
         val proof = verifiedProof(proofToken, NonMemberPhoneChallengePurpose.EVENT_APPLY, event.id!!)
         if (action != ApplicationAdmissionService.Action.LEAVE) {
             signupPolicyService.requirePhoneAllowed(proof.normalizedPhoneNumber)
-            requireNonMemberApplicationsOpen(event)
+            // Verified guests may wait before opening; their order is shuffled at the opening instant.
+            requireNonMemberPreparationAllowed(event)
         }
+        val opensAt = event.applicationStartsAt?.takeIf { now().isBefore(it) }?.atZone(clock.zone)?.toInstant()?.toEpochMilli()
         val view = checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!),
-            "PHONE:${phoneHash.lookup(proof.normalizedPhoneNumber)}", action)
+            ApplicationAdmissionService.phonePrincipal(phoneHash.lookup(proof.normalizedPhoneNumber)), action, opensAt)
         // A long queue must not outlast the proof of someone who is actively waiting.
         if (view.status in ApplicationAdmissionService.LIVE) {
             val extended = now().plusSeconds(PROOF_TTL_SECONDS)
@@ -226,7 +228,6 @@ class NonMemberEventService(
         if (existingParticipation != null && existingParticipation.convertedParticipant == null &&
             existingParticipation.status in EventNonMemberParticipant.ACTIVE_STATUSES
         ) {
-            admission?.completeExisting(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${phoneHash.lookup(normalizedPhone)}")
             return receiptView(existingParticipation, issueConversionToken(profile, normalizedPhone))
         }
         if (existingParticipation != null && existingParticipation.status == ParticipantStatus.REMOVED) {
@@ -234,7 +235,8 @@ class NonMemberEventService(
         }
 
         requireNonMemberApplicationsOpen(event)
-        admission?.requireTurn(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${phoneHash.lookup(normalizedPhone)}")
+        admission?.requireTicket(ApplicationAdmissionService.eventScope(event.id!!),
+            ApplicationAdmissionService.phonePrincipal(phoneHash.lookup(normalizedPhone)), command.admissionTicket)
         requireAvailableCapacity(event)
 
         val eventItems = consentItems.findByEventIdOrderByDisplayOrderAscIdAsc(event.id!!)
@@ -888,7 +890,8 @@ class NonMemberEventService(
         val privacyAccepted: Boolean,
         val privacyVersion: Int,
         val consentResponses: List<ConsentResponseInput>,
-        val consentRevision: String? = null
+        val consentRevision: String? = null,
+        val admissionTicket: String? = null
     )
 
     data class ConsentSummary(

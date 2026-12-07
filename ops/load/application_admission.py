@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--tokens-file", required=True, type=Path, help="JSON array: one disposable JWT per distinct active test account")
     parser.add_argument("--requests", type=int, default=1000)
     parser.add_argument("--workers", type=int, default=24)
+    parser.add_argument("--concurrent", type=int, default=50, help="The server's APPLICATION_ADMISSION_CONCURRENT")
     args = parser.parse_args()
     parsed = urlsplit(args.base_url)
     try:
@@ -48,13 +49,19 @@ def main():
         for identity, reply in replies:
             assert reply["status"] in ("WAITING", "ADMITTED"), reply["status"]
             sequences.setdefault(identity, set()).add(reply["sequence"])
-        assert all(len(values) == 1 for values in sequences.values()), "A retry changed position; check lease duration and test accounts"
+        assert all(len(values) == 1 for values in sequences.values()), "A retry changed position; check test accounts"
         assert len({next(iter(values)) for values in sequences.values()}) == len(tokens), "Different accounts shared an entry"
+        # One polling pass settles the room: joins that committed late may still wait for a batch.
+        for index in range(len(tokens)):
+            request(index, "STATUS")
         states = [request(index, "STATUS") for index in range(len(tokens))]
-        assert sum(state["status"] == "ADMITTED" for state in states) == 1, "Expected exactly one processing lease"
-        assert sorted(state["position"] for state in states) == list(range(1, len(tokens) + 1)), "Queue rank is inconsistent"
+        admitted = sum(state["status"] == "ADMITTED" for state in states)
+        assert admitted == min(args.concurrent, len(tokens)), f"Expected {min(args.concurrent, len(tokens))} admitted, got {admitted}"
+        assert all(state["ticket"] for state in states if state["status"] == "ADMITTED"), "Admitted applicants need a ticket"
+        positions = sorted(state["position"] for state in states if state["status"] == "WAITING")
+        assert positions == list(range(1, len(positions) + 1)), "Queue rank is inconsistent"
         print(json.dumps({"requests": len(replies), "applicants": len(tokens), "seconds": round(time.monotonic() - started, 3),
-                          "unique_sequences": len(sequences), "active_leases": 1}))
+                          "unique_sequences": len(sequences), "admitted": admitted, "waiting": len(positions)}))
     finally:
         for index in range(len(tokens)):
             try:

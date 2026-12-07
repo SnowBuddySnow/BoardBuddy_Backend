@@ -95,14 +95,27 @@ class ReservationBookingService(
         val crew = findCrew(crewId)
         validateBookableMember(account, crew)
         val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        var opensAt: Long? = null
         if (action != ApplicationAdmissionService.Action.LEAVE) {
             validateSeasonHouseActive(link.seasonHouse)
-            validateReservationWindow(link.seasonHouse, date)
             check(guestId == null || link.guestEnabled) { "Guest reservations are disabled" }
             if (guestId != null) require(reservationGuestRepository.existsById(guestId)) { "Guest not found" }
+            // A date that opens soon lets members wait; they are shuffled at the opening instant.
+            val (_, opening, reason) = ReservationSchedule.availability(link.seasonHouse, date, nowKst())
+            if (reason == "NOT_OPEN_YET" && opening != null) opensAt = opening.atZone(KST).toInstant().toEpochMilli()
+            else validateReservationWindow(link.seasonHouse, date)
         }
-        return checkNotNull(admission).update(ApplicationAdmissionService.houseScope(link.seasonHouse.id!!, date),
-            ApplicationAdmissionService.reservationPrincipal(accountId), action)
+        // One room per house: an admitted member can book every date they selected.
+        return checkNotNull(admission).update(ApplicationAdmissionService.houseScope(link.seasonHouse.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), action, opensAt)
+    }
+
+    /** Checked once per request before any date is written; see [ApplicationAdmissionService.requireTicket]. */
+    fun requireAdmission(accountId: Long, crewId: Long, admissionTicket: String?) {
+        val admission = admission ?: return
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), admissionTicket)
     }
 
     fun cancelReservation(accountId: Long, crewId: Long, reservationId: Long): ReservationBookingResult {
@@ -584,10 +597,8 @@ class ReservationBookingService(
                 if (guest == null) "Participant already has a reservation for this day"
                 else "Guest already has a reservation for this day"
             }
-            admission?.completeExisting(ApplicationAdmissionService.houseScope(house.id!!, reservationDate), ApplicationAdmissionService.reservationPrincipal(accountId))
             return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
         }
-        admission?.requireTurn(ApplicationAdmissionService.houseScope(house.id!!, reservationDate), ApplicationAdmissionService.reservationPrincipal(accountId))
 
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
