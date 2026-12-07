@@ -14,6 +14,19 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long> {
+    @Query(
+        """select count(b) from ReservationBooking b where b.bookingCrew.id = :crewId
+        and b.reservationDay.reservationDate = :date and b.status = :status"""
+    )
+    fun countForCrewOn(crewId: Long, date: LocalDate, status: ReservationStatus): Long
+
+    @Query(
+        """select count(b) from ReservationBooking b where b.bookingCrew.id = :crewId
+        and b.reservationDay.reservationDate >= :fromDate
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.PENDING_APPROVAL"""
+    )
+    fun countPendingApprovalsFrom(crewId: Long, fromDate: LocalDate): Long
+
     interface PassUsage {
         val accountId: Long
         val startsOn: LocalDate

@@ -182,6 +182,24 @@ class ApprovedOperationsIntegrationTest {
         } finally { release.countDown(); pool.shutdownNow() }
     }
 
+    @Test fun operationsTodayCountsOnlyWhatStillNeedsAManager() {
+        val f = fixture()
+        val tonight = booking(f, today(), ReservationStatus.CONFIRMED)
+        val passStay = booking(f, today().plusDays(1), ReservationStatus.CONFIRMED)
+        charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = tonight, amountKrw = 15000, paymentStatus = StayChargeStatus.UNPAID))
+        // A pass holder's 0원 row is nothing to collect and must not count as unpaid.
+        charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = passStay, amountKrw = 0, paymentStatus = StayChargeStatus.UNPAID))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/today").header("Authorization", bearer(f.manager.account)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.unpaidCharges").value(1))
+            .andExpect(jsonPath("$.data.staysTonight").value(1))
+            .andExpect(jsonPath("$.data.pendingJoinRequests").value(0))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/members/${f.member.account.id}/unpaid").header("Authorization", bearer(f.manager.account)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.unpaidCount").value(1))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/today").header("Authorization", bearer(f.member.account)))
+            .andExpect(status().isForbidden)
+    }
+
     private fun fixture(): Fixture {
         val crew = crews.saveAndFlush(CoreCrew(name = "Approved-${UUID.randomUUID()}", status = CrewStatus.ACTIVE, crewPin = "1234", crewPinHash = "h"))
         return Fixture(crew, member(crew, CrewRole.CREW_CAPTAIN), member(crew, CrewRole.CREW_MANAGER), member(crew, CrewRole.CREW_MEMBER))
