@@ -1,0 +1,30 @@
+meta {
+  name: Apply to crew
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/applications
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "crewPIN": "123456"
+  }
+}
+
+docs {
+  Use the crew PIN. The response indicates whether the caller joined immediately or has a pending application.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+}

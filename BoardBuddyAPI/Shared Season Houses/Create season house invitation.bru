@@ -1,0 +1,32 @@
+meta {
+  name: Create season house invitation
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId/invitations
+  body: json
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+}
+
+body:json {
+  {
+    "proposedGuaranteedCapacity": 2,
+    "expiresInHours": 72
+  }
+}
+
+docs {
+  Creates a single-use invitation from an active connected crew. The proposed guaranteed capacity must fit the unallocated quota. Copy data.token for invitation previews and acceptance.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `seasonHouseId`.
+  - The JSON body is optional.
+  - This route requires the season-house reservation feature to be enabled.
+}

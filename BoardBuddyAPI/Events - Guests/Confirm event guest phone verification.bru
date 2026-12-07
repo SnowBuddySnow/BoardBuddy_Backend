@@ -1,0 +1,28 @@
+meta {
+  name: Confirm event guest phone verification
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/public/event-guest-verification/phone/confirm
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "linkToken": "replace-with-link-token",
+    "challengeId": "replace-with-challenge-id",
+    "code": "000000"
+  }
+}
+
+docs {
+  Requires event guest verification to be enabled. Use the challenge ID and code with the same link token or receipt code supplied when starting the challenge. Save the returned proof token.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `receiptCode`.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: Update event participant status
+  type: http
+  seq: 16
+}
+
+patch {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/participants/:userId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+  userId: 1
+}
+
+body:json {
+  {
+    "status": "JOINED"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`, `userId`.
+  - Send a JSON body.
+}

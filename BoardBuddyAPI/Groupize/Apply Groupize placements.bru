@@ -1,0 +1,37 @@
+meta {
+  name: Apply Groupize placements
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/groupize/assignments
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "revisionToken": "replace-with-revision-token",
+    "placements": [
+      {
+        "userId": 1,
+        "childEventId": 1
+      }
+    ]
+  }
+}
+
+docs {
+  Saves placements. Supply the current revisionToken and the user and subevent IDs from Groupize state.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+  - Requires event manager or platform administrator access.
+}

@@ -1,0 +1,29 @@
+meta {
+  name: Respond to event crew invitation
+  type: http
+  seq: 25
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/crew-invitations/:invitationId/response
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+  invitationId: 1
+}
+
+body:json {
+  {
+    "accept": true
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`, `invitationId`.
+  - Send a JSON body.
+}

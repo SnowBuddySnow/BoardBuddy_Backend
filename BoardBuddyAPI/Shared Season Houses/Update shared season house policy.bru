@@ -1,0 +1,38 @@
+meta {
+  name: Update shared season house policy
+  type: http
+  seq: 5
+}
+
+put {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId/policy
+  body: json
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+}
+
+body:json {
+  {
+    "expectedVersion": 1,
+    "dailyCapacity": 16
+  }
+}
+
+docs {
+  A connected crew manager can update the common policy. Set expectedVersion to the version from Get shared season house. An outdated version returns HTTP 409 with VERSION_CONFLICT in data.errorCode.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `seasonHouseId`.
+  - Send a JSON body.
+  - Additional JSON fields include `name`, `active`, `capacityLimited`, `alwaysOpen`, `openDayOfWeek`, `openTimeKst`, `openOffsetDays`, `bookingWindowDays`, `windowCountVersion`, `cancelCutoffMode`, `cancelCutoffDayOfWeek`, `cancelCutoffDayOffset`, `cancelCutoffTimeKst`, `guestDailyCapacity`, `clearGuestDailyCapacity`.
+  - This route requires the season-house reservation feature to be enabled.
+
+  Cancellation cutoff:
+  - `cancelCutoffMode`: `STAY_DATE` (default) cuts off at `cancelCutoffDayOffset` days from each stay date (-7…1) at `cancelCutoffTimeKst`. `PREVIOUS_WEEK` cuts off cancellations for a Monday–Sunday stay week on `cancelCutoffDayOfWeek` of the week before, at `cancelCutoffTimeKst`. `BOOKING_PERIOD` uses the same week-before cutoff for both new bookings and cancellations.
+  - `cancelCutoffDayOfWeek`: `MONDAY`…`SUNDAY` (default `FRIDAY`); used by `PREVIOUS_WEEK` and `BOOKING_PERIOD`.
+  - Omitted fields keep their saved values.
+}

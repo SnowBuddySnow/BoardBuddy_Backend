@@ -1,0 +1,31 @@
+meta {
+  name: Create organizer group invitation link
+  type: http
+  seq: 15
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/organizer-groups/:groupId/invite-links
+  body: json
+  auth: inherit
+}
+
+params:path {
+  groupId: 1
+}
+
+body:json {
+  {
+    "role": "EVENT_GROUP_MANAGER",
+    "expiresInHours": 72,
+    "maxUses": 3
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `groupId`.
+  - Send a JSON body.
+  - Additional JSON fields include `eligibilityPolicy`.
+}

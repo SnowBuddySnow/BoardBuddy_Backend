@@ -1,0 +1,27 @@
+meta {
+  name: Cancel event guest application
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/public/event-guest-applications/cancel
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "receiptCode": "REPLACE-ME",
+    "proofToken": "replace-with-proof-token"
+  }
+}
+
+docs {
+  Use the application receipt code and a current verified-phone proof token.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `linkToken`.
+}

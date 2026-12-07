@@ -1,0 +1,24 @@
+meta {
+  name: Preview crew member removal
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/api/crews/:crewId/memberships/:membershipId/removal-impact
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  membershipId: 1
+}
+
+docs {
+  Use the membershipId returned by List crew members for operations. Check this result for today or later reservations, waitlists and proxy bookings that could block removal.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `membershipId`.
+}

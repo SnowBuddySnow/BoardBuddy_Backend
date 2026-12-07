@@ -1,0 +1,25 @@
+meta {
+  name: Activate school verification by link
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/school-email-verifications/activate
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "token": "replace-with-token"
+  }
+}
+
+docs {
+  Use the activation token from the school verification email. The link can be activated without a BoardBuddy session.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

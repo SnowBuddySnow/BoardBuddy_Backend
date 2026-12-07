@@ -1,0 +1,42 @@
+meta {
+  name: Create event with configuration
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/events/configurations
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "event": {
+      "title": "Sample BoardBuddy ride",
+      "startsAt": "2027-01-16T10:00:00",
+      "capacity": 20,
+      "visibilityType": "PUBLIC",
+      "joinPolicy": "INSTANT",
+      "hostCrewId": 1
+    },
+    "consents": {
+      "items": [
+        {
+          "category": "RISK_ACKNOWLEDGEMENT",
+          "title": "Sample BoardBuddy ride",
+          "content": "I have read the event information."
+        }
+      ]
+    }
+  }
+}
+
+docs {
+  Creates an event and saves its consent configuration and refund policy in one request. Supply exactly one of event.hostCrewId or event.organizerGroupId. The nested event also accepts allowNonMemberApplications and invitedCrewId.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Send a JSON body.
+  - Additional JSON fields include `refundPolicy`.
+}

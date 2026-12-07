@@ -1,0 +1,25 @@
+meta {
+  name: Get shared season house reservation day
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId/days/:reservationDate
+  body: none
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+  reservationDate: 2027-01-16
+}
+
+docs {
+  Members of a connected crew can view the date, house availability and booking status. Some fields depend on the caller’s crew and permissions.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `seasonHouseId`, `reservationDate` (YYYY-MM-DD).
+  - This route requires the season-house reservation feature to be enabled.
+}

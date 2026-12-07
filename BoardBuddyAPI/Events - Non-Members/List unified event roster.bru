@@ -1,0 +1,23 @@
+meta {
+  name: List unified event roster
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/roster
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  Returns member and non-member entries visible to the event manager, including receipt codes for non-member management.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Get shared season house
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+}
+
+docs {
+  Members of a connected crew can view the house, its active crew links and quota totals. Use data.version for policy or crew-link changes.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `seasonHouseId`.
+  - This route requires the season-house reservation feature to be enabled.
+}

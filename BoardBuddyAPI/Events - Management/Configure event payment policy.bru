@@ -1,0 +1,29 @@
+meta {
+  name: Configure event payment policy
+  type: http
+  seq: 19
+}
+
+put {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/payment-policy
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "paymentRequired": false
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+  - Additional JSON fields include `participationFee`, `paymentCurrency`, `bankName`, `bankAccountNumber`, `bankAccountHolder`, `paymentDeadlineAt`, `paymentInstructions`, `refundPolicy`.
+}

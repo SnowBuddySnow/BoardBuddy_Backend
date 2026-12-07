@@ -1,0 +1,21 @@
+meta {
+  name: Leave crew
+  type: http
+  seq: 13
+}
+
+delete {
+  url: {{baseUrl}}/api/crews/:crewId/membership
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+}

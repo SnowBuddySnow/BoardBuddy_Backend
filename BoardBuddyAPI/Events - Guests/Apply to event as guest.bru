@@ -1,0 +1,32 @@
+meta {
+  name: Apply to event as guest
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/public/event-guest-applications
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "linkToken": "replace-with-link-token",
+    "proofToken": "replace-with-proof-token",
+    "phoneNumber": "01000000000",
+    "name": "Sample Rider",
+    "school": "Example University",
+    "crew": "Sample Crew",
+    "privacyVersion": 1
+  }
+}
+
+docs {
+  Use the guest link token, phone verification proof and current privacy version from the guest flow. Save the receipt code returned in data.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `answer`.
+}

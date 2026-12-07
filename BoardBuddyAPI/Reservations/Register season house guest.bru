@@ -1,0 +1,28 @@
+meta {
+  name: Register season house guest
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/guests
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "name": "Sample Rider",
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  When phone verification is required, include the challenge ID and verification code for a new guest.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Send a JSON body.
+  - Additional JSON fields include `challengeId`, `verificationCode`.
+  - This route requires the season-house reservation feature to be enabled.
+}

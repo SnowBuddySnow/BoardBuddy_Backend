@@ -1,0 +1,33 @@
+meta {
+  name: Send stay announcement
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/season-stays/announcements
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "date": "2027-01-16",
+    "scope": "CREW",
+    "title": "Sample stay announcement",
+    "body": "Sample announcement text."
+  }
+}
+
+docs {
+  Sends an in-app announcement to confirmed bookers for the stay date. Use scope CREW for bookings made through the specified crew or HOUSE for all crews sharing the house. The default scope is HOUSE.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200 with envelope code 201.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+}

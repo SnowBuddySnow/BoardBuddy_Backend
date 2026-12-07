@@ -1,0 +1,31 @@
+meta {
+  name: Update member season pass
+  type: http
+  seq: 17
+}
+
+put {
+  url: {{baseUrl}}/api/crews/:crewId/season-stays/passes/:memberId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  memberId: 1
+}
+
+body:json {
+  {
+    "name": "Example pass",
+    "totalNights": 10
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `memberId`.
+  - Send a JSON body.
+  - Additional JSON fields include `startsOn`, `endsOn`.
+}

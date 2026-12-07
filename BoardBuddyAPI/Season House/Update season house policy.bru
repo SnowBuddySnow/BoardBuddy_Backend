@@ -1,0 +1,39 @@
+meta {
+  name: Update season house policy
+  type: http
+  seq: 8
+}
+
+put {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/policy
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "expectedVersion": 1,
+    "alwaysOpen": true,
+    "bookingWindowDays": 14,
+    "windowCountVersion": 2
+  }
+}
+
+docs {
+  Use windowCountVersion=2 when saving an exact booking window that includes its first date. Set expectedVersion to the version from Get shared season house to guard against concurrent changes.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `active`, `dailyCapacity`, `capacityLimited`, `teachingEnabled`, `openDayOfWeek`, `openTimeKst`, `openOffsetDays`, `cancelCutoffMode`, `cancelCutoffDayOfWeek`, `cancelCutoffDayOffset`, `cancelCutoffTimeKst`, `guestEnabled`, `guestApprovalMode`, `guestDailyCapacity`, `clearGuestDailyCapacity`, `guestPerNightFeeKrw`.
+
+  Cancellation cutoff:
+  - `cancelCutoffMode`: `STAY_DATE` (default) cuts off at `cancelCutoffDayOffset` days from each stay date (-7…1) at `cancelCutoffTimeKst`. `PREVIOUS_WEEK` cuts off cancellations for a Monday–Sunday stay week on `cancelCutoffDayOfWeek` of the week before, at `cancelCutoffTimeKst`. `BOOKING_PERIOD` uses the same week-before cutoff for both new bookings and cancellations.
+  - `cancelCutoffDayOfWeek`: `MONDAY`…`SUNDAY` (default `FRIDAY`); used by `PREVIOUS_WEEK` and `BOOKING_PERIOD`.
+  - Omitted fields keep their saved values.
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Create crew invitation link
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/invitations
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "expiresInHours": 72,
+    "maxUses": 50
+  }
+}
+
+docs {
+  Returns an invitation token. Defaults are 72 hours and 50 uses if the respective inputs are omitted.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+}
