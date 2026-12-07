@@ -1,0 +1,31 @@
+meta {
+  name: Update reservation management details
+  type: http
+  seq: 12
+}
+
+patch {
+  url: {{baseUrl}}/api/crews/:crewId/reservations/:reservationId/management
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  reservationId: 1
+}
+
+body:json {
+  {
+    "paymentStatus": "UNPAID",
+    "managerMemo": "Example note"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `reservationId`.
+  - Send a JSON body.
+  - This route requires the season-house reservation feature to be enabled.
+}

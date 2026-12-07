@@ -201,6 +201,7 @@
     "PUT /api/accounts/profile-type",
     "PUT /api/accounts/{accountId}/profile",
     "PUT /api/admin/crews/{crewId}/school-affiliation",
+    "PUT /api/crews/{crewId}/join-requests",
     "PUT /api/crews/{crewId}/season-house/charges",
     "PUT /api/crews/{crewId}/season-house/policy",
     "PUT /api/crews/{crewId}/season-stays/passes",

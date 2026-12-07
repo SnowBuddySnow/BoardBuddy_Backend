@@ -1,0 +1,37 @@
+meta {
+  name: Create Groupize subevents
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/groupize/children
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "revisionToken": "replace-with-revision-token",
+    "children": [
+      {
+        "title": "Sample subevent",
+        "capacity": 10
+      }
+    ]
+  }
+}
+
+docs {
+  Enable Groupize first and supply the current revisionToken from Get Groupize state.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200 with envelope code 201.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+  - Requires event manager or platform administrator access.
+}

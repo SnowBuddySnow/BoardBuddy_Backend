@@ -1,0 +1,22 @@
+meta {
+  name: Refresh session
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/auth/refresh
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{refreshToken}}
+}
+
+docs {
+  Rotates the refresh token and returns a new access and refresh token pair. Replace both Bruno secrets with the values in data before sending another authenticated request.
+
+  - Send a BoardBuddy refresh token.
+  - Returns HTTP 200.
+}

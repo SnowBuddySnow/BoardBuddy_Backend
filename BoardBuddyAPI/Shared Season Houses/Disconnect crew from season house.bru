@@ -1,0 +1,31 @@
+meta {
+  name: Disconnect crew from season house
+  type: http
+  seq: 7
+}
+
+delete {
+  url: {{baseUrl}}/api/season-houses/:seasonHouseId/crews/:crewId?expectedVersion=1
+  body: none
+  auth: inherit
+}
+
+params:path {
+  seasonHouseId: 1
+  crewId: 1
+}
+
+params:query {
+  ~cancelFutureBookings: false
+  expectedVersion: 1
+}
+
+docs {
+  A connected crew manager can disconnect their own crew. Removing another crew requires the owner crew’s manager or a platform administrator. Supply the current house version. If HTTP 409 returns UPCOMING_BOOKINGS_EXIST in data.errorCode, enable cancelFutureBookings only after confirming cancellation of those bookings.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `seasonHouseId`, `crewId`.
+  - Query parameters are `cancelFutureBookings` (optional, default `false`), `expectedVersion` (required).
+  - This route requires the season-house reservation feature to be enabled.
+}

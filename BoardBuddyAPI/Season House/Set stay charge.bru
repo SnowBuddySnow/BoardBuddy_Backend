@@ -1,0 +1,34 @@
+meta {
+  name: Set stay charge
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/charges
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "chargeKind": "STAY_USAGE_FEE",
+    "reservationId": 1,
+    "amountKrw": 10000,
+    "paymentStatus": "UNPAID"
+  }
+}
+
+docs {
+  Use memberSeasonPassId for a PASS_FEE or reservationId for a STAY_USAGE_FEE. To guard against a concurrent change, enable checkExpectedPaymentStatus and supply the last observed status and update timestamp. Set preserveDetails to retain the depositor and note when changing the status. Omit amountKrw to keep the recorded amount.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `memberSeasonPassId`, `depositorName`, `note`, `checkExpectedPaymentStatus`, `expectedPaymentStatus`, `expectedUpdatedAt`, `preserveDetails`.
+}

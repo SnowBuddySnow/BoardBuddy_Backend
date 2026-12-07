@@ -1,0 +1,36 @@
+meta {
+  name: Create crew notification
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/notifications
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "audienceType": "CREW",
+    "message": {
+      "type": "ANNOUNCEMENT",
+      "title": "Sample announcement",
+      "body": "Sample announcement text."
+    }
+  }
+}
+
+docs {
+  Set audienceType to select the crew audience. Use CREW for the whole crew or ACCOUNT with accountIds for selected members.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `accountIds`.
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Start non-member application lookup verification
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/public/non-member-applications/lookup/phone
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "receiptCode": "REPLACE-ME",
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  Use the application receipt code and the phone number used to apply. This sends a verification code for the lookup.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

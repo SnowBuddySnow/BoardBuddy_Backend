@@ -1,0 +1,16 @@
+meta {
+  name: Get onboarding status
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/api/accounts/onboarding
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

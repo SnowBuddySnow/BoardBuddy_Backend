@@ -1,0 +1,27 @@
+meta {
+  name: Confirm non-member application lookup
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/public/non-member-applications/lookup/confirm
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "receiptCode": "REPLACE-ME",
+    "challengeId": "replace-with-challenge-id",
+    "code": "000000"
+  }
+}
+
+docs {
+  Use the receipt code, challenge ID and verification code. The response includes data.receipt and a fresh data.proofToken for cancellation.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

@@ -1,0 +1,16 @@
+meta {
+  name: Get operations context
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/operations/context
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

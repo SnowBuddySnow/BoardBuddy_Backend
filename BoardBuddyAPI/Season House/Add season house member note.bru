@@ -1,0 +1,30 @@
+meta {
+  name: Add season house member note
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/members/:membershipId/notes
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  membershipId: 1
+}
+
+body:json {
+  {
+    "content": "Sample crew member note."
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Path parameters are `crewId`, `membershipId`.
+  - Send a JSON body.
+  - Additional JSON fields include `category`, `occurredOn`, `penaltyDelta`.
+}

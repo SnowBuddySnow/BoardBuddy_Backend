@@ -1,0 +1,28 @@
+meta {
+  name: Update 070 phone signup policy
+  type: http
+  seq: 16
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/signup-policy/PHONE_070
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "enabled": false,
+    "version": 1
+  }
+}
+
+docs {
+  Allow or block signups whose phone number is an 070 internet-phone number (+8270…). Blocked by default. Get the latest version from Get signup policy before editing; a stale version is rejected.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200 with the same signup policy snapshot as Get signup policy.
+  - No path parameters: `PHONE_070` is part of the path itself.
+  - Send a JSON body: `enabled` (required) and `version`.
+  - Requires developer access.
+}

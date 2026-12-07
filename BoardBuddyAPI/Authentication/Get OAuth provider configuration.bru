@@ -1,0 +1,24 @@
+meta {
+  name: Get OAuth provider configuration
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/auth/social/:provider/config
+  body: none
+  auth: none
+}
+
+params:path {
+  provider: kakao
+}
+
+docs {
+  Returns the public client configuration and whether the selected provider is enabled.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Path parameters are `provider`.
+  - Use `kakao` or `naver` as the provider.
+}

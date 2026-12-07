@@ -1,0 +1,31 @@
+meta {
+  name: Update event
+  type: http
+  seq: 7
+}
+
+patch {
+  url: {{baseUrl}}/api/dashboard/events/:eventId
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "title": "Updated sample ride"
+  }
+}
+
+docs {
+  Set allowNonMemberApplications to update non-member access for an eligible event.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+  - Additional JSON fields include `description`, `activityType`, `planningMode`, `applicationStartsAt`, `startsAt`, `endsAt`, `locationName`, `locationAddress`, `capacity`, `crewMemberLimit`, `kusbfAssociated`, `visibilityType`, `joinPolicy`, `organizerGroupId`, `status`, `capacityLimited`, `showOnSeasonCalendar`, `allowNonMemberApplications`.
+}

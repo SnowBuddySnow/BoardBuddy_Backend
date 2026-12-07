@@ -1,0 +1,28 @@
+meta {
+  name: Create guest invitation
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/guest-invitations
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "targetType": "EVENT",
+    "eventId": 1,
+    "expiresInHours": 72
+  }
+}
+
+docs {
+  Use targetType=EVENT with eventId or targetType=SEASON with crewId. Season invitations require the season-house reservation feature. The created invitation can be redeemed once.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `crewId`.
+}

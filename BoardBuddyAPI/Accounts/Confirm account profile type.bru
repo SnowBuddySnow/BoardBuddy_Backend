@@ -1,0 +1,27 @@
+meta {
+  name: Confirm account profile type
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/api/accounts/profile-type
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "userType": "REGULAR",
+    "displayName": "Sample Rider"
+  }
+}
+
+docs {
+  Use REGULAR for a general profile or KUSBF for a student profile. Student profile confirmation also uses school and student details.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - Additional JSON fields include `email`, `schoolId`, `studentNumber`.
+}

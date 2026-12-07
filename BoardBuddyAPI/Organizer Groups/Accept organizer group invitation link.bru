@@ -1,0 +1,25 @@
+meta {
+  name: Accept organizer group invitation link
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/organizer-group-invite-links/accept
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "token": "replace-with-token"
+  }
+}
+
+docs {
+  Use a token returned by Create organizer group invitation link.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

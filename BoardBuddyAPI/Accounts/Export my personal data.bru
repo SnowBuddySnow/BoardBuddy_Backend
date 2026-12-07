@@ -1,0 +1,18 @@
+meta {
+  name: Export my personal data
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/api/users/me/personal-data
+  body: none
+  auth: inherit
+}
+
+docs {
+  Returns a personal data export for the signed-in account.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

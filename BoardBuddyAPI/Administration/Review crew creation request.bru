@@ -1,0 +1,29 @@
+meta {
+  name: Review crew creation request
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/admin/crews/:crewId/approval
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "decision": "APPROVE"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `note`.
+}

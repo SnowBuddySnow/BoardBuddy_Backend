@@ -1,0 +1,25 @@
+meta {
+  name: Start season house guest phone verification
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/guests/phone-verifications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 202.
+  - Send a JSON body.
+  - Additional JSON fields include `guestInvitationId`.
+  - This route requires the season-house reservation feature to be enabled.
+}

@@ -149,7 +149,7 @@ class CrewService(
     }
 
     @Transactional
-    fun apply(accountId: Long, crewId: Long, pin: String): JoinResult {
+    fun apply(accountId: Long, crewId: Long): JoinResult {
         val account = accountRepository.findForCrewJoin(accountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
         if (!account.isActive()) throw ForbiddenException("Complete your profile before applying")
@@ -157,15 +157,14 @@ class CrewService(
         if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
             throw IllegalStateException("Crew is not active")
         }
-        if (!pin.matches(Regex("[0-9]{4}")) || !PIN_ENCODER.matches(pin, crew.crewPinHash)) {
-            throw IllegalArgumentException("Invalid crew PIN")
-        }
+        // Crew search no longer asks for a PIN; a crew that takes no requests is joined by invitation only.
+        if (crew.joinRequestsClosed) throw IllegalStateException("This crew is not accepting join requests")
         requireSchoolVerificationIfConfigured(account, crew)
         if (membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isPresent) {
             throw IllegalStateException("Account already belongs to a crew")
         }
         val pending = applicationRepository.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)
-        if (canAutomaticallyJoin(account, crew) && pending.none { it.requiresOperatorApproval }) {
+        if ((crew.inviteLinkAutoJoinEnabled || canAutomaticallyJoin(account, crew)) && pending.none { it.requiresOperatorApproval }) {
             val now = LocalDateTime.now(clock)
             membershipRepository.save(
                 CrewMembership(
@@ -204,7 +203,7 @@ class CrewService(
         return JoinResult(crewId, JoinStatus.PENDING)
     }
 
-    /** Only applications already submitted with a valid PIN are eligible. */
+    /** Only applications already submitted from crew search are eligible. */
     @EventListener
     @Transactional
     fun approveAfterSchoolVerification(event: SchoolEmailVerified) {
@@ -489,6 +488,17 @@ class CrewService(
         return value != null && value.lowercase(Locale.ROOT).contains(normalizedQuery)
     }
 
+    /** Whether [processApplication] could approve this pending application without throwing. */
+    @Transactional(readOnly = true)
+    fun canApprove(application: MembershipApplication): Boolean {
+        val crew = application.crew
+        val account = application.account
+        if (!account.isActive() || !crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) return false
+        if (schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
+            account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) return false
+        return membershipRepository.findForCrewJoin(account, CrewMembershipStatus.ACTIVE).isEmpty
+    }
+
     private fun requireSchoolVerificationIfConfigured(account: Account, crew: CoreCrew) {
         if (schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired() &&
             account.universityVerificationStatus != UniversityVerificationStatus.VERIFIED) {
@@ -565,7 +575,8 @@ class CrewService(
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
         val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
-        val inviteLinkAutoJoinEnabled: Boolean = false
+        val inviteLinkAutoJoinEnabled: Boolean = false,
+        val joinRequestsClosed: Boolean = false
     ) {
         companion object {
             fun from(
@@ -614,7 +625,8 @@ class CrewService(
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
                     configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
-                    inviteLinkAutoJoinEnabled = crew.inviteLinkAutoJoinEnabled
+                    inviteLinkAutoJoinEnabled = crew.inviteLinkAutoJoinEnabled,
+                    joinRequestsClosed = crew.joinRequestsClosed
                 )
             }
         }
@@ -711,7 +723,8 @@ class CrewService(
         val schoolVerificationRequired: Boolean,
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
-        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired
+        val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
+        val joinRequestsClosed: Boolean = false
     ) {
         companion object {
             fun from(crew: CoreCrew, memberCount: Long, schoolVerificationEnforcementEnabled: Boolean = false): CrewDiscoveryView {
@@ -726,7 +739,8 @@ class CrewService(
                     schoolVerificationRequired = schoolVerificationEnforcementEnabled && !crew.verifiedSchoolAutoJoinEnabled && crew.isSchoolVerificationRequired(),
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
-                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired()
+                    configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
+                    joinRequestsClosed = crew.joinRequestsClosed
                 )
             }
         }

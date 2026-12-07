@@ -1,0 +1,16 @@
+meta {
+  name: Get school catalog
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/admin/schools
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

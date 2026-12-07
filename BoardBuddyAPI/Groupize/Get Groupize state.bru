@@ -1,0 +1,24 @@
+meta {
+  name: Get Groupize state
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/groupize
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  Returns subevents, applicants and placements. Use the revisionToken from this response for Groupize writes and previews.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Requires event manager or platform administrator access.
+}
