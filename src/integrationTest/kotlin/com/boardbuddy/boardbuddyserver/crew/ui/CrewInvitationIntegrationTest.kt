@@ -116,7 +116,7 @@ class CrewInvitationIntegrationTest {
         assertThat(count(s)).isEqualTo(1)
     }
 
-    @Test fun `crew settings enable instant joining for valid invitation links only`() {
+    @Test fun `unconditional approval joins invitation links and crew search requests at once`() {
         val s = setup()
         val applicant = account()
         val invitation = service.create(s.captain, s.crew, 24, 1)
@@ -130,9 +130,11 @@ class CrewInvitationIntegrationTest {
             .andExpect(status().isOk).andExpect(jsonPath("$.data.inviteLinkAutoJoinEnabled").value(true))
         preview(invitation.token).andExpect(status().isOk).andExpect(jsonPath("$.data.approvalRequired").value(false))
 
-        mvc.perform(post("/api/crews/${s.crew}/applications").header("Authorization", "Bearer ${jwt.generateAccessToken(applicant)}")
-            .contentType(MediaType.APPLICATION_JSON).content("""{"crewPIN":"1234"}"""))
-            .andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("PENDING"))
+        // 무조건 승인 모드 also covers crew search, which no longer asks for a PIN.
+        val searcher = account()
+        mvc.perform(post("/api/crews/${s.crew}/applications").header("Authorization", "Bearer ${jwt.generateAccessToken(searcher)}")
+            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("JOINED"))
         accept(account(AccountStatus.PENDING_PROFILE), invitation.token).andExpect(status().isForbidden)
         accept(setup().captain, invitation.token).andExpect(status().isForbidden)
 
@@ -150,6 +152,36 @@ class CrewInvitationIntegrationTest {
         val next = service.create(s.captain, s.crew, 24, 1)
         preview(next.token).andExpect(status().isOk).andExpect(jsonPath("$.data.approvalRequired").value(true))
         accept(account(), next.token).andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("PENDING"))
+    }
+
+    @Test fun `closing join requests blocks crew search, keeps invitations and settles pending applicants`() {
+        val s = setup()
+        val captainToken = "Bearer ${jwt.generateAccessToken(s.captain)}"
+        mvc.perform(patch("/api/crews/${s.crew}/info").header("Authorization", captainToken)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"inviteLinkAutoJoinEnabled":true}""")).andExpect(status().isOk)
+        mvc.perform(patch("/api/crews/${s.crew}/info").header("Authorization", captainToken)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"inviteLinkAutoJoinEnabled":false}""")).andExpect(status().isOk)
+        val waiting = account()
+        mvc.perform(post("/api/crews/${s.crew}/applications").header("Authorization", "Bearer ${jwt.generateAccessToken(waiting)}")
+            .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(jsonPath("$.data.status").value("PENDING"))
+        val kept = service.create(s.captain, s.crew, 24, 5)
+        mvc.perform(put("/api/crews/${s.crew}/join-requests").header("Authorization", "Bearer ${jwt.generateAccessToken(waiting)}")
+            .contentType(MediaType.APPLICATION_JSON).content("""{"closed":true}""")).andExpect(status().isForbidden)
+        mvc.perform(put("/api/crews/${s.crew}/join-requests").header("Authorization", captainToken)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"closed":true,"revokeInviteLinks":false,"approvePendingApplications":false}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.rejectedApplications").value(1)).andExpect(jsonPath("$.data.revokedInviteLinks").value(0))
+        assertThat(jdbc.queryForList("SELECT status FROM membership_applications WHERE account_id=? AND crew_id=?", String::class.java, waiting, s.crew))
+            .containsExactly("REJECTED")
+        mvc.perform(post("/api/crews/${s.crew}/applications").header("Authorization", "Bearer ${jwt.generateAccessToken(account())}")
+            .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().is4xxClientError)
+        mvc.perform(get("/api/crews/${s.crew}").header("Authorization", captainToken))
+            .andExpect(jsonPath("$.data.joinRequestsClosed").value(true)).andExpect(jsonPath("$.data.inviteLinkAutoJoinEnabled").value(false))
+        // Invitation links still work while search requests are closed.
+        accept(account(), kept.token).andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("PENDING"))
+        mvc.perform(put("/api/crews/${s.crew}/join-requests").header("Authorization", captainToken)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"closed":true,"revokeInviteLinks":true,"approvePendingApplications":true}"""))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.revokedInviteLinks").value(1)).andExpect(jsonPath("$.data.approvedApplications").value(1))
+        preview(kept.token).andExpect(status().isNotFound)
     }
 
     @Test fun `expired revoked unknown and inactive invitations expose the same unavailable result`() {

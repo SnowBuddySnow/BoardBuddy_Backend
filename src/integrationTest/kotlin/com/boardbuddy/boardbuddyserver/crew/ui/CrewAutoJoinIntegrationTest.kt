@@ -136,7 +136,7 @@ class CrewAutoJoinIntegrationTest {
             val futures = listOf(firstCrew, secondCrew).map { target ->
                 executor.submit(Callable {
                     check(start.await(5, TimeUnit.SECONDS))
-                    runCatching { service.apply(student.id!!, target.id!!, "0123") }
+                    runCatching { service.apply(student.id!!, target.id!!) }
                 })
             }
             start.countDown()

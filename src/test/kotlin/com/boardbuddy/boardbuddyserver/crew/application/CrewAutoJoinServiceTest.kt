@@ -60,7 +60,7 @@ class CrewAutoJoinServiceTest {
             .thenReturn(emptyList())
         whenever(applications.save(any())).thenAnswer { it.getArgument<MembershipApplication>(0) }
 
-        assertThat(service.apply(1, 11, "0123").status).isEqualTo(CrewService.JoinStatus.JOINED)
+        assertThat(service.apply(1, 11).status).isEqualTo(CrewService.JoinStatus.JOINED)
 
         argumentCaptor<CrewMembership>().apply {
             verify(memberships).save(capture())
@@ -85,7 +85,7 @@ class CrewAutoJoinServiceTest {
         whenever(applications.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING))
             .thenReturn(listOf(pending))
 
-        assertThat(service.apply(1, 11, "0123").status).isEqualTo(CrewService.JoinStatus.JOINED)
+        assertThat(service.apply(1, 11).status).isEqualTo(CrewService.JoinStatus.JOINED)
         assertThat(pending.status).isEqualTo(MembershipApplicationStatus.APPROVED)
         verify(applications, never()).save(any())
     }
@@ -135,19 +135,31 @@ class CrewAutoJoinServiceTest {
         verifyNoInteractions(profiles)
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["123", "01234", "0000", "abcd", "１２３４"])
-    fun invalidPinCannotCreateMembershipOrApplication(pin: String) {
+    @Test
+    fun crewSearchNoLongerAsksForAPinButAClosedCrewTakesNoRequests() {
+        crew.joinRequestsClosed = true
         prepareLookup()
-        assertThatThrownBy { service.apply(1, 11, pin) }.hasMessage("Invalid crew PIN")
+        assertThatThrownBy { service.apply(1, 11) }.hasMessage("This crew is not accepting join requests")
         verifyNoInteractions(memberships, applications, profiles)
+    }
+
+    @Test
+    fun unconditionalApprovalJoinsACrewSearchRequestAtOnce() {
+        crew.verifiedSchoolAutoJoinEnabled = false
+        crew.inviteLinkAutoJoinEnabled = true
+        prepareJoin()
+        whenever(applications.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING))
+            .thenReturn(emptyList())
+        whenever(applications.save(any())).thenAnswer { it.getArgument<MembershipApplication>(0) }
+        assertThat(service.apply(1, 11).status).isEqualTo(CrewService.JoinStatus.JOINED)
+        verifyNoInteractions(profiles)
     }
 
     @Test
     fun unapprovedCrewCannotBeJoined() {
         crew.approvalStatus = CrewApprovalStatus.PENDING
         prepareLookup()
-        assertThatThrownBy { service.apply(1, 11, "0123") }.hasMessage("Crew is not active")
+        assertThatThrownBy { service.apply(1, 11) }.hasMessage("Crew is not active")
         verifyNoInteractions(memberships, applications, profiles)
     }
 
@@ -155,7 +167,7 @@ class CrewAutoJoinServiceTest {
     fun existingActiveMembershipPreventsAnotherJoinIncludingRetries() {
         prepareJoin()
         whenever(memberships.findForCrewJoin(account, CrewMembershipStatus.ACTIVE)).thenReturn(Optional.of(member()))
-        assertThatThrownBy { service.apply(1, 11, "0123") }.hasMessage("Account already belongs to a crew")
+        assertThatThrownBy { service.apply(1, 11) }.hasMessage("Account already belongs to a crew")
         verify(applications, never()).save(any())
         verify(memberships, never()).save(any())
     }
@@ -165,7 +177,7 @@ class CrewAutoJoinServiceTest {
         account.universityVerificationStatus = UniversityVerificationStatus.NOT_VERIFIED
         prepareJoin()
         whenever(applications.existsByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)).thenReturn(true)
-        assertThatThrownBy { service.apply(1, 11, "0123") }.hasMessage("A pending application already exists")
+        assertThatThrownBy { service.apply(1, 11) }.hasMessage("A pending application already exists")
         verify(applications, never()).save(any())
     }
 
@@ -271,7 +283,7 @@ class CrewAutoJoinServiceTest {
     }
 
     private fun assertPending() {
-        assertThat(service.apply(1, 11, "0123").status).isEqualTo(CrewService.JoinStatus.PENDING)
+        assertThat(service.apply(1, 11).status).isEqualTo(CrewService.JoinStatus.PENDING)
         argumentCaptor<MembershipApplication>().apply {
             verify(applications).save(capture())
             assertThat(firstValue.status).isEqualTo(MembershipApplicationStatus.PENDING)
