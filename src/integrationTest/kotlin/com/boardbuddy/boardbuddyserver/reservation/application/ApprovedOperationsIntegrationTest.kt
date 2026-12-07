@@ -136,7 +136,7 @@ class ApprovedOperationsIntegrationTest {
         assertThat(ReservationSchedule.window(policy, LocalDateTime.of(2026, 12, 1, 0, 0)).endsOn).isEqualTo(LocalDate.of(2026, 12, 8))
     }
 
-    @Test fun fullRangeSummaryIncludesPasslessZeroUseAndSeparatesCompletionFromFutureAndWaiting() {
+    @Test fun fullRangeSummaryIncludesPasslessZeroUseAndCompletesPastStaysAutomatically() {
         val f = fixture()
         val start = today().minusDays(60)
         booking(f, start, ReservationStatus.CONFIRMED, true)
@@ -146,8 +146,9 @@ class ApprovedOperationsIntegrationTest {
         booking(f, today().plusDays(4), ReservationStatus.CANCELED)
         val result = usage.summary(f.manager.account.id!!, f.crew.id!!, start, today().plusDays(10))
         val row = result.members.single { it.id == f.member.account.id }
-        assertThat(row.completedNights).isEqualTo(1)
-        assertThat(row.uncompletedPastNights).isEqualTo(1)
+        // Yesterday's confirmed stay is completed without a manager marking it.
+        assertThat(row.completedNights).isEqualTo(2)
+        assertThat(row.uncompletedPastNights).isZero()
         assertThat(row.upcomingNights).isEqualTo(1)
         assertThat(row.waitingNights).isEqualTo(1)
         assertThat(result.members.single { it.id == f.captain.account.id }.completedNights).isZero()

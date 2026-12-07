@@ -336,7 +336,10 @@ class ReservationApiController(
         val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus? = null,
-        val settlementUpdatedAt: java.time.LocalDateTime? = null
+        val settlementUpdatedAt: java.time.LocalDateTime? = null,
+        val settlementAmountKrw: Int? = null,
+        val settlementDepositorName: String? = null,
+        val settlementNote: String? = null
     ) {
         companion object {
             fun from(view: ReservationDayView.ReservationBookingView): ReservationBookingResponse {
@@ -362,7 +365,10 @@ class ReservationApiController(
                     participantGender = view.participantGender,
                     stayCompleted = view.stayCompleted,
                     settlementStatus = view.settlementStatus,
-                    settlementUpdatedAt = view.settlementUpdatedAt
+                    settlementUpdatedAt = view.settlementUpdatedAt,
+                    settlementAmountKrw = view.settlementAmountKrw,
+                    settlementDepositorName = view.settlementDepositorName,
+                    settlementNote = view.settlementNote
                 )
             }
         }

@@ -167,4 +167,13 @@ class SharedReservationDayTest {
         assertThat(result.booking.isConfirmed()).isTrue()
     }
 
+    @Test fun confirmedStaysCompleteOnceTheirNightHasPassed() {
+        house.dailyCapacity = 1
+        val confirmed = book(guaranteed = emptyMap())
+        val waiting = book(guaranteed = emptyMap())
+        val stayDate = day.reservationDate
+        assertThat(confirmed.isStayCompleted(stayDate)).isFalse()
+        assertThat(confirmed.isStayCompleted(stayDate.plusDays(1))).isTrue()
+        assertThat(waiting.isStayCompleted(stayDate.plusDays(1))).isFalse()
+    }
 }

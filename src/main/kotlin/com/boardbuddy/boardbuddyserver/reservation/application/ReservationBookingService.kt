@@ -353,7 +353,7 @@ class ReservationBookingService(
         }
 
         val view = (reservationDay?.let {
-            ReservationDayView.from(it, viewerCrewId, links, canManage, chargePayments, settlements)
+            ReservationDayView.from(it, viewerCrewId, links, canManage, chargePayments, settlements, now.toLocalDate())
         } ?: ReservationDayView(
             reservationDayId = null,
             crewId = viewerCrewId,
@@ -427,7 +427,7 @@ class ReservationBookingService(
         val now = nowKst()
         return days.map { day ->
             val available = ReservationSchedule.availability(house, day.reservationDate, now)
-            val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements)
+            val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements, now.toLocalDate())
             view.copy(
                 bookable = available.first, opensAt = available.second, unavailableReason = available.third,
                 cancellable = ReservationSchedule.cancellationAllowed(house, day.reservationDate, now),
@@ -465,6 +465,10 @@ class ReservationBookingService(
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)
         if (paymentStatus != null && existingCharge?.paymentStatus in setOf(StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED)) {
             throw jakarta.persistence.OptimisticLockException("면제·환불은 전체 정산 상태를 확인한 뒤 변경해 주세요.")
+        }
+        if (paymentStatus != null && existingCharge?.isBillable() != true && defaultUsageFeeForBooking(savedBooking) == 0) {
+            // Stays on a prepaid pass have nothing to collect, so there is no payment to confirm.
+            throw IllegalArgumentException("이용금이 없는 숙박이라 입금 상태를 바꿀 수 없어요.")
         }
         val resolvedPaymentStatus: PaymentStatus? = if (paymentStatus != null) {
             val targetStatus = if (paymentStatus == PaymentStatus.PAID) StayChargeStatus.PAID else StayChargeStatus.UNPAID
@@ -715,7 +719,8 @@ class ReservationBookingService(
 
     private fun loadReservationSettlements(bookings: Collection<ReservationBooking>): Map<Long, StayCharge> {
         val ids = bookings.mapNotNull { it.id }
-        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).associateBy { it.reservation!!.id!! }
+        // A stay with nothing to collect has no settlement to show or count.
+        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).filter { it.isBillable() }.associateBy { it.reservation!!.id!! }
     }
 
     private fun StayChargeStatus.toLegacyPaymentStatus(): PaymentStatus? = when (this) {

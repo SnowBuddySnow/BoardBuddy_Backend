@@ -69,6 +69,13 @@ class StayCharge(
     @Column(name = "updated_at", nullable = false)
     var updatedAt: LocalDateTime? = null
 ) {
+    /**
+     * Most members stay on a prepaid pass, so having nothing to collect is the default. A stay
+     * charge only becomes a settlement item once it carries an amount; 0원 rows are treated as
+     * no charge everywhere instead of as unpaid.
+     */
+    fun isBillable(): Boolean = amountKrw > 0
+
     fun updateSettlement(
         amountKrw: Int?,
         paymentStatus: StayChargeStatus,

@@ -65,7 +65,7 @@ class SeasonPassService(
             ?: registered.filter { it.startsOn > today }.minByOrNull { it.startsOn }
             ?: registered.firstOrNull() ?: return Summary(false)
         val committed = bookings.countPassCommitted(crewId, accountId, pass.startsOn, pass.endsOn)
-        val used = bookings.countPassCompleted(crewId, accountId, pass.startsOn, pass.endsOn)
+        val used = bookings.countPassCompleted(crewId, accountId, pass.startsOn, pass.endsOn, today)
         return Summary(true, pass.name, pass.startsOn, pass.endsOn, pass.totalNights,
             used, committed - used, pass.totalNights?.let { maxOf(0, it.toLong() - committed) })
     }
@@ -111,6 +111,10 @@ class SeasonPassService(
         return summary(managerId, crewId, accountId)
     }
 
+    /**
+     * Kept for clients released before automatic completion: a confirmed stay is completed once
+     * its night has passed whatever this flag says (see [ReservationBooking.isStayCompleted]).
+     */
     @Transactional
     fun complete(managerId: Long, crewId: Long, reservationId: Long, completed: Boolean) {
         requireManager(managerId, crewId)
