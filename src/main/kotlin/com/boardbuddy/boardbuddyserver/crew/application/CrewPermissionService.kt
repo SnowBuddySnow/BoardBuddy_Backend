@@ -50,7 +50,8 @@ class CrewPermissionService(
                     .map { it.displayName }
                     .orElse(null),
                 membership.role,
-                membership.id
+                membership.id,
+                membership.joinedAt
             )
         }
     }
@@ -107,6 +108,7 @@ class CrewPermissionService(
         val accountId: Long?,
         val displayName: String?,
         val crewRole: CrewRole,
-        val membershipId: Long? = null
+        val membershipId: Long? = null,
+        val joinedAt: java.time.LocalDateTime? = null
     )
 }
