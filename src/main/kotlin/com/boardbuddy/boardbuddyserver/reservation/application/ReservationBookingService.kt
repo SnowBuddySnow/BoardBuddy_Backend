@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -60,7 +61,8 @@ class ReservationBookingService(
     private val stayNotifications: StayNotificationService,
     private val seasonHouseService: SeasonHouseService,
     private val cancellations: ReservationCancellationService,
-    private val phoneIdentities: VerifiedPhoneIdentityRepository
+    private val phoneIdentities: VerifiedPhoneIdentityRepository,
+    private val admission: ApplicationAdmissionService? = null
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -87,6 +89,35 @@ class ReservationBookingService(
         val ctx = seasonHouseService.requireHouseMember(accountId, seasonHouseId)
         val crewId = ctx.actingLink.crew.id!!
         return reserveWithRetry(accountId, crewId, reservationDate, guestId)
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    fun admissionStatus(accountId: Long, crewId: Long, date: LocalDate, guestId: Long?, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
+        val account = findAccount(accountId)
+        val crew = findCrew(crewId)
+        validateBookableMember(account, crew)
+        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        var opensAt: Long? = null
+        if (action != ApplicationAdmissionService.Action.LEAVE) {
+            validateSeasonHouseActive(link.seasonHouse)
+            check(guestId == null || link.guestEnabled) { "Guest reservations are disabled" }
+            if (guestId != null) require(reservationGuestRepository.existsById(guestId)) { "Guest not found" }
+            // A date that opens soon lets members wait; they are shuffled at the opening instant.
+            val (_, opening, reason) = ReservationSchedule.availability(link.seasonHouse, date, nowKst())
+            if (reason == "NOT_OPEN_YET" && opening != null) opensAt = opening.atZone(KST).toInstant().toEpochMilli()
+            else validateReservationWindow(link.seasonHouse, date)
+        }
+        // One room per house: an admitted member can book every date they selected.
+        return checkNotNull(admission).update(ApplicationAdmissionService.houseScope(link.seasonHouse.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), action, opensAt)
+    }
+
+    /** Checked once per request before any date is written; see [ApplicationAdmissionService.requireTicket]. */
+    fun requireAdmission(accountId: Long, crewId: Long, admissionTicket: String?) {
+        val admission = admission ?: return
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), admissionTicket)
     }
 
     fun cancelReservation(accountId: Long, crewId: Long, reservationId: Long): ReservationBookingResult {
@@ -592,6 +623,21 @@ class ReservationBookingService(
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
+        // The day row is the serialization point for creation and promotion. Replays must
+        // observe the committed active row before quota checks or any write side effects.
+        val existing = reservationDay.bookings.firstOrNull { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
+        if (existing != null) {
+            check(existing.bookingCrew.id == crewId &&
+                (guest == null || existing.requestedByAccount.id == accountId)) {
+                if (guest == null) "Participant already has a reservation for this day"
+                else "Guest already has a reservation for this day"
+            }
+            return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
+        }
+
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
 
@@ -618,8 +664,13 @@ class ReservationBookingService(
 
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
-        reservationDayRepository.saveAndFlush(reservationDay)
-        val persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking)
+        val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)
+        // Rejected/canceled history is not the new booking. Cascade merge may replace
+        // the new object, so select its active managed copy from the saved aggregate.
+        val persistedBooking = persistedDay.bookings.single { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
 
         val autoFee = defaultUsageFeeForBooking(persistedBooking, link)
         if (autoFee > 0 && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
@@ -710,26 +761,6 @@ class ReservationBookingService(
         StayChargeStatus.PAID -> PaymentStatus.PAID
         StayChargeStatus.UNPAID -> PaymentStatus.UNPAID
         StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED -> null
-    }
-
-    private fun findPersistedActiveBooking(
-        reservationDay: ReservationDay,
-        requester: Account,
-        guest: ReservationGuest?,
-        fallback: ReservationBooking
-    ): ReservationBooking {
-        if (guest != null) {
-            return reservationBookingRepository.findByReservationDayAndGuestAndStatusNot(
-                reservationDay,
-                guest,
-                ReservationStatus.CANCELED
-            ).orElse(fallback)
-        }
-        return reservationBookingRepository.findByReservationDayAndParticipantAccountAndStatusNot(
-            reservationDay,
-            requester,
-            ReservationStatus.CANCELED
-        ).orElse(fallback)
     }
 
     private fun findOrCreateReservationDay(house: SeasonHouse, reservationDate: LocalDate): ReservationDay {

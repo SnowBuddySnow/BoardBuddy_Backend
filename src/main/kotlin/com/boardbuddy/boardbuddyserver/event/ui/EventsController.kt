@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -66,6 +67,13 @@ class EventsController(
         return ParticipantResponse.from(participant, name)
     }
 
+    data class AdmissionRequest(val action: ApplicationAdmissionService.Action = ApplicationAdmissionService.Action.JOIN)
+
+    @PostMapping("/api/events/{eventId}/admission")
+    fun admission(@CurrentAccount accountId: Long, @PathVariable eventId: Long, @RequestBody request: AdmissionRequest) =
+        ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(
+            ApiResponse.success(200, "Application queue", eventService.admissionStatus(accountId, eventId, request.action)))
+
     // --- User-facing APIs ---
 
     private fun listResponse(entry: EventListingService.Entry) = EventResponse.from(entry.event,
@@ -129,9 +137,10 @@ class EventsController(
     @PostMapping("/api/events/{eventId}/join")
     fun joinEvent(
         @CurrentAccount accountId: Long,
-        @PathVariable eventId: Long
+        @PathVariable eventId: Long,
+        @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ParticipantResponse>> {
-        val participant = eventService.joinEvent(accountId, eventId)
+        val participant = eventService.joinEvent(accountId, eventId, admissionTicket)
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(201, "Joined event successfully", participantResponse(participant)))
     }

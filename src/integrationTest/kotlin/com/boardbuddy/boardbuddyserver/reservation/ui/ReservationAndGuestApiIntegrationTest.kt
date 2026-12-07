@@ -194,6 +194,17 @@ class ReservationAndGuestApiIntegrationTest {
         val waitlistedId = waiting.path("reservationId").asLong()
         assertThat(waiting.path("waitlistPosition").asInt()).isEqualTo(1)
 
+        val replay = mockMvc.perform(
+            post("/api/crews/${crew.id}/reservations")
+                .header("Authorization", bearer(waitlistedMember))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"dates":["$targetDate"],"stayPolicyVersion":1}""")
+        ).andExpect(status().isCreated).andReturn().response
+        val replayResult = objectMapper.readTree(replay.contentAsString).path("data").path("results").path(0)
+        assertThat(replayResult.path("success").asBoolean()).isTrue()
+        assertThat(replayResult.path("reservationId").asLong()).isEqualTo(waitlistedId)
+        assertThat(replayResult.path("waitlistPosition").asInt()).isEqualTo(1)
+
         // Both calendar APIs use the participant's profile, including when another member views it.
         for (suffix in listOf("days/$targetDate", "days")) {
             val response = mockMvc.perform(
