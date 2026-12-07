@@ -123,7 +123,11 @@ data class ReservationDayView(
         val participantGender: com.boardbuddy.boardbuddyserver.account.domain.ProfileGender? = null,
         val stayCompleted: Boolean = false,
         val settlementStatus: StayChargeStatus? = null,
-        val settlementUpdatedAt: LocalDateTime? = null
+        val settlementUpdatedAt: LocalDateTime? = null,
+        // The same settlement fields the usage matrix shows, so both screens open one detail sheet.
+        val settlementAmountKrw: Int? = null,
+        val settlementDepositorName: String? = null,
+        val settlementNote: String? = null
     ) {
         companion object {
             fun from(
@@ -158,7 +162,10 @@ data class ReservationDayView(
                     participantName = booking.guest?.name,
                     stayCompleted = booking.isStayCompleted(today),
                     settlementStatus = if (includeManagementDetails) settlement?.paymentStatus else null,
-                    settlementUpdatedAt = if (includeManagementDetails) settlement?.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS) else null
+                    settlementUpdatedAt = if (includeManagementDetails) settlement?.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS) else null,
+                    settlementAmountKrw = if (includeManagementDetails) settlement?.amountKrw else null,
+                    settlementDepositorName = if (includeManagementDetails) settlement?.depositorName else null,
+                    settlementNote = if (includeManagementDetails) settlement?.note else null
                 )
             }
         }
