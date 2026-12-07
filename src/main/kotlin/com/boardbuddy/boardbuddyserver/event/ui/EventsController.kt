@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -65,6 +66,13 @@ class EventsController(
         val name = accountProfileRepository.findById(participant.account.id!!).orElse(null)?.displayName
         return ParticipantResponse.from(participant, name)
     }
+
+    data class AdmissionRequest(val action: ApplicationAdmissionService.Action = ApplicationAdmissionService.Action.JOIN)
+
+    @PostMapping("/api/events/{eventId}/admission")
+    fun admission(@CurrentAccount accountId: Long, @PathVariable eventId: Long, @RequestBody request: AdmissionRequest) =
+        ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(
+            ApiResponse.success(200, "Application queue", eventService.admissionStatus(accountId, eventId, request.action)))
 
     // --- User-facing APIs ---
 

@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.application
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
@@ -49,7 +50,8 @@ class EventService(
     private val guests: EventGuestApplicationRepository,
     private val verifiedPhones: VerifiedPhoneIdentityRepository,
     private val guestPhoneHash: EventGuestPhoneHash,
-    private val nonMemberParticipants: EventNonMemberParticipantRepository? = null
+    private val nonMemberParticipants: EventNonMemberParticipantRepository? = null,
+    private val admission: ApplicationAdmissionService? = null
 ) {
 
     // --- Permission Check Helpers ---
@@ -182,6 +184,25 @@ class EventService(
         return event
     }
 
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    fun admissionStatus(accountId: Long, eventId: Long, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
+        val user = getAccount(accountId)
+        val event = getEvent(accountId, eventId)
+        if (action != ApplicationAdmissionService.Action.LEAVE) {
+            if (!user.isActive() || !hasGroupizeAdmission(accountId, event) || !meetsEventCrewRequirements(user, event)) {
+                throw ForbiddenException("You are not eligible to apply for this event")
+            }
+            check(event.status == EventStatus.OPEN && !isBeforeApplicationStart(event) &&
+                !isAfterPaymentDeadline(event) && LocalDateTime.now(clock).isBefore(event.startsAt)) { "Event applications are not open" }
+            if (participantRepository.existsByEventIdAndAccountIdAndStatus(eventId, accountId, ParticipantStatus.REMOVED)) {
+                throw ForbiddenException("You have been removed from this event")
+            }
+            if (event.joinPolicy == JoinPolicy.INVITE_ONLY && !participantRepository.existsByEventIdAndAccountIdAndStatus(
+                    eventId, accountId, ParticipantStatus.PENDING)) throw ForbiddenException("Invite required")
+        }
+        return checkNotNull(admission).update(ApplicationAdmissionService.eventScope(eventId), ApplicationAdmissionService.accountPrincipal(accountId), action)
+    }
+
     // Counts and retries must observe commits made by the previous event-lock holder, not the
     // REPEATABLE_READ snapshot that the initial account lookup can establish before waiting.
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -234,6 +255,7 @@ class EventService(
                 (existing.status == ParticipantStatus.PENDING && event.joinPolicy != JoinPolicy.INVITE_ONLY)
             )
         ) {
+            admission?.completeExisting(ApplicationAdmissionService.eventScope(eventId), ApplicationAdmissionService.accountPrincipal(accountId))
             return existing
         }
 
@@ -242,6 +264,7 @@ class EventService(
             throw IllegalStateException("Event applications have closed because the event has started")
         }
 
+        admission?.requireTurn(ApplicationAdmissionService.eventScope(event.id!!), ApplicationAdmissionService.accountPrincipal(accountId))
         requireNoGuestApplication(user.id!!, event.id!!)
         val occupiedCount = occupiedSlots(event)
         if (event.capacityLimited && occupiedCount >= event.capacity) {

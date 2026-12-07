@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.event.ui
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -21,11 +22,24 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 class NonMemberEventController(
-    private val service: NonMemberEventService
+    private val service: NonMemberEventService,
+    private val listing: com.boardbuddy.boardbuddyserver.event.application.EventListingService
 ) {
+    @GetMapping("/api/public/events")
+    fun list(@org.springframework.web.bind.annotation.RequestParam(defaultValue = "0") page: Int,
+             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "12") size: Int) =
+        privateResponse("Public events", listing.publicList(page, size))
+
     @GetMapping("/api/public/events/{eventCode}")
     fun preview(@PathVariable eventCode: String): ResponseEntity<ApiResponse<NonMemberEventService.PublicEventPreview>> =
         privateResponse("Public event preview", service.previewPublicEvent(eventCode))
+
+    data class AdmissionRequest(@field:NotBlank @field:Size(max = 100) val proofToken: String,
+        val action: ApplicationAdmissionService.Action = ApplicationAdmissionService.Action.JOIN)
+
+    @PostMapping("/api/public/events/{eventCode}/non-member/admission")
+    fun admission(@PathVariable eventCode: String, @Valid @RequestBody request: AdmissionRequest) =
+        privateResponse("Application queue", service.admissionStatus(eventCode, request.proofToken, request.action))
 
     @PostMapping("/api/public/events/{eventCode}/non-member/phone")
     fun startApplyPhone(
@@ -59,8 +73,9 @@ class NonMemberEventController(
                     crewName = request.crewName,
                     privacyAccepted = request.privacyAccepted == true,
                     privacyVersion = request.privacyVersion ?: 1,
+                    consentRevision = request.consentRevision,
                     consentResponses = (request.consentResponses ?: emptyList()).map {
-                        NonMemberEventService.ConsentResponseInput(it.consentItemId, it.agreed, it.responseText)
+                        NonMemberEventService.ConsentResponseInput(it.consentItemId, it.agreed, it.responseText, it.documentVersion, it.contentHash)
                     }
                 )
             )
@@ -125,7 +140,9 @@ class NonMemberEventController(
     data class ConsentResponseItem(
         val consentItemId: Long,
         val agreed: Boolean? = null,
-        @field:Size(max = 5000) val responseText: String? = null
+        @field:Size(max = 5000) val responseText: String? = null,
+        val documentVersion: Int? = null,
+        @field:Size(max = 128) val contentHash: String? = null
     )
 
     data class ApplyRequest(
@@ -137,6 +154,7 @@ class NonMemberEventController(
         @field:NotBlank @field:Size(max = 120) val crewName: String,
         val privacyAccepted: Boolean? = false,
         val privacyVersion: Int? = 1,
+        @field:Size(max = 64) val consentRevision: String? = null,
         val consentResponses: List<@Valid ConsentResponseItem>? = emptyList()
     )
 

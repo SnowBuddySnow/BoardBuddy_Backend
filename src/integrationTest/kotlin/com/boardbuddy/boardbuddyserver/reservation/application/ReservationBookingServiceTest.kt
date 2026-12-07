@@ -254,14 +254,15 @@ class ReservationBookingServiceTest {
     }
 
     @Test
-    fun duplicateActiveReservationReturnsExistingButCanceledReservationCanBeRebooked() {
+    fun duplicateActiveReservationReturnsSameBookingAndCanceledReservationCanBeRebooked() {
         val crew = saveCrew(20)
         val account = saveMember(crew)
         val reservationDate = LocalDate.now(FIXED_CLOCK).plusDays(3)
         val first = reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1)
 
-        assertThat(reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1).reservationId)
-            .isEqualTo(first.reservationId)
+        val retry = reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1)
+        assertThat(retry.reservationId).isEqualTo(first.reservationId)
+        assertThat(retry.status).isEqualTo(first.status)
 
         reservationBookingService.cancelReservation(account.id!!, crew.id!!, first.reservationId!!)
         val second = reservationBookingService.reserveMember(account.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1)
@@ -320,9 +321,14 @@ class ReservationBookingServiceTest {
             guest.id, stayPolicyVersion = 1)
 
         assertThat(first.status).isEqualTo(ReservationStatus.CONFIRMED)
-        assertThat(reservationBookingService.reserveGuest(
-            requester.id!!, crew.id!!, reservationDate, guest.id, stayPolicyVersion = 1
-        ).reservationId).isEqualTo(first.reservationId)
+        val retry = reservationBookingService.reserveGuest(requester.id!!, crew.id!!, reservationDate, guest.id, stayPolicyVersion = 1)
+        assertThat(retry.reservationId).isEqualTo(first.reservationId)
+        // Another requester cannot obtain this existing booking by guessing the guest ID.
+        val otherRequester = saveMember(crew)
+        assertThatThrownBy { reservationBookingService.reserveGuest(otherRequester.id!!, crew.id!!, reservationDate, guest.id, stayPolicyVersion = 1) }
+            .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("Guest already has a reservation")
+        val memberBooking = reservationBookingService.reserveMember(requester.id!!, crew.id!!, reservationDate, stayPolicyVersion = 1)
+        assertThat(memberBooking.reservationId).isNotEqualTo(first.reservationId)
     }
 
     @Test

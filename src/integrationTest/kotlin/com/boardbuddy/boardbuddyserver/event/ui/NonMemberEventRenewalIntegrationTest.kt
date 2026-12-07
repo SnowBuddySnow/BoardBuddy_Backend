@@ -68,6 +68,7 @@ class NonMemberEventRenewalIntegrationTest {
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
     }
 
+    @Autowired private lateinit var groups: com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
     @Autowired private lateinit var mvc: MockMvc
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var accounts: AccountRepository
@@ -554,4 +555,53 @@ class NonMemberEventRenewalIntegrationTest {
     }
 
     private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id!!)}"
+    @Test
+    fun guestCanPrepareBeforeOpeningButMustQueueAndReviewCurrentConsentBeforeApplying() {
+        val owner = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val group = groups.saveAndFlush(com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup(name = "Preparation hosts"))
+        val event = events.saveAndFlush(Event(title = "Prepared FCFS", startsAt = LocalDateTime.now(clock).plusDays(2),
+            applicationStartsAt = LocalDateTime.now(clock).plusMinutes(1), capacity = 1, organizerGroup = group,
+            createdByUserId = owner.id!!, visibilityType = VisibilityType.PUBLIC, joinPolicy = JoinPolicy.INSTANT,
+            status = EventStatus.OPEN, kusbfAssociated = false, allowNonMemberApplications = true))
+        val item = consentItems.saveAndFlush(EventConsentItem(event = event, category = ConsentCategory.OTHER,
+            title = "Current safety rules", content = "Review version two", contentHash = "current-hash",
+            responseType = ConsentResponseType.CHECKBOX, required = true, displayOrder = 0, documentVersion = 2, createdBy = owner))
+        val code = event.publicCode!!
+        fun publicPost(path: String, payload: Any) = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)))
+        val phone = "010-6666-8888"
+        val started = publicPost("/api/public/events/$code/non-member/phone", mapOf("phoneNumber" to phone))
+            .andExpect(status().isOk).andReturn()
+        val challenge = json.readTree(started.response.contentAsString).path("data").path("challengeId").asString()
+        val confirmed = publicPost("/api/public/events/$code/non-member/phone/confirm", mapOf("challengeId" to challenge, "code" to sentCodes.last().second))
+            .andExpect(status().isOk).andReturn()
+        val proof = json.readTree(confirmed.response.contentAsString).path("data").path("proofToken").asString()
+        val queuePath = "/api/public/events/$code/non-member/admission"
+        publicPost(queuePath, mapOf("proofToken" to proof)).andExpect(status().isConflict)
+        val payload = mutableMapOf<String, Any>("proofToken" to proof, "phoneNumber" to phone, "name" to "Prepared guest",
+            "schoolName" to "Test school", "crewName" to "Test crew", "privacyAccepted" to true,
+            "consentResponses" to listOf(mapOf("consentItemId" to item.id, "agreed" to true, "documentVersion" to 1, "contentHash" to "old-hash")))
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isConflict)
+        clock.advance(Duration.ofSeconds(61))
+        mvc.perform(post("/api/events/${event.id}/admission").header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk)
+        publicPost(queuePath, mapOf("proofToken" to proof)).andExpect(status().isOk).andExpect(jsonPath("$.data.status").value("WAITING"))
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isTooManyRequests)
+        mvc.perform(post("/api/events/${event.id}/admission").header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"LEAVE\"}")).andExpect(status().isOk)
+        publicPost(queuePath, mapOf("proofToken" to proof, "action" to "STATUS")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("ADMITTED"))
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isConflict)
+        assertThat(nonMemberParticipants.countByEventIdAndStatusAndConvertedParticipantIsNull(event.id!!, ParticipantStatus.JOINED)).isZero()
+        payload["consentResponses"] = listOf(mapOf("consentItemId" to item.id, "agreed" to true, "documentVersion" to 2, "contentHash" to "current-hash"))
+        payload["consentRevision"] = "outdated-catalog"
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isConflict)
+        val preview = mvc.perform(get("/api/public/events/$code")).andExpect(status().isOk).andReturn()
+        payload["consentRevision"] = json.readTree(preview.response.contentAsString).path("data").path("consentRevision").asString()
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isOk)
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isOk)
+        assertThat(nonMemberParticipants.countByEventIdAndStatusAndConvertedParticipantIsNull(event.id!!, ParticipantStatus.JOINED)).isEqualTo(1)
+        clock.advance(Duration.ofMinutes(16))
+        publicPost(queuePath, mapOf("proofToken" to proof)).andExpect(status().isForbidden)
+    }
+
 }

@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
@@ -58,7 +59,8 @@ class ReservationBookingService(
     private val passes: SeasonPassService,
     private val stayNotifications: StayNotificationService,
     private val seasonHouseService: SeasonHouseService,
-    private val cancellations: ReservationCancellationService
+    private val cancellations: ReservationCancellationService,
+    private val admission: ApplicationAdmissionService? = null
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -85,6 +87,22 @@ class ReservationBookingService(
         val ctx = seasonHouseService.requireHouseMember(accountId, seasonHouseId)
         val crewId = ctx.actingLink.crew.id!!
         return reserveWithRetry(accountId, crewId, reservationDate, guestId)
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    fun admissionStatus(accountId: Long, crewId: Long, date: LocalDate, guestId: Long?, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
+        val account = findAccount(accountId)
+        val crew = findCrew(crewId)
+        validateBookableMember(account, crew)
+        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        if (action != ApplicationAdmissionService.Action.LEAVE) {
+            validateSeasonHouseActive(link.seasonHouse)
+            validateReservationWindow(link.seasonHouse, date)
+            check(guestId == null || link.guestEnabled) { "Guest reservations are disabled" }
+            if (guestId != null) require(reservationGuestRepository.existsById(guestId)) { "Guest not found" }
+        }
+        return checkNotNull(admission).update(ApplicationAdmissionService.houseScope(link.seasonHouse.id!!, date),
+            ApplicationAdmissionService.reservationPrincipal(accountId), action)
     }
 
     fun cancelReservation(accountId: Long, crewId: Long, reservationId: Long): ReservationBookingResult {
@@ -563,10 +581,13 @@ class ReservationBookingService(
         if (existing != null) {
             check(existing.bookingCrew.id == crewId &&
                 (guest == null || existing.requestedByAccount.id == accountId)) {
-                "Participant already has a reservation for this day"
+                if (guest == null) "Participant already has a reservation for this day"
+                else "Guest already has a reservation for this day"
             }
+            admission?.completeExisting(ApplicationAdmissionService.houseScope(house.id!!, reservationDate), ApplicationAdmissionService.reservationPrincipal(accountId))
             return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
         }
+        admission?.requireTurn(ApplicationAdmissionService.houseScope(house.id!!, reservationDate), ApplicationAdmissionService.reservationPrincipal(accountId))
 
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
@@ -595,8 +616,8 @@ class ReservationBookingService(
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
         val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)
-        // Canceled/rejected history is allowed. Select only the active row from the managed
-        // aggregate (cascade merge can replace a newly created booking with its managed copy).
+        // Rejected/canceled history is not the new booking. Cascade merge may replace
+        // the new object, so select its active managed copy from the saved aggregate.
         val persistedBooking = persistedDay.bookings.single { candidate ->
             candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
             else candidate.guest?.id == guest.id

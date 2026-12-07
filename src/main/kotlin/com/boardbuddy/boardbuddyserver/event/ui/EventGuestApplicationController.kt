@@ -20,6 +20,14 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 class EventGuestApplicationController(private val applications: EventGuestApplicationService) {
+    data class AdmissionRequest(@field:Size(max = 43) val linkToken: String,
+        @field:Size(max = 43) val proofToken: String,
+        val action: com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService.Action = com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService.Action.JOIN)
+
+    @PostMapping("/api/public/event-guest-applications/admission")
+    fun admission(@Valid @RequestBody request: AdmissionRequest) =
+        privateResponse(applications.admissionStatus(request.linkToken, request.proofToken, request.action))
+
     @PostMapping("/api/public/event-guest-applications")
     fun apply(@Valid @RequestBody request: ApplyRequest) = privateResponse(applications.apply(request.command()))
 

@@ -6,6 +6,13 @@ No schema, authentication bypass, Redis, expiry/acceptance deadline or new deliv
 
 ## Correctness comes first
 
+These tests isolate capacity-waitlist behavior. Application admission is a separate queue:
+direct `POST /reservations` calls receive HTTP 429 while another applicant has an active
+admission turn or is waiting for that house/date. Use a dedicated fixture with no admission
+traffic for this k6 script. To exercise admission contention, use the runner documented in
+[`docs/application-admission.md`](../../docs/application-admission.md) instead. Do not treat
+admission 429 responses as successful reservation or replay results.
+
 ```sh
 ./gradlew integrationTest --tests '*WaitlistConcurrencyIntegrationTest'
 ```
