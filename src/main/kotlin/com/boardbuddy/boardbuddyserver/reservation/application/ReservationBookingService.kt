@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
@@ -58,7 +59,8 @@ class ReservationBookingService(
     private val passes: SeasonPassService,
     private val stayNotifications: StayNotificationService,
     private val seasonHouseService: SeasonHouseService,
-    private val cancellations: ReservationCancellationService
+    private val cancellations: ReservationCancellationService,
+    private val phoneIdentities: VerifiedPhoneIdentityRepository
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -357,12 +359,14 @@ class ReservationBookingService(
             }.associate { (it.crew.id to it.account.id) to it.role.name }
         }
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
+        val phones = sharedPhones(view.reservations, viewerCrewId, canManage, participantProfiles)
         return view.copy(
             reservations = view.reservations.map { item ->
                 item.copy(
                     memberRole = rolesByCrewAndAccount[item.crewId to item.participantAccountId],
                     participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
-                    participantGender = participantProfiles[item.participantAccountId]?.gender
+                    participantGender = participantProfiles[item.participantAccountId]?.gender,
+                    participantPhoneNumber = item.reservationId?.let { phones[it] }
                 )
             }
         )
@@ -397,17 +401,47 @@ class ReservationBookingService(
         return days.map { day ->
             val available = ReservationSchedule.availability(house, day.reservationDate, now)
             val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements, now.toLocalDate())
+            val phones = sharedPhones(view.reservations, crewId, canManage, participantProfiles)
             view.copy(
                 bookable = available.first, opensAt = available.second, unavailableReason = available.third,
                 cancellable = ReservationSchedule.cancellationAllowed(house, day.reservationDate, now),
                 reservations = view.reservations.map { item ->
                     item.copy(
                         participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
-                        participantGender = participantProfiles[item.participantAccountId]?.gender
+                        participantGender = participantProfiles[item.participantAccountId]?.gender,
+                        participantPhoneNumber = item.reservationId?.let { phones[it] }
                     )
                 }
             )
         }
+    }
+
+    /**
+     * Phone numbers the booking crew's managers may see, by reservation: the member agreed for that stay
+     * (이번만 동의) or for every stay (항상 동의). Partner crews and members never get them.
+     */
+    private fun sharedPhones(
+        items: List<ReservationDayView.ReservationBookingView>,
+        viewerCrewId: Long,
+        canManage: Boolean,
+        participantProfiles: Map<Long?, com.boardbuddy.boardbuddyserver.account.domain.AccountProfile>
+    ): Map<Long, String> {
+        if (!canManage) return emptyMap()
+        val sharing = items.filter { item ->
+            item.reservationId != null && item.participantAccountId != null && item.crewId == viewerCrewId &&
+                (item.phoneShared || participantProfiles[item.participantAccountId]?.phoneSharingAlways == true)
+        }
+        if (sharing.isEmpty()) return emptyMap()
+        val numbers = phoneIdentities.findAllByAccountIdIn(sharing.mapNotNull { it.participantAccountId }.distinct())
+            .associate { it.account.id to it.normalizedPhoneNumber }
+        return sharing.mapNotNull { item -> numbers[item.participantAccountId]?.let { item.reservationId!! to it } }.toMap()
+    }
+
+    /** 이번만 동의 at booking time: share the member's phone number with the house managers for this stay. */
+    @Transactional
+    fun sharePhoneForStay(accountId: Long, reservationId: Long) {
+        val booking = reservationBookingRepository.findById(reservationId).orElse(null) ?: return
+        if (booking.participantAccount?.id == accountId) booking.phoneShared = true
     }
 
     @Transactional

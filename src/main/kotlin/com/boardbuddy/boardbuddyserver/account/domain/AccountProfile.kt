@@ -53,6 +53,10 @@ class AccountProfile(
     @Column(nullable = false, length = 10)
     var gender: ProfileGender,
 
+    /** 항상 동의: the member shares their phone number with their crew's managers until they change it. */
+    @Column(name = "phone_sharing_always", nullable = false)
+    var phoneSharingAlways: Boolean = false,
+
     @CreationTimestamp
     @Column(nullable = false, updatable = false)
     var createdAt: LocalDateTime? = null,

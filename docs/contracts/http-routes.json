@@ -208,6 +208,7 @@
     "PUT /api/dashboard/events/{eventId}/refund-policy",
     "PUT /api/events/{eventId}/consents/draft",
     "PUT /api/season-houses/{seasonHouseId}/crews/{crewId}",
-    "PUT /api/season-houses/{seasonHouseId}/policy"
+    "PUT /api/season-houses/{seasonHouseId}/policy",
+    "PUT /api/users/me/phone-sharing"
   ]
 }
