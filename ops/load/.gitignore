@@ -1,0 +1,3 @@
+# Synthetic staging tokens and local results must remain private.
+users*.json
+*.summary.json

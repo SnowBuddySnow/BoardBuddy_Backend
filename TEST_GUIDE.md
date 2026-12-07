@@ -77,6 +77,13 @@ SCENARIO_MYSQLD=/path/to/mysql-8.4/bin/mysqld ops/test/run-native-integration.sh
 The integration support verifies the server version, temporary directory and port before creating
 a database. Never supply a shared DB URL or disable these checks.
 
+## Waitlist concurrency and load tests
+
+`WaitlistConcurrencyIntegrationTest` checks 1,000 overlapping registration calls and 50 concurrent
+cancellations with promotion workers against disposable MySQL. Set `BOARD_BUDDY_K6_BIN` to an absolute
+k6 executable path to include its optional real-HTTP smoke test. See [the waitlist load guide](ops/load/README.md)
+for script contract checks, synthetic accounts, mixed POST/GET scenarios, thresholds and staging reconciliation.
+
 ## Release acceptance
 
 Automated checks do not demonstrate SMTP/SMS delivery, deployed credentials, public health,
