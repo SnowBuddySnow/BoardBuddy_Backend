@@ -127,7 +127,11 @@ data class ReservationDayView(
         // The same settlement fields the usage matrix shows, so both screens open one detail sheet.
         val settlementAmountKrw: Int? = null,
         val settlementDepositorName: String? = null,
-        val settlementNote: String? = null
+        val settlementNote: String? = null,
+        /** Only for the booking crew's managers, and only when the member agreed to share it. */
+        val participantPhoneNumber: String? = null,
+        @get:com.fasterxml.jackson.annotation.JsonIgnore
+        val phoneShared: Boolean = false
     ) {
         companion object {
             fun from(
@@ -165,7 +169,8 @@ data class ReservationDayView(
                     settlementUpdatedAt = if (includeManagementDetails) settlement?.updatedAt?.truncatedTo(java.time.temporal.ChronoUnit.MICROS) else null,
                     settlementAmountKrw = if (includeManagementDetails) settlement?.amountKrw else null,
                     settlementDepositorName = if (includeManagementDetails) settlement?.depositorName else null,
-                    settlementNote = if (includeManagementDetails) settlement?.note else null
+                    settlementNote = if (includeManagementDetails) settlement?.note else null,
+                    phoneShared = includeManagementDetails && booking.phoneShared
                 )
             }
         }

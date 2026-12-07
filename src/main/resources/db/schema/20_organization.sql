@@ -204,6 +204,7 @@ CREATE TABLE `account_profiles` (
   `school_id` bigint DEFAULT NULL,
   `student_number` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `gender` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `phone_sharing_always` tinyint(1) NOT NULL DEFAULT '0',
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`account_id`),

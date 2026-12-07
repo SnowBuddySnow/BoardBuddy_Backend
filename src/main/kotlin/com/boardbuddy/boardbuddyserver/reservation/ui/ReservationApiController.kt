@@ -52,6 +52,9 @@ class ReservationApiController(
         val results = request.dates.map { date ->
             reserveOneDate(crewId, accountId, request.guestId, date, request.stayPolicyVersion)
         }
+        if (request.phoneSharingConsent && request.guestId == null) {
+            results.mapNotNull { it.reservationId }.forEach { reservationBookingService.sharePhoneForStay(accountId, it) }
+        }
 
         val response = ReservationCreateResponse(crewId, accountId, results)
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -171,7 +174,9 @@ class ReservationApiController(
         @field:Size(max = 62)
         val dates: List<@NotNull LocalDate> = emptyList(),
         val guestId: Long? = null,
-        val stayPolicyVersion: Int? = null
+        val stayPolicyVersion: Int? = null,
+        /** 이번만 동의: share my phone number with the house managers for these stays. */
+        val phoneSharingConsent: Boolean = false
     )
 
     data class ReservationDaysPrepareRequest(
@@ -339,7 +344,8 @@ class ReservationApiController(
         val settlementUpdatedAt: java.time.LocalDateTime? = null,
         val settlementAmountKrw: Int? = null,
         val settlementDepositorName: String? = null,
-        val settlementNote: String? = null
+        val settlementNote: String? = null,
+        val participantPhoneNumber: String? = null
     ) {
         companion object {
             fun from(view: ReservationDayView.ReservationBookingView): ReservationBookingResponse {
@@ -368,7 +374,8 @@ class ReservationApiController(
                     settlementUpdatedAt = view.settlementUpdatedAt,
                     settlementAmountKrw = view.settlementAmountKrw,
                     settlementDepositorName = view.settlementDepositorName,
-                    settlementNote = view.settlementNote
+                    settlementNote = view.settlementNote,
+                    participantPhoneNumber = view.participantPhoneNumber
                 )
             }
         }

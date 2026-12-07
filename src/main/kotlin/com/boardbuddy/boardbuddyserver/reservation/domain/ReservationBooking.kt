@@ -92,6 +92,10 @@ class ReservationBooking(
     @Column(name = "teaching_requested", nullable = false)
     var teachingRequested: Boolean = false,
 
+    /** 이번만 동의: the member shared their phone number with the house managers for this stay. */
+    @Column(name = "phone_shared", nullable = false)
+    var phoneShared: Boolean = false,
+
     @Column(name = "waitlist_position")
     var waitlistPosition: Int? = null,
 

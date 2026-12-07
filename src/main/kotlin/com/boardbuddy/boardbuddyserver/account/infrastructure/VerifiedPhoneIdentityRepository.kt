@@ -8,4 +8,5 @@ interface VerifiedPhoneIdentityRepository : JpaRepository<VerifiedPhoneIdentity,
     fun findByAccountId(accountId: Long): Optional<VerifiedPhoneIdentity>
     fun findByNormalizedPhoneNumber(normalizedPhoneNumber: String): Optional<VerifiedPhoneIdentity>
     fun deleteByAccountId(accountId: Long)
+    fun findAllByAccountIdIn(accountIds: Collection<Long>): List<VerifiedPhoneIdentity>
 }
