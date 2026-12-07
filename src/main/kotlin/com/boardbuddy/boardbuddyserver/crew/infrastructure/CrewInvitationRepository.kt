@@ -20,6 +20,7 @@ interface CrewInvitationRepository : JpaRepository<CrewInvitation, String> {
     fun findForUpdate(@Param("id") id: String): Optional<CrewInvitation>
     fun findAllByCrewIdOrderByCreatedAtDesc(crewId: Long, pageable: Pageable): List<CrewInvitation>
     fun countByCrewIdAndRevokedAtIsNullAndExpiresAtAfter(crewId: Long, now: LocalDateTime): Long
+    fun findAllByCrewIdAndRevokedAtIsNullAndExpiresAtAfter(crewId: Long, now: LocalDateTime): List<CrewInvitation>
 }
 interface InvitationReference { val id: String; val crewId: Long }
 interface CrewInvitationRedemptionRepository : JpaRepository<CrewInvitationRedemption, Long> {

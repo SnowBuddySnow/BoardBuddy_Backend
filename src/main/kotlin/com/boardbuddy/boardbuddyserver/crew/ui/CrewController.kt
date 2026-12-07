@@ -4,7 +4,6 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.crew.application.CrewService
 import jakarta.validation.Valid
-import jakarta.validation.constraints.NotBlank
 import org.springframework.http.HttpStatus
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -78,7 +77,7 @@ class CrewController(
         @PathVariable crewId: Long,
         @Valid @RequestBody request: ApplyRequest
     ): ApiResponse<CrewService.JoinResult> {
-        val result = crewService.apply(accountId, crewId, request.crewPIN)
+        val result = crewService.apply(accountId, crewId)
         val message = if (result.status == CrewService.JoinStatus.JOINED) "Crew joined" else "Crew application created"
         return ApiResponse.success(201, message, result)
     }
@@ -182,7 +181,8 @@ class CrewController(
     }
 
     data class ApplyRequest(
-        @field:NotBlank val crewPIN: String
+        /** Ignored: joining by crew search no longer needs a PIN. Kept so older clients still parse. */
+        val crewPIN: String? = null
     )
 
     data class DecisionRequest(
