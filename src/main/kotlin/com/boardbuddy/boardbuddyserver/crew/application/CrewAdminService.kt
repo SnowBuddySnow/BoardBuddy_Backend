@@ -19,7 +19,9 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.DayOfWeek
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 @Service
 class CrewAdminService(
@@ -95,8 +97,9 @@ class CrewAdminService(
                 approvalStatus = CrewApprovalStatus.APPROVED,
                 requestedBy = requester,
                 seasonHouseActive = false,
-                reservationOpenDay = null,
-                reservationOpenTime = null,
+                // New crews start on a weekly opening rather than always-open booking; captains can switch.
+                reservationOpenDay = DayOfWeek.WEDNESDAY,
+                reservationOpenTime = LocalTime.of(20, 0),
                 reservationOpenOffsetDays = null,
                 dailyCapacity = 1,
                 capacityLimited = false,
