@@ -116,7 +116,8 @@ class FoundationSecurityConfig(
                 HttpMethod.DELETE.name(),
                 HttpMethod.OPTIONS.name()
             )
-            allowedHeaders = listOf(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE)
+            allowedHeaders = listOf(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE,
+                com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService.TICKET_HEADER)
             allowCredentials = true
             maxAge = 3600
         }

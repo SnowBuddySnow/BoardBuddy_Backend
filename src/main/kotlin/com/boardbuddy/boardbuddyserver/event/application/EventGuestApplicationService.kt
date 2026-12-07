@@ -46,7 +46,9 @@ class EventGuestApplicationService(
         val proof = verification.verifiedProof(proofToken)
         if (proof.eventId != event.id || proof.linkRevision != link.revision || proof.applicationNumber != null) throw invalidAccess()
         if (action != ApplicationAdmissionService.Action.LEAVE) verification.requirePublicApplicationsOpen(event)
-        val view = checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!), "PHONE:${proof.phoneFingerprint}", action)
+        // Legacy links verify phones only after opening, so this path never waits before opening.
+        val view = checkNotNull(admission).update(ApplicationAdmissionService.eventScope(event.id!!),
+            ApplicationAdmissionService.phonePrincipal(proof.phoneFingerprint), action)
         if (view.status in ApplicationAdmissionService.LIVE) verification.keepProofAlive(proof, link)
         return view
     }
@@ -61,7 +63,6 @@ class EventGuestApplicationService(
             proof.applicationNumber != null || proof.phoneFingerprint != hash) throw invalidAccess()
         val id = event.id!!
         guests.findByEventIdAndPhoneFingerprint(id, hash)?.let {
-            admission?.completeExisting(ApplicationAdmissionService.eventScope(id), "PHONE:$hash")
             return view(entry(it, event), event)
         }
         signupPolicyService.requirePhoneAllowed(phone)
@@ -71,7 +72,7 @@ class EventGuestApplicationService(
         if (account != null && members.existsByEventIdAndAccountIdAndStatusIn(id, account.id!!, BLOCKING_MEMBER_STATUSES)) {
             throw ResponseStatusException(HttpStatus.CONFLICT, "A member application already exists")
         }
-        admission?.requireTurn(ApplicationAdmissionService.eventScope(id), "PHONE:$hash")
+        admission?.requireTicket(ApplicationAdmissionService.eventScope(id), ApplicationAdmissionService.phonePrincipal(hash), command.admissionTicket)
         requireAvailableCapacity(event)
         val answer = command.answer?.trim()?.takeIf { it.isNotEmpty() }
         require(answer == null || link.optionalQuestion != null) { "The event has no optional question" }
@@ -189,7 +190,8 @@ class EventGuestApplicationService(
 
     data class ApplicationCommand(
         val linkToken: String, val proofToken: String, val phoneNumber: String,
-        val name: String, val school: String, val crew: String, val answer: String?, val privacyVersion: Int
+        val name: String, val school: String, val crew: String, val answer: String?, val privacyVersion: Int,
+        val admissionTicket: String? = null
     )
 
     data class ApplicationView(

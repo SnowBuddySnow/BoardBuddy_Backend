@@ -44,8 +44,11 @@ class ReservationApiController(
     fun reserve(
         @PathVariable crewId: Long,
         @CurrentAccount accountId: Long,
-        @Valid @RequestBody request: ReservationCreateRequest
+        @Valid @RequestBody request: ReservationCreateRequest,
+        @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
+        // The waiting room meters whole requests; capacity is still decided per date below.
+        reservationBookingService.requireAdmission(accountId, crewId, admissionTicket)
         val results = request.dates.map { date ->
             reserveOneDate(crewId, accountId, request.guestId, date, request.stayPolicyVersion)
         }

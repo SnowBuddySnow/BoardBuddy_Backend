@@ -137,9 +137,10 @@ class EventsController(
     @PostMapping("/api/events/{eventId}/join")
     fun joinEvent(
         @CurrentAccount accountId: Long,
-        @PathVariable eventId: Long
+        @PathVariable eventId: Long,
+        @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ParticipantResponse>> {
-        val participant = eventService.joinEvent(accountId, eventId)
+        val participant = eventService.joinEvent(accountId, eventId, admissionTicket)
         return ResponseEntity.status(HttpStatus.CREATED)
             .body(ApiResponse.success(201, "Joined event successfully", participantResponse(participant)))
     }

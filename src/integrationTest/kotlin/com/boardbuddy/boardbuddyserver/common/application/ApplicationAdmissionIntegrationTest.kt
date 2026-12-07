@@ -31,13 +31,16 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = ["boardbuddy.background-jobs.enabled=false"])
+/** Three places in the room so batches, queues and hand-overs are visible with few applicants. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = ["boardbuddy.background-jobs.enabled=false", "boardbuddy.admission.concurrent=3"])
 @AutoConfigureMockMvc
 @Import(EventApiIntegrationTest.ScenarioClockConfiguration::class)
 class ApplicationAdmissionIntegrationTest {
     companion object {
         private val mysql = IntegrationMySql("application_admission")
         @JvmStatic @DynamicPropertySource fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
+        private const val ROOM = 3
     }
     @Autowired lateinit var queue: ApplicationAdmissionService
     @Autowired lateinit var tx: TransactionTemplate
@@ -54,96 +57,169 @@ class ApplicationAdmissionIntegrationTest {
     private val leave = ApplicationAdmissionService.Action.LEAVE
     @BeforeEach fun resetClock() = clock.reset()
 
-    @Test fun `1000 concurrent enqueues deduplicate principals and preserve a single lease`() {
+    private fun count(scope: String, status: String) = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM application_admission_entries WHERE scope_key=? AND status=?", Long::class.java, scope, status)!!
+
+    private fun rejected(block: () -> Unit) = assertThrows<ResponseStatusException>(block).statusCode.value()
+
+    @Test fun `1000 concurrent joins deduplicate principals, admit exactly N, and drain in arrival order`() {
         val scope = UUID.randomUUID().toString()
         val executor = Executors.newFixedThreadPool(24)
         try {
             val futures = (0 until 1000).map { n ->
-                executor.submit<ApplicationAdmissionService.View> { queue.update(scope, "person:${n % 100}", join) }
+                val principal = "person:${n % 100}"
+                executor.submit<Pair<String, ApplicationAdmissionService.View>> { principal to queue.update(scope, principal, join) }
             }
             val results = futures.map { it.get(60, TimeUnit.SECONDS) }
-            assertThat(results.groupBy { it.sequence }.size).isEqualTo(100)
+            // Every retry of one principal shares a single place.
+            assertThat(results.groupBy({ it.first }, { it.second.sequence }).values.map { it.toSet().size }.toSet()).containsExactly(1)
+            assertThat(results.map { it.second.sequence }.toSet()).hasSize(100)
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_admission_entries WHERE scope_key=?", Long::class.java, scope)).isEqualTo(100)
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_admission_entries WHERE scope_key=? AND status='ADMITTED'", Long::class.java, scope)).isEqualTo(1)
-            val order = jdbc.queryForList("SELECT principal_key FROM application_admission_entries WHERE scope_key=? ORDER BY sequence_number", String::class.java, scope)
-            order.forEachIndexed { index, principal ->
-                assertThat(queue.update(scope, principal, poll).status).isEqualTo("ADMITTED")
-                assertThat(queue.update(scope, principal, poll).sequence).isEqualTo(index + 1L)
-                tx.executeWithoutResult { queue.requireTurn(scope, principal) }
+            val order = jdbc.queryForList("SELECT principal_key FROM application_admission_entries WHERE scope_key=? ORDER BY queue_order", String::class.java, scope)
+            // Concurrent joins commit in any order, so the first batch is whoever was visible then.
+            // One poll settles the room; from there every batch follows arrival order exactly.
+            queue.update(scope, order.last(), poll)
+            assertThat(count(scope, "ADMITTED")).isEqualTo(ROOM.toLong())
+            var remaining = order
+            var batch = 0
+            while (remaining.isNotEmpty()) {
+                val admitted = jdbc.queryForList("SELECT principal_key FROM application_admission_entries WHERE scope_key=? AND status='ADMITTED'", String::class.java, scope)
+                assertThat(admitted).describedAs("batch $batch").hasSize(minOf(ROOM, remaining.size))
+                if (batch > 0) assertThat(admitted).describedAs("batch $batch").containsExactlyInAnyOrderElementsOf(remaining.take(ROOM))
+                admitted.forEach { principal ->
+                    val view = queue.update(scope, principal, poll)
+                    assertThat(view.status).isEqualTo("ADMITTED")
+                    queue.requireTicket(scope, principal, view.ticket)
+                }
+                // Leaving hands the places to the next batch.
+                admitted.forEach { queue.update(scope, it, leave) }
+                remaining = remaining - admitted.toSet()
+                batch++
             }
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM application_admission_entries WHERE scope_key=? AND status='COMPLETED'", Long::class.java, scope)).isEqualTo(100)
+            assertThat(count(scope, "LEFT")).isEqualTo(100)
         } finally { executor.shutdownNow() }
     }
 
-    @Test fun `leases expire, heartbeat does not extend admission, and rejoining loses old position`() {
+    @Test fun `the room admits at once while it has space and queues only when full`() {
         val scope = UUID.randomUUID().toString()
-        queue.update(scope, "first", join)
-        val second = queue.update(scope, "second", join)
-        clock.advance(Duration.ofSeconds(29))
+        val inside = listOf("a", "b", "c").map { queue.update(scope, it, join) }
+        assertThat(inside.map { it.status }).containsOnly("ADMITTED")
+        assertThat(inside.map { it.ticket }).doesNotContainNull()
+        assertThat(inside.first().expiresAt).isEqualTo(clock.millis() + Duration.ofMinutes(10).toMillis())
+        val d = queue.update(scope, "d", join)
+        assertThat(d.status).isEqualTo("WAITING")
+        assertThat(d.position).isEqualTo(1)
+        assertThat(d.ticket).isNull()
+        assertThat(queue.update(scope, "e", join).position).isEqualTo(2)
+        // Without a ticket nobody overtakes the people waiting; an idle room still lets older clients in.
+        assertThat(rejected { queue.requireTicket(scope, "d", null) }).isEqualTo(429)
+        queue.requireTicket(scope, "a", inside.first().ticket)
+        queue.requireTicket("$scope:idle", "anyone", null)
+        queue.update(scope, "a", leave)
+        assertThat(queue.update(scope, "d", poll).status).isEqualTo("ADMITTED")
+        assertThat(queue.update(scope, "e", poll).position).isEqualTo(1)
+        // An admitted applicant polling again keeps the same lease and ticket expiry.
+        clock.advance(Duration.ofMinutes(1))
+        assertThat(queue.update(scope, "b", join).expiresAt).isEqualTo(inside[1].expiresAt)
+    }
+
+    @Test fun `leases end after ten minutes, waiters who stop polling lose their place, and rejoining goes to the tail`() {
+        val scope = UUID.randomUUID().toString()
+        val first = queue.update(scope, "first", join)
+        listOf("b", "c").forEach { queue.update(scope, it, join) }
+        val waiting = queue.update(scope, "waiting", join)
+        val stale = queue.update(scope, "stale", join)
+        assertThat(stale.position).isEqualTo(2)
+        repeat(9) {
+            clock.advance(Duration.ofMinutes(1))
+            assertThat(queue.update(scope, "waiting", poll).status).isEqualTo("WAITING")
+        }
+        assertThat(queue.update(scope, "stale", poll).status).isEqualTo("EXPIRED")
+        clock.advance(Duration.ofSeconds(59))
         assertThat(queue.update(scope, "first", poll).status).isEqualTo("ADMITTED")
+        queue.requireTicket(scope, "first", first.ticket)
         clock.advance(Duration.ofSeconds(1))
         assertThat(queue.update(scope, "first", poll).status).isEqualTo("EXPIRED")
-        assertThat(queue.update(scope, "second", poll).status).isEqualTo("ADMITTED")
-        assertThat(queue.update(scope, "first", join).sequence).isGreaterThan(second.sequence!!)
-        queue.update(scope, "second", leave)
-        assertThat(queue.update(scope, "first", poll).status).isEqualTo("ADMITTED")
-        queue.update(scope, "stale", join)
-        clock.advance(Duration.ofMinutes(3))
-        assertThat(queue.update(scope, "stale", poll).status).isEqualTo("EXPIRED")
-        assertThat(queue.update(scope, "new", join).status).isEqualTo("ADMITTED")
+        assertThat(rejected { queue.requireTicket(scope, "first", first.ticket) }).isEqualTo(429)
+        assertThat(queue.update(scope, "waiting", poll).status).isEqualTo("ADMITTED")
+        assertThat(queue.update(scope, "first", join).sequence).isGreaterThan(waiting.sequence!!)
+        assertThat(queue.update(scope, "stale", join).sequence).isGreaterThan(stale.sequence!!)
     }
 
-    @Test fun `failed mutation rolls back completion and direct callers cannot jump the queue`() {
+    @Test fun `tickets are bound to the queue, the applicant and the expiry`() {
         val scope = UUID.randomUUID().toString()
-        queue.update(scope, "head", join)
-        assertThrows<IllegalStateException> { tx.executeWithoutResult { queue.requireTurn(scope, "head"); error("validation failed") } }
-        assertThat(queue.update(scope, "head", poll).status).isEqualTo("ADMITTED")
-        val ex = assertThrows<ResponseStatusException> { tx.executeWithoutResult { queue.requireTurn(scope, "outsider") } }
-        assertThat(ex.statusCode.value()).isEqualTo(429)
-        tx.executeWithoutResult { queue.requireTurn(scope, "head") }
-        assertThat(queue.update(scope, "head", poll).status).isEqualTo("COMPLETED")
-        // Different resources do not block one another.
-        assertThat(queue.update("$scope:other", "outsider", join).status).isEqualTo("ADMITTED")
+        listOf("a", "b", "c").forEach { queue.update(scope, it, join) }
+        queue.update(scope, "waiting", join)
+        val ticket = queue.update(scope, "a", poll).ticket!!
+        assertThat(rejected { queue.requireTicket(scope, "b", ticket) }).isEqualTo(429)
+        assertThat(rejected { queue.requireTicket("$scope:other", "a", ticket) }).isEqualTo(429)
+        val (version, payload, signature) = ticket.split('.')
+        val forged = String(java.util.Base64.getUrlDecoder().decode(payload)).replace("\u0000a\u0000", "\u0000b\u0000")
+        val forgedTicket = "$version.${java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(forged.toByteArray())}.$signature"
+        assertThat(rejected { queue.requireTicket(scope, "b", forgedTicket) }).isEqualTo(429)
+        assertThat(rejected { queue.requireTicket(scope, "a", "v1.garbage") }).isEqualTo(429)
+        assertThat(rejected { queue.requireTicket(scope, "a", "x".repeat(600)) }).isEqualTo(429)
     }
 
-    @Test fun `completion hands the turn over immediately and the next applicants poll faster`() {
+    @Test fun `arrivals before opening are shuffled at the opening instant and cannot reroll their order`() {
         val scope = UUID.randomUUID().toString()
-        queue.update(scope, "head", join)
-        assertThat(queue.update(scope, "second", join).pollAfterMs).isEqualTo(500L)
-        (3..5).forEach { assertThat(queue.update(scope, "p$it", join).pollAfterMs).isEqualTo(1000L) }
-        assertThat(queue.update(scope, "p6", join).pollAfterMs).isEqualTo(2000L)
-        tx.executeWithoutResult { queue.requireTurn(scope, "head") }
-        val promoted = jdbc.queryForObject("SELECT principal_key FROM application_admission_entries WHERE scope_key=? AND status='ADMITTED'", String::class.java, scope)
-        assertThat(promoted).isEqualTo("second")
+        val opensAt = clock.millis() + Duration.ofMinutes(10).toMillis()
+        assertThrows<IllegalStateException> { queue.update(scope, "too-early", join, clock.millis() + Duration.ofMinutes(31).toMillis()) }
+        val early = (1..20).map { "early-$it" }
+        early.forEach {
+            val view = queue.update(scope, it, join, opensAt)
+            assertThat(view.status).isEqualTo("WAITING")
+            assertThat(view.position).isNull()
+            assertThat(view.opensAt).isEqualTo(opensAt)
+        }
+        fun orderOf(principal: String) = jdbc.queryForObject(
+            "SELECT queue_order FROM application_admission_entries WHERE scope_key=? AND principal_key=?", Long::class.java, scope, principal)!!
+        val drawn = orderOf("early-5")
+        queue.update(scope, "early-5", leave)
+        queue.update(scope, "early-5", join, opensAt)
+        assertThat(orderOf("early-5")).isEqualTo(drawn)
+        // Nobody is admitted and nothing can be applied before opening.
+        repeat(10) {
+            assertThat(count(scope, "ADMITTED")).isZero()
+            clock.advance(Duration.ofMinutes(1))
+            early.forEach { queue.update(scope, it, poll, opensAt) }
+        }
+        val late = queue.update(scope, "late", join)
+        assertThat(late.status).isEqualTo("WAITING")
+        assertThat(late.position).isEqualTo(early.size - ROOM + 1L)
+        val expected = early.sortedBy(::orderOf)
+        assertThat(expected).isNotEqualTo(early)
+        assertThat(expected.take(ROOM).map { queue.update(scope, it, poll).status }).containsOnly("ADMITTED")
+        assertThat(expected.drop(ROOM).map { queue.update(scope, it, poll).position }).isEqualTo((1L..(early.size - ROOM)).toList())
     }
 
-    @Test fun `event API gates direct joins and final capacity while retries remain idempotent`() {
+    @Test fun `event API lets an idle room through, requires a ticket while people wait, and capacity still decides`() {
         val ids = tx.execute {
-            val first = Account(status = AccountStatus.ACTIVE).also(em::persist)
-            val second = Account(status = AccountStatus.ACTIVE).also(em::persist)
+            val accounts = (1..4).map { Account(status = AccountStatus.ACTIVE).also(em::persist) }
             val hosts = EventOrganizerGroup(name = "Admission hosts").also(em::persist)
             val event = Event(title = "One seat", startsAt = LocalDateTime.now(clock).plusDays(1), capacity = 1,
-                createdByUserId = first.id!!, organizerGroup = hosts, status = EventStatus.OPEN,
+                createdByUserId = accounts.first().id!!, organizerGroup = hosts, status = EventStatus.OPEN,
                 visibilityType = VisibilityType.PUBLIC, joinPolicy = JoinPolicy.INSTANT, kusbfAssociated = false).also(em::persist)
             em.flush()
-            Triple(first.id!!, second.id!!, event.id!!)
+            accounts.map { it.id!! } to event.id!!
         }!!
-        val (first, second, eventId) = ids
+        val (accounts, eventId) = ids
         mvc.perform(post("/api/events/$eventId/admission").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized)
-        events.admissionStatus(first, eventId, join)
-        events.admissionStatus(second, eventId, join)
-        mvc.perform(post("/api/events/$eventId/join").header("Authorization", "Bearer ${jwt.generateAccessToken(second)}"))
-            .andExpect(status().isTooManyRequests)
-        val applied = events.joinEvent(first, eventId)
-        assertThat(events.joinEvent(first, eventId).id).isEqualTo(applied.id)
-        assertThat(events.admissionStatus(second, eventId, poll).status).isEqualTo("ADMITTED")
-        assertThrows<IllegalStateException> { events.joinEvent(second, eventId) }
+        val views = accounts.map { events.admissionStatus(it, eventId, join) }
+        assertThat(views.map { it.status }).containsExactly("ADMITTED", "ADMITTED", "ADMITTED", "WAITING")
+        fun joinRequest(account: Long, ticket: String?) = post("/api/events/$eventId/join")
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(account)}")
+            .apply { if (ticket != null) header(ApplicationAdmissionService.TICKET_HEADER, ticket) }
+        mvc.perform(joinRequest(accounts[3], null)).andExpect(status().isTooManyRequests)
+        mvc.perform(joinRequest(accounts[0], views[0].ticket)).andExpect(status().isCreated)
+        // A replay returns the existing application before the ticket is checked.
+        val applied = events.joinEvent(accounts[0], eventId)
+        assertThat(events.joinEvent(accounts[0], eventId).id).isEqualTo(applied.id)
+        // The room meters throughput only; the event's own capacity still turns the second applicant away.
+        assertThrows<IllegalStateException> { events.joinEvent(accounts[1], eventId, views[1].ticket) }
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM event_participants WHERE event_id=?", Long::class.java, eventId)).isEqualTo(1)
-        // A replay's explicit JOIN cannot strand an unused admitted lease.
-        events.admissionStatus(first, eventId, join)
-        assertThat(events.joinEvent(first, eventId).id).isEqualTo(applied.id)
-        assertThat(queue.update(ApplicationAdmissionService.eventScope(eventId), ApplicationAdmissionService.accountPrincipal(first), poll).status).isEqualTo("COMPLETED")
     }
+
     @Test fun `actual HTTP burst authenticates, deduplicates retries, and supports leaving`() {
         val (accountId, eventId) = tx.execute {
             val account = Account(status = AccountStatus.ACTIVE).also(em::persist)
@@ -159,11 +235,12 @@ class ApplicationAdmissionIntegrationTest {
         val futures = (1..40).map {
             val request = java.net.http.HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(20))
                 .header("Authorization", "Bearer $token").header("Content-Type", "application/json")
-                .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}" )).build()
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}")).build()
             client.sendAsync(request, java.net.http.HttpResponse.BodyHandlers.ofString())
         }
         val responses = futures.map { it.get(30, TimeUnit.SECONDS) }
         assertThat(responses.map { it.statusCode() }.toSet()).containsExactly(200)
+        assertThat(responses.map { it.headers().firstValue("Cache-Control").orElse("") }.toSet()).allMatch { it.contains("no-store") }
         assertThat(responses.map { json.readTree(it.body()).path("data").path("sequence").asLong() }.toSet()).hasSize(1)
         val request = java.net.http.HttpRequest.newBuilder(url).header("Authorization", "Bearer $token")
             .header("Content-Type", "application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"action\":\"LEAVE\"}")).build()
@@ -171,5 +248,4 @@ class ApplicationAdmissionIntegrationTest {
         assertThat(json.readTree(left.body()).path("data").path("status").asString()).isEqualTo("LEFT")
         client.close()
     }
-
 }

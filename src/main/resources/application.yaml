@@ -61,6 +61,12 @@ sentry:
   in-app-includes: com.boardbuddy.boardbuddyserver
 
 boardbuddy:
+  # Waiting room in front of event applications and season-house bookings.
+  admission:
+    concurrent: ${APPLICATION_ADMISSION_CONCURRENT:50}
+    lease: ${APPLICATION_ADMISSION_LEASE:10m}
+    waiting-idle: ${APPLICATION_ADMISSION_WAITING_IDLE:2m}
+    pre-open: ${APPLICATION_ADMISSION_PRE_OPEN:30m}
   background-jobs:
     enabled: ${BOARD_BUDDY_BACKGROUND_JOBS_ENABLED:true}
   features:
