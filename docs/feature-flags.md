@@ -186,7 +186,11 @@ guarded fixture's methods with RELEASE OFF, including malformed request bodies.
 BoardBuddy Web is a React/Vite SPA hosted on Vercel; it has no web-server rendering cache.
 Its services fetch the public endpoint without user credentials, with `no-store` and a three-second
 timeout. One memory store deduplicates reads and polls every five seconds while subscribed.
-Errors close every public flag. There is no persistent browser storage of flag values.
+With no public keys, the client makes no requests. Unchanged refreshes do not notify consumers.
+Flagged views show loading until the first response. Cold failures evaluate OFF; after the first
+success, failed refreshes retain the last successful values to preserve the current screen and
+input. A successful response with OFF or a missing key still closes the feature. There is no
+persistent browser storage of flag values; server guards remain authoritative during outages.
 
 Add a generated key to `src/navigation/featureFlags.ts` for a new view. App's shared boundary
 prevents its screen component from mounting while OFF; desktop and bottom navigation apply
