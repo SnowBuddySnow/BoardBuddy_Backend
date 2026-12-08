@@ -19,7 +19,10 @@ import javax.crypto.spec.SecretKeySpec
 
 @Component
 @ConditionalOnProperty(prefix = "boardbuddy.auth.phone-verification.solapi", name = ["enabled"], havingValue = "true")
-class SolapiPhoneVerificationSender(authProperties: FoundationAuthProperties) : PhoneVerificationSender {
+class SolapiPhoneVerificationSender(
+    authProperties: FoundationAuthProperties,
+    private val featureFlags: com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+) : PhoneVerificationSender {
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val client: RestClient
@@ -41,6 +44,9 @@ class SolapiPhoneVerificationSender(authProperties: FoundationAuthProperties) : 
     }
 
     override fun sendVerificationCode(normalizedPhoneNumber: String, code: String) {
+        if (!featureFlags.shouldRun(com.boardbuddy.boardbuddyserver.featureflag.OpsFlags.SMS_VERIFICATION)) {
+            throw PhoneVerificationUnavailableException("Verification message delivery is temporarily unavailable")
+        }
         val message = mapOf(
             "to" to toDomesticNumber(normalizedPhoneNumber),
             "from" to digitsOnly(properties.senderNumber!!),
