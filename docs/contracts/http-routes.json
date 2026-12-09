@@ -87,6 +87,7 @@
     "GET /api/notifications",
     "GET /api/operations/context",
     "GET /api/operations/crews/{crewId}/members",
+    "GET /api/operator/developer-controls",
     "GET /api/operator/feature-flags",
     "GET /api/operator/feature-flags/{key}/audit-logs",
     "GET /api/public/events",

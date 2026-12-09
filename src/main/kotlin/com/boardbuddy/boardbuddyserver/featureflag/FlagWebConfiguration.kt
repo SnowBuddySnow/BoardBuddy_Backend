@@ -57,7 +57,7 @@ class FlagWebConfiguration(private val flags: FeatureFlags, private val context:
 class FlagNoStoreFilter : OncePerRequestFilter() {
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         val path = request.requestURI
-        if (path == "/api/feature-flags" || path == "/api/operator/feature-flags" || path.startsWith("/api/operator/feature-flags/")) {
+        if (path == "/api/feature-flags" || path == "/api/operator/developer-controls" || path == "/api/operator/feature-flags" || path.startsWith("/api/operator/feature-flags/")) {
             // Set before security so 401/403/validation failures are also never cached.
             response.setHeader("Cache-Control", "no-store")
         }

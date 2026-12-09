@@ -99,6 +99,26 @@ class FlagApiIntegrationTest {
             .andExpect(status().isOk).andExpect(jsonPath("$.flags[?(@.key == 'test-release')].source").value("DEFAULT"))
     }
 
+    @Test fun `deployment inventory requires developer access and contains only effective boolean controls`() {
+        mvc.perform(get("/api/operator/developer-controls")).andExpect(status().isUnauthorized)
+            .andExpect(header().string("Cache-Control", "no-store"))
+        mvc.perform(get("/api/operator/developer-controls").header("Authorization", bearer(900002)))
+            .andExpect(status().isForbidden).andExpect(header().string("Cache-Control", "no-store"))
+        mvc.perform(get("/api/operator/developer-controls").header("Authorization", bearer()))
+            .andExpect(status().isOk).andExpect(header().string("Cache-Control", "no-store"))
+            .andExpect(jsonPath("$.environment").value("ci"))
+            .andExpect(jsonPath("$.settings.backgroundJobs").value(false))
+            .andExpect(jsonPath("$.settings.smsTransport").value(false))
+            .andExpect(jsonPath("$.settings.schoolEmailTransport").value(false))
+            .andExpect(jsonPath("$.settings.length()").value(8))
+            .andExpect(jsonPath("$.settings.apiKey").doesNotExist())
+            .andExpect(jsonPath("$.settings.apiSecret").doesNotExist())
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/operator/developer-controls")
+            .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isMethodNotAllowed)
+        assertThat(store.load()).isEmpty()
+    }
+
     @Test fun `changes trim reason audit default no-op conflict and invalidate local cache`() {
         assertThat(flags.isEnabled("test-release")).isFalse()
         mvc.perform(putFlag(false, false)).andExpect(status().isOk).andExpect(jsonPath("$.changed").value(false))

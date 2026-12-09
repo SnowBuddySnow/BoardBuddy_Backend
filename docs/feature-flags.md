@@ -94,6 +94,7 @@ All feature flag endpoint responses, including authentication and validation err
 | --- | --- | --- | --- |
 | GET | `/api/feature-flags` | public | `{ "flags": { "key": true } }` |
 | GET | `/api/operator/feature-flags` | developer operator | effective values, source, metadata, last change |
+| GET | `/api/operator/developer-controls` | developer operator | read-only environment and deployment controls |
 | GET | `/api/operator/feature-flags/{key}/audit-logs?limit=200` | developer operator | recent audit logs, newest first |
 | PUT | `/api/operator/feature-flags/{key}` | developer operator | `{ "enabled": true, "changed": true }` |
 
@@ -229,3 +230,23 @@ Keep ON and OFF schema paths compatible while the flag exists. Use additive sche
 review DDL separately, and treat destructive changes as separately approved release operations.
 Move to a dedicated evaluation system if targeting, experiments, shared service evaluation or
 strict real-time shutdown becomes necessary.
+
+## Unified developer controls
+
+Web's **기능·운영 설정** center groups RELEASE/OPS values, the existing signup/070 policies,
+read-only deployment settings and links to management tools. Signup policies keep their existing
+API, singleton storage and version compare-and-set. Crew-specific guest, auto-join and teaching
+policies stay in crew management.
+
+`GET /api/operator/developer-controls` uses the same authenticated developer allowlist as the
+flag operator APIs and sends `Cache-Control: no-store`, including authorization errors. It
+returns a raw `{ environment, settings }` object. `settings` contains exactly these booleans:
+`seasonHouseReservations`, `crewSchoolVerification`, `eventGuestVerification`, `schoolImport`,
+`phoneVerificationRequired`, `smsTransport`, `schoolEmailTransport`, `backgroundJobs`.
+This is an explicit allowlist of current configuration, not a dump of application properties.
+There is no write endpoint, schema change or secret field.
+
+Existing event/season visibility, verification and transport settings are inventoried without
+changing their rollout behavior. An event RELEASE migration still needs a specific release and
+removal ticket, compatible-client rollout and appropriate server gates. SOLAPI configuration
+remains separate from its live `sms-verification` OPS stop switch.
