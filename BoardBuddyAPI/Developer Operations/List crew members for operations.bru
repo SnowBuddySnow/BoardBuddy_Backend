@@ -1,0 +1,23 @@
+meta {
+  name: List crew members for operations
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/api/developer/operations/crews/{{crewId}}/members?page=0&limit=25
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+docs {
+  - CREW_READ. Active memberships, user public codes, roles and manager access. Limit 1 to 100.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

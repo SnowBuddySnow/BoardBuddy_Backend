@@ -1,0 +1,31 @@
+meta {
+  name: Update crew for operations
+  type: http
+  seq: 9
+}
+
+patch {
+  url: {{baseUrl}}/api/developer/operations/crews/{{crewId}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+body:json {
+  {
+    "expectedCrewCode": "CR-REPLACE",
+    "reason": "Operator-approved support task",
+    "inviteLinkAutoJoinEnabled": true
+  }
+}
+
+docs {
+  - CREW_WRITE. Optional fields: name, inviteLinkAutoJoinEnabled, verifiedSchoolAutoJoinEnabled, joinRequestsClosed. At least one is required. Auto join applies to invitation AND search joins; existing pending requests are unchanged.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

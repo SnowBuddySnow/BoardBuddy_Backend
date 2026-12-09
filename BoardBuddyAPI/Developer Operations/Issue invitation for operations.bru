@@ -1,0 +1,33 @@
+meta {
+  name: Issue invitation for operations
+  type: http
+  seq: 18
+}
+
+post {
+  url: {{baseUrl}}/api/developer/operations/crews/{{crewId}}/invitations
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+body:json {
+  {
+    "expectedCrewCode": "CR-REPLACE",
+    "reason": "Operator-approved support task",
+    "managerAccountId": 1,
+    "hours": 72,
+    "maxUses": 10
+  }
+}
+
+docs {
+  - INVITATION_WRITE. Explicit active crew manager of record required. 1 to 168 hours, 1 to 500 uses; at most 20 active links. Raw token returned once. Do not retry blindly after a network timeout; inspect the invitation list.
+  - Expected success: HTTP 201.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

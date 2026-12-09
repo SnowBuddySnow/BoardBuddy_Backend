@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper
 @EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class, FeatureAvailabilityProperties::class)
 class FoundationSecurityConfig(
     private val jwtAuthenticationFilter: FoundationJwtAuthenticationFilter,
+    private val developerAgentAuthenticationFilter: com.boardbuddy.boardbuddyserver.developer.infrastructure.DeveloperAgentAuthenticationFilter,
     private val prometheusScrapeAuthenticationFilter: PrometheusScrapeAuthenticationFilter,
     private val objectMapper: ObjectMapper,
     private val webCorsProperties: WebCorsProperties,
@@ -98,6 +99,7 @@ class FoundationSecurityConfig(
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
             .addFilterBefore(prometheusScrapeAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
+            .addFilterBefore(developerAgentAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
 
         return http.build()
     }

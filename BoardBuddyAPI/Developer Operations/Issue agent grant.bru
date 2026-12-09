@@ -1,0 +1,36 @@
+meta {
+  name: Issue agent grant
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/developer/agent-grants
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "agentName": "Support agent",
+    "scopes": [
+      "USER_READ",
+      "CREW_READ",
+      "INVITATION_READ"
+    ],
+    "expiresInMinutes": 60,
+    "reason": "Dispatch support inspection"
+  }
+}
+
+docs {
+  - Human developer access token only. The token is returned once. Default 60 minutes, maximum 1440; at most 20 active grants per developer.
+  - Expected success: HTTP 201.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set accessToken to a human developer session.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}
