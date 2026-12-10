@@ -91,6 +91,7 @@ class AccountDeletionServiceTest {
         assertThat(account.universityVerificationStatus).isEqualTo(UniversityVerificationStatus.NOT_VERIFIED)
         assertThat(account.isPlatformAdmin).isFalse()
         verify(accountErasureStore).deleteNotificationEndpoints(42)
+        verify(accountErasureStore).deleteRefreshSessions(42)
         verify(schoolEmailVerificationChallengeRepository).deleteAllByAccountId(42)
         verify(phoneVerificationChallengeRepository).deleteAllByRequestedAccountId(42)
         verify(verifiedPhoneIdentityRepository).deleteByAccountId(42)
