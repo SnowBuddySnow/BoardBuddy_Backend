@@ -128,6 +128,18 @@ class ReservationApiController(
         return ResponseEntity.ok(ApiResponse.success(200, "Reservation days found", response))
     }
 
+    @GetMapping("/days/availability")
+    fun listDayAvailability(
+        @PathVariable crewId: Long,
+        @CurrentAccount accountId: Long,
+        @RequestParam from: LocalDate,
+        @RequestParam to: LocalDate
+    ): ResponseEntity<ApiResponse<List<ReservationDayAvailabilityResponse>>> {
+        val response = reservationBookingService.listDayAvailability(accountId, crewId, from, to)
+            .map { ReservationDayAvailabilityResponse(it.date, it.bookable, it.opensAt, it.unavailableReason) }
+        return ResponseEntity.ok(ApiResponse.success(200, "Reservation day availability found", response))
+    }
+
     @PostMapping("/days/prepare")
     fun prepareDays(
         @PathVariable crewId: Long,
@@ -318,6 +330,13 @@ class ReservationApiController(
             }
         }
     }
+
+    data class ReservationDayAvailabilityResponse(
+        val date: LocalDate,
+        val bookable: Boolean,
+        val opensAt: java.time.LocalDateTime?,
+        val unavailableReason: String?
+    )
 
     data class ReservationBookingResponse(
         val reservationId: Long?,
