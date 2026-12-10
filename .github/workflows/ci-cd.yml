@@ -348,10 +348,27 @@ jobs:
       PUBLIC_API_URL: ${{ github.ref == 'refs/heads/main' && 'https://api.boardbuddy.kr' || 'https://api-stg.boardbuddy.kr' }}
       FRONTEND_ORIGIN: ${{ github.ref == 'refs/heads/main' && 'https://boardbuddy.kr' || 'https://stg.boardbuddy.kr' }}
     steps:
+      # Deploys queue per branch (cancel-in-progress: false), but a run whose validation finished
+      # later can still deploy after a newer commit's run and put the older build back (2026-12-10:
+      # #113's run redeployed over #114). Only the branch's current head may deploy; others skip.
+      - name: Skip If Commit Is No Longer Branch Head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          HEAD_SHA=$(gh api "repos/${{ github.repository }}/commits/${{ github.ref_name }}" --jq .sha)
+          if [ "${HEAD_SHA}" = "${{ github.sha }}" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::${{ github.sha }} is no longer the head of ${{ github.ref_name }} (${HEAD_SHA}); the newer run deploys it."
+          fi
       - name: Checkout Code
+        if: steps.head.outputs.current == 'true'
         uses: actions/checkout@v5
 
       - name: Set up patched Temurin 25
+        if: steps.head.outputs.current == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -359,20 +376,25 @@ jobs:
           cache: gradle
 
       - name: Build Backend Jar
+        if: steps.head.outputs.current == 'true'
         run: ./gradlew --no-daemon bootJar -x test
 
       - name: Set up Atlas OSS
+        if: steps.head.outputs.current == 'true'
         uses: ariga/setup-atlas@v0
         with:
           version: v1.3.0
 
       - name: Set up QEMU
+        if: steps.head.outputs.current == 'true'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
+        if: steps.head.outputs.current == 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Compute Image Tags
+        if: steps.head.outputs.current == 'true'
         id: meta
         run: |
           REPO_OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
@@ -387,6 +409,7 @@ jobs:
           echo "env_prefix=${ENV_PREFIX}" >> $GITHUB_OUTPUT
 
       - name: Log in to GitHub Container Registry
+        if: steps.head.outputs.current == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -394,6 +417,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and Push Backend Image
+        if: steps.head.outputs.current == 'true'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -407,6 +431,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Validate Deployment Configuration
+        if: steps.head.outputs.current == 'true'
         env:
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
@@ -416,6 +441,7 @@ jobs:
           test -n "${SERVER_SSH_KEY}" || { echo "SERVER_SSH_KEY is required for this environment"; exit 1; }
 
       - name: Prepare Deployment Bundle
+        if: steps.head.outputs.current == 'true'
         run: |
           install -d .deploy-bundle/src/main/resources/db/schema
           install -d .deploy-bundle/ops/backup
@@ -454,12 +480,13 @@ jobs:
           chmod 0755 .deploy-bundle/ops/monitoring/agent/*.sh
 
       - name: Install Verified Cloudflare Client
-        if: env.SSH_TRANSPORT == 'cloudflare'
+        if: steps.head.outputs.current == 'true' && env.SSH_TRANSPORT == 'cloudflare'
         run: |
           CLOUDFLARED_BIN=$(bash ops/deploy/install-cloudflared.sh)
           echo "CLOUDFLARED_BIN=$CLOUDFLARED_BIN" >> "$GITHUB_ENV"
 
       - name: Prepare Pinned SSH Connection
+        if: steps.head.outputs.current == 'true'
         env:
           SERVER_USER: ${{ secrets.SERVER_USER }}
           SERVER_PORT: ${{ secrets.SERVER_PORT || 22 }}
@@ -471,6 +498,7 @@ jobs:
           echo "SSH_CONFIG_PATH=$SSH_CONFIG_PATH" >> "$GITHUB_ENV"
 
       - name: Sync Deployment Definition
+        if: steps.head.outputs.current == 'true'
         env:
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -479,6 +507,7 @@ jobs:
           timeout 300s scp -F "$SSH_CONFIG_PATH" -r .deploy-bundle boardbuddy-deploy:/opt/boardbuddy/.incoming/
 
       - name: Deploy to Remote Server via SSH
+        if: steps.head.outputs.current == 'true'
         env:
           TARGET_IMAGE: ${{ steps.meta.outputs.tag_sha }}
           ENV_NAME: ${{ steps.meta.outputs.env_prefix }}
@@ -491,10 +520,12 @@ jobs:
         run: bash ops/deploy/send-deployment.sh
 
       - name: Clean Up SSH Private Key
-        if: always()
+        # Runs after any failure, but a skipped run has no checkout and no key to clean up.
+        if: always() && steps.head.outputs.current == 'true'
         run: bash ops/deploy/cleanup-ssh.sh
 
       - name: Verify Public Deployment
+        if: steps.head.outputs.current == 'true'
         run: |
           VERIFIED=0
           for attempt in $(seq 1 30); do
