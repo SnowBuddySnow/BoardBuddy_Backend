@@ -14,7 +14,10 @@ import java.time.LocalDateTime
  * Enforces published privacy-policy retention and de-identification limits:
  * - Verification challenges & expired tokens: deleted 7 days after creation/expiry.
  * - Unconverted non-member event profiles: redacted 30 days after the latest event ends.
- * - Deleted accounts' residual settlement/audit free-text PII: scrubbed 1 year after withdrawal.
+ * - Non-member originals that converted into an account (conversion only links them, so the original
+ *   name, phone, memo and consent text stay): redacted 1 year after that account withdrew.
+ * - Deleted accounts' residual settlement/audit free-text PII: scrubbed 1 year after withdrawal,
+ *   including unsubmitted consent drafts.
  * - Season-house guests: name and phone number redacted 2 years after their last stay (or after
  *   registering, if they never stayed), with the free text on their stays and charges.
  */
@@ -48,7 +51,7 @@ class PrivacyRetentionService(
 
         val purgedChallenges = purgeExpiredVerificationChallenges(sevenDaysAgo)
         val purgedTokens = purgeExpiredTokensAndSessions(sevenDaysAgo)
-        val redactedNonMembers = redactExpiredNonMemberProfiles(nowTs, thirtyDaysAgo)
+        val redactedNonMembers = redactExpiredNonMemberProfiles(nowTs, thirtyDaysAgo, oneYearAgo)
         val scrubbedDeleted = scrubDeletedAccountResidualPii(nowTs, oneYearAgo)
         val redactedGuests = redactExpiredSeasonHouseGuests(
             now.toLocalDate().minusYears(GUEST_RETENTION_YEARS),
@@ -105,8 +108,8 @@ class PrivacyRetentionService(
         return deleted
     }
 
-    private fun redactExpiredNonMemberProfiles(now: Timestamp, cutoff: Timestamp): Int {
-        val eligibleIds = jdbcTemplate.queryForList(
+    private fun redactExpiredNonMemberProfiles(now: Timestamp, cutoff: Timestamp, withdrawnCutoff: Timestamp): Int {
+        val unconvertedIds = jdbcTemplate.queryForList(
             """
             SELECT p.id
             FROM non_member_profiles p
@@ -139,6 +142,24 @@ class PrivacyRetentionService(
             cutoff,
             cutoff
         )
+        // Conversion keeps the original profile, participation and consent rows and only links the profile
+        // to the new account, so they outlive the member unless the withdrawal clock covers them too.
+        val convertedIds = jdbcTemplate.queryForList(
+            """
+            SELECT p.id
+            FROM non_member_profiles p
+            JOIN accounts a ON a.id = p.converted_account_id
+            WHERE p.redacted_at IS NULL
+              AND a.status = 'DELETED'
+              AND a.updated_at < ?
+            """.trimIndent(),
+            Long::class.java,
+            withdrawnCutoff
+        )
+        return redactNonMemberProfiles((unconvertedIds + convertedIds).distinct(), now)
+    }
+
+    private fun redactNonMemberProfiles(eligibleIds: List<Long>, now: Timestamp): Int {
         if (eligibleIds.isEmpty()) return 0
 
         val placeholders = eligibleIds.joinToString(",") { "?" }
@@ -292,6 +313,19 @@ class PrivacyRetentionService(
             WHERE a.status = 'DELETED'
               AND a.updated_at < ?
               AND (c.response_text IS NOT NULL OR c.ip_address IS NOT NULL OR c.user_agent IS NOT NULL)
+            """.trimIndent(),
+            cutoff
+        )
+        // Unsubmitted answers (often a phone number) are not part of the submitted consent rows above.
+        affected += jdbcTemplate.update(
+            """
+            UPDATE event_participant_consent_drafts d
+            JOIN event_participants ep ON ep.id = d.event_participant_id
+            JOIN accounts a ON a.id = ep.user_id
+            SET d.response_text = NULL
+            WHERE a.status = 'DELETED'
+              AND a.updated_at < ?
+              AND d.response_text IS NOT NULL
             """.trimIndent(),
             cutoff
         )

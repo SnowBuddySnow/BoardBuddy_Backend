@@ -355,4 +355,127 @@ class PrivacyRetentionIntegrationTest {
         // A second pass finds nothing new.
         assertThat(retentionService.runRetentionPass(now).redactedSeasonHouseGuests).isEqualTo(0)
     }
+
+    @Test
+    fun retentionPassErasesConvertedNonMemberOriginalsAndConsentDraftsOnceTheAccountIsAYearGone() {
+        val now = LocalDateTime.of(2026, 12, 9, 12, 0)
+        val host = accountRepository.save(Account(status = AccountStatus.ACTIVE))
+        val activeMember = accountRepository.save(Account(status = AccountStatus.ACTIVE))
+        val goneLongAgo = accountRepository.save(Account(status = AccountStatus.DELETED))
+        val goneRecently = accountRepository.save(Account(status = AccountStatus.DELETED))
+        jdbcTemplate.update("UPDATE accounts SET updated_at = ? WHERE id = ?", Timestamp.valueOf(now.minusYears(1).minusDays(1)), goneLongAgo.id!!)
+        jdbcTemplate.update("UPDATE accounts SET updated_at = ? WHERE id = ?", Timestamp.valueOf(now.minusMonths(6)), goneRecently.id!!)
+
+        jdbcTemplate.update("INSERT INTO event_organizer_groups (public_code, name) VALUES ('EG-ERA00001', '파기 테스트 그룹')")
+        val groupId = jdbcTemplate.queryForObject("SELECT id FROM event_organizer_groups WHERE public_code = 'EG-ERA00001'", Long::class.java)!!
+        // The event ended long ago, so only the account's own state decides what is kept.
+        jdbcTemplate.update(
+            """
+            INSERT INTO events (public_code, title, activity_type, planning_mode, starts_at, ends_at, capacity,
+                is_kusbf_associated, payment_required, status, visibility_type, join_policy, created_by_user_id, organizer_group_id)
+            VALUES ('EV-ERA00001', '파기 테스트 이벤트', 'GENERAL', 'MANAGER_PLANNED', ?, ?, 20, 0, 0, 'OPEN', 'PUBLIC', 'OPEN', ?, ?)
+            """.trimIndent(),
+            Timestamp.valueOf(now.minusDays(400)), Timestamp.valueOf(now.minusDays(399)), host.id!!, groupId
+        )
+        val eventId = jdbcTemplate.queryForObject("SELECT id FROM events WHERE public_code = 'EV-ERA00001'", Long::class.java)!!
+        jdbcTemplate.update(
+            """
+            INSERT INTO event_consent_items
+            (public_code, event_id, category, title, content, content_hash, response_type, is_required, display_order, document_version, created_by_account_id)
+            VALUES ('CI-ERA00001', ?, 'SAFETY', '추가 확인', '내용', ?, 'TEXT', 1, 1, 1, ?)
+            """.trimIndent(),
+            eventId, "6".repeat(64), host.id!!
+        )
+        val consentItemId = jdbcTemplate.queryForObject("SELECT id FROM event_consent_items WHERE public_code = 'CI-ERA00001'", Long::class.java)!!
+
+        class Owner(val nonMemberId: Long, val participantId: Long, val enmpId: Long)
+
+        // A non-member who later converted to [account]: the original profile, participation and consent
+        // stay (conversion only links them), and the member then drafts a consent answer of their own.
+        fun owner(tag: String, account: Account, digit: String): Owner {
+            jdbcTemplate.update(
+                """
+                INSERT INTO non_member_profiles
+                (public_code, normalized_phone_number, phone_fingerprint, phone_last_digits, name, affiliated_school_name,
+                 affiliated_crew_name, converted_account_id, converted_at)
+                VALUES (?, ?, ?, ?, ?, '한국대', '스노우크루', ?, ?)
+                """.trimIndent(),
+                "NM-$tag", "+82102000${digit.repeat(4)}", digit.repeat(64), digit.repeat(4), "원본$tag", account.id!!,
+                Timestamp.valueOf(now.minusDays(380))
+            )
+            val nonMemberId = jdbcTemplate.queryForObject("SELECT id FROM non_member_profiles WHERE public_code = ?", Long::class.java, "NM-$tag")!!
+            jdbcTemplate.update(
+                """
+                INSERT INTO event_non_member_participants
+                (public_code, event_id, non_member_id, declared_school_name, declared_crew_name, status, manager_memo, privacy_version)
+                VALUES (?, ?, ?, '한국대', '스노우크루', 'JOINED', '비회원 원본 메모', 1)
+                """.trimIndent(),
+                "NP-$tag", eventId, nonMemberId
+            )
+            val enmpId = jdbcTemplate.queryForObject("SELECT id FROM event_non_member_participants WHERE public_code = ?", Long::class.java, "NP-$tag")!!
+            jdbcTemplate.update(
+                """
+                INSERT INTO event_non_member_consents
+                (event_non_member_participant_id, consent_item_id, agreed, response_text, document_version, title_snapshot, content_snapshot, content_hash, responded_at)
+                VALUES (?, ?, 1, '원본 비상연락처 010-1111-2222', 1, '추가 확인', '내용', ?, ?)
+                """.trimIndent(),
+                enmpId, consentItemId, "6".repeat(64), Timestamp.valueOf(now.minusDays(390))
+            )
+            jdbcTemplate.update(
+                "INSERT INTO event_participants (public_code, event_id, user_id, status, manager_memo) VALUES (?, ?, ?, 'CANCELLED', '회원 메모')",
+                "EP-$tag", eventId, account.id!!
+            )
+            val participantId = jdbcTemplate.queryForObject("SELECT id FROM event_participants WHERE public_code = ?", Long::class.java, "EP-$tag")!!
+            jdbcTemplate.update(
+                """
+                INSERT INTO event_participant_consent_drafts
+                (event_participant_id, consent_item_id, agreed, response_text, document_version, content_hash)
+                VALUES (?, ?, 1, '초안 비상연락처 010-3333-4444', 1, ?)
+                """.trimIndent(),
+                participantId, consentItemId, "6".repeat(64)
+            )
+            return Owner(nonMemberId, participantId, enmpId)
+        }
+
+        val gone = owner("ERA00001", goneLongAgo, "7")
+        val recent = owner("ERA00002", goneRecently, "8")
+        val active = owner("ERA00003", activeMember, "9")
+
+        val summary = retentionService.runRetentionPass(now)
+        assertThat(summary.redactedNonMemberProfiles).isEqualTo(1)
+
+        fun profile(o: Owner) = jdbcTemplate.queryForMap(
+            "SELECT name, normalized_phone_number, phone_fingerprint, phone_last_digits, affiliated_school_name, affiliated_crew_name, redacted_at FROM non_member_profiles WHERE id = ?",
+            o.nonMemberId
+        )
+        fun originalParticipation(o: Owner) = jdbcTemplate.queryForMap(
+            "SELECT p.manager_memo, p.declared_school_name, c.response_text FROM event_non_member_participants p JOIN event_non_member_consents c ON c.event_non_member_participant_id = p.id WHERE p.id = ?",
+            o.enmpId
+        )
+        fun draft(o: Owner) = jdbcTemplate.queryForObject(
+            "SELECT response_text FROM event_participant_consent_drafts WHERE event_participant_id = ?", String::class.java, o.participantId
+        )
+
+        // The member withdrew more than a year ago: the original non-member records and the draft go.
+        assertThat(profile(gone)).containsEntry("name", null).containsEntry("normalized_phone_number", null)
+            .containsEntry("phone_fingerprint", null).containsEntry("phone_last_digits", null)
+            .containsEntry("affiliated_school_name", null).containsEntry("affiliated_crew_name", null)
+        assertThat(profile(gone)["redacted_at"]).isNotNull()
+        assertThat(originalParticipation(gone)).containsEntry("manager_memo", null).containsEntry("response_text", null)
+        assertThat(originalParticipation(gone)["declared_school_name"]).isEqualTo("비식별화")
+        assertThat(draft(gone)).isNull()
+
+        // Withdrawn less than a year ago, or still a member: nothing is touched.
+        for (kept in listOf(recent, active)) {
+            assertThat(profile(kept)["name"]).isNotNull()
+            assertThat(profile(kept)["normalized_phone_number"]).isNotNull()
+            assertThat(profile(kept)["redacted_at"]).isNull()
+            assertThat(originalParticipation(kept)).containsEntry("manager_memo", "비회원 원본 메모")
+                .containsEntry("response_text", "원본 비상연락처 010-1111-2222")
+            assertThat(draft(kept)).isEqualTo("초안 비상연락처 010-3333-4444")
+        }
+
+        // A second pass finds nothing new.
+        assertThat(retentionService.runRetentionPass(now).redactedNonMemberProfiles).isEqualTo(0)
+    }
 }

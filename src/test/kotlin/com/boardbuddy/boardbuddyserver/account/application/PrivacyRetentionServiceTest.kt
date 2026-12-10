@@ -34,7 +34,7 @@ class PrivacyRetentionServiceTest {
         assertThat(summary.purgedVerificationChallenges).isEqualTo(3)
         assertThat(summary.purgedExpiredTokens).isEqualTo(3)
         assertThat(summary.redactedNonMemberProfiles).isEqualTo(0)
-        assertThat(summary.scrubbedDeletedAccountRecords).isEqualTo(8)
+        assertThat(summary.scrubbedDeletedAccountRecords).isEqualTo(9)
     }
 
     @Test
