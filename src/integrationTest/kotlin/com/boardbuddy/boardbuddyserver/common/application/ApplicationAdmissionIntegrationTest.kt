@@ -11,6 +11,7 @@ import jakarta.persistence.EntityManager
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -164,7 +165,9 @@ class ApplicationAdmissionIntegrationTest {
     @Test fun `arrivals before opening are shuffled at the opening instant and cannot reroll their order`() {
         val scope = UUID.randomUUID().toString()
         val opensAt = clock.millis() + Duration.ofMinutes(10).toMillis()
-        assertThrows<IllegalStateException> { queue.update(scope, "too-early", join, clock.millis() + Duration.ofMinutes(31).toMillis()) }
+        val tooEarly = assertThrows<IllegalStateException> { queue.update(scope, "too-early", join, clock.millis() + Duration.ofMinutes(31).toMillis()) }
+        // Shown to members as-is, so it must be Korean.
+        assertEquals("아직 신청을 받지 않아요. 신청 시작 30분 전부터 대기할 수 있어요.", tooEarly.message)
         val early = (1..20).map { "early-$it" }
         early.forEach {
             val view = queue.update(scope, it, join, opensAt)

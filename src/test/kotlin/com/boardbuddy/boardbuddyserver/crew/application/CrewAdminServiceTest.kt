@@ -137,7 +137,7 @@ class CrewAdminServiceTest {
 
         assertThatThrownBy { service.create(1L, command("Test Crew")) }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("already exists")
+            .hasMessage("같은 이름의 크루가 이미 있어요. 기존 크루에 가입하거나 다른 이름을 써 주세요.")
         verify(crewRepository, never()).save(any())
     }
 

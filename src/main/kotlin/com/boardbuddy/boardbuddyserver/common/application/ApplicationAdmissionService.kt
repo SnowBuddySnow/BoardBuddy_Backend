@@ -96,7 +96,7 @@ class ApplicationAdmissionService(
         val now = clock.millis()
         val pending = opensAt?.takeIf { it > now }
         if (action == Action.JOIN && pending != null && pending - now > properties.preOpen.toMillis()) {
-            throw IllegalStateException("The waiting room opens ${properties.preOpen.toMinutes()} minutes before applications open")
+            throw IllegalStateException("아직 신청을 받지 않아요. 신청 시작 ${properties.preOpen.toMinutes()}분 전부터 대기할 수 있어요.")
         }
         ensureScope(scope)
         var entry = find(scope, principal)

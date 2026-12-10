@@ -84,7 +84,7 @@ class CrewAdminService(
                 CrewApprovalStatus.REJECTED
             )
         ) {
-            throw IllegalStateException("A crew with this name already exists")
+            throw IllegalStateException("같은 이름의 크루가 이미 있어요. 기존 크루에 가입하거나 다른 이름을 써 주세요.")
         }
 
         val pin = CrewPinGenerator.generate()
@@ -165,7 +165,7 @@ class CrewAdminService(
             return crew
         }
         if (crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, crew.name)) {
-            throw IllegalStateException("A crew with this name already exists at the selected school")
+            throw IllegalStateException("선택한 학교에 같은 이름의 크루가 이미 있어요.")
         }
 
         crew.affiliateWith(school)
