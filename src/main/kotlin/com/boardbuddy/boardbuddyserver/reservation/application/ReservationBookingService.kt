@@ -449,7 +449,8 @@ class ReservationBookingService(
 
     /**
      * Phone numbers the booking crew's managers may see, by reservation: the member agreed for that stay
-     * (이번만 동의) or for every stay (항상 동의). Partner crews and members never get them.
+     * (이번만 동의, until it is over and settled) or for every stay (항상 동의). Partner crews and
+     * members never get them. See [StayPhoneSharing].
      */
     private fun sharedPhones(
         items: List<ReservationDayView.ReservationBookingView>,
@@ -460,7 +461,13 @@ class ReservationBookingService(
         if (!canManage) return emptyMap()
         val sharing = items.filter { item ->
             item.reservationId != null && item.participantAccountId != null && item.crewId == viewerCrewId &&
-                (item.phoneShared || participantProfiles[item.participantAccountId]?.phoneSharingAlways == true)
+                StayPhoneSharing.visible(
+                    phoneShared = item.phoneShared,
+                    always = participantProfiles[item.participantAccountId]?.phoneSharingAlways == true,
+                    stayCompleted = item.stayCompleted,
+                    settlementStatus = item.settlementStatus,
+                    settlementAmountKrw = item.settlementAmountKrw
+                )
         }
         if (sharing.isEmpty()) return emptyMap()
         val numbers = phoneIdentities.findAllByAccountIdIn(sharing.mapNotNull { it.participantAccountId }.distinct())

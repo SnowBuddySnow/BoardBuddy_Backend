@@ -506,6 +506,8 @@ class SeasonHouseMatrixService(
     }
 
     private fun maskPhone(normalized: String): String {
+        // Redacted guests hold '#<id>' (PrivacyRetentionService): no phone digits left to show.
+        if (normalized.startsWith("#")) return "****"
         val digits = normalized.replace(Regex("\\D"), "")
         return if (digits.length >= 4) "***-****-${digits.takeLast(4)}" else "****"
     }

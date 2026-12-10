@@ -3,6 +3,11 @@ package com.boardbuddy.boardbuddyserver.account.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationDay
+import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -12,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import java.sql.Timestamp
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 @SpringBootTest
@@ -29,6 +35,8 @@ class PrivacyRetentionIntegrationTest {
     @Autowired lateinit var accountDeletionService: AccountDeletionService
     @Autowired lateinit var accountRepository: AccountRepository
     @Autowired lateinit var jdbcTemplate: JdbcTemplate
+    @Autowired lateinit var crewRepository: CoreCrewRepository
+    @Autowired lateinit var reservationDayRepository: ReservationDayRepository
 
     @Test
     fun accountDeletionDeletesRefreshSessionsImmediately() {
@@ -277,5 +285,74 @@ class PrivacyRetentionIntegrationTest {
             "SELECT manager_memo FROM event_participants WHERE public_code = 'EP-NEW00002'"
         )
         assertThat(retainedEp["manager_memo"]).isEqualTo("보관기간 내 메모")
+    }
+
+    @Test
+    fun retentionPassRedactsSeasonHouseGuestsOneYearAfterTheirLastStay() {
+        val now = LocalDateTime.of(2026, 12, 9, 12, 0)
+        val host = accountRepository.save(Account(status = AccountStatus.ACTIVE))
+        val crew = crewRepository.save(
+            CoreCrew(
+                name = "Guest Retention Crew", status = CrewStatus.ACTIVE, seasonHouseActive = true,
+                dailyCapacity = 10, capacityLimited = true, reservationPeriodLimitDays = 30,
+                crewPinHash = "hash", crewPin = "4321"
+            )
+        )
+        val house = crew.requireActiveSeasonHouse()
+        val oldDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2025, 12, 1)))
+        val recentDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2026, 1, 10)))
+
+        fun guest(code: String, name: String, phone: String, createdAt: LocalDateTime): Long {
+            jdbcTemplate.update(
+                "INSERT INTO guests (public_code, name, normalized_phone_number, phone_verified_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                code, name, phone, Timestamp.valueOf(createdAt), Timestamp.valueOf(createdAt)
+            )
+            return jdbcTemplate.queryForObject("SELECT id FROM guests WHERE public_code = ?", Long::class.java, code)!!
+        }
+        fun stay(code: String, dayId: Long, guestId: Long, status: String): Long {
+            jdbcTemplate.update(
+                """
+                INSERT INTO reservations (public_code, reservation_day_id, booking_crew_id, guest_id, requested_by_account_id, status, manager_memo)
+                VALUES (?, ?, ?, ?, ?, ?, '게스트 메모')
+                """.trimIndent(),
+                code, dayId, crew.id!!, guestId, host.id!!, status
+            )
+            val reservationId = jdbcTemplate.queryForObject("SELECT id FROM reservations WHERE public_code = ?", Long::class.java, code)!!
+            jdbcTemplate.update(
+                "INSERT INTO stay_charges (charge_kind, reservation_id, amount_krw, payment_status, depositor_name, note) VALUES ('STAY_USAGE_FEE', ?, 20000, 'PAID', '입금자', '정산 메모')",
+                reservationId
+            )
+            return reservationId
+        }
+
+        // Last stayed more than a year ago, even though an older cancelled booking exists too.
+        val expired = guest("GU-RET00001", "오래된게스트", "+821012340001", now.minusYears(2))
+        val expiredStay = stay("RS-RET00001", oldDay.id!!, expired, "CONFIRMED")
+        // Stayed within the year: kept.
+        val recent = guest("GU-RET00002", "최근게스트", "+821012340002", now.minusYears(2))
+        stay("RS-RET00002", oldDay.id!!, recent, "CANCELED")
+        val recentStay = stay("RS-RET00003", recentDay.id!!, recent, "CONFIRMED")
+        // Registered more than a year ago and never booked: redacted. Registered lately: kept.
+        val unusedOld = guest("GU-RET00003", "미사용게스트", "+821012340003", now.minusYears(1).minusDays(1))
+        val unusedNew = guest("GU-RET00004", "신규게스트", "+821012340004", now.minusMonths(1))
+
+        val summary = retentionService.runRetentionPass(now)
+        assertThat(summary.redactedSeasonHouseGuests).isEqualTo(2)
+
+        fun guestRow(id: Long) = jdbcTemplate.queryForMap("SELECT name, normalized_phone_number FROM guests WHERE id = ?", id)
+        assertThat(guestRow(expired)).containsEntry("name", "삭제된 게스트").containsEntry("normalized_phone_number", "#$expired")
+        assertThat(guestRow(unusedOld)).containsEntry("name", "삭제된 게스트").containsEntry("normalized_phone_number", "#$unusedOld")
+        assertThat(guestRow(recent)).containsEntry("name", "최근게스트").containsEntry("normalized_phone_number", "+821012340002")
+        assertThat(guestRow(unusedNew)).containsEntry("name", "신규게스트")
+
+        fun stayRow(id: Long) = jdbcTemplate.queryForMap(
+            "SELECT r.manager_memo, sc.depositor_name, sc.note, sc.amount_krw FROM reservations r JOIN stay_charges sc ON sc.reservation_id = r.id WHERE r.id = ?", id
+        )
+        assertThat(stayRow(expiredStay)).containsEntry("manager_memo", null).containsEntry("depositor_name", null).containsEntry("note", null)
+        assertThat(stayRow(expiredStay)["amount_krw"]).isEqualTo(20000)
+        assertThat(stayRow(recentStay)).containsEntry("manager_memo", "게스트 메모").containsEntry("depositor_name", "입금자")
+
+        // A second pass finds nothing new.
+        assertThat(retentionService.runRetentionPass(now).redactedSeasonHouseGuests).isEqualTo(0)
     }
 }
