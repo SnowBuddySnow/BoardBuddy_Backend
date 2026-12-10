@@ -221,6 +221,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Verify feature flag registry and operator CLI
+        env:
+          FLAG_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 ops/feature-flags/registry.py --check
+          if test -n "$FLAG_BASE_SHA" && git cat-file -e "$FLAG_BASE_SHA^{commit}" 2>/dev/null; then
+            python3 ops/feature-flags/registry.py --check --base "$FLAG_BASE_SHA"
+          fi
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/feature-flags/test -p 'test_*.py' -v
       - name: Set up Atlas OSS
         uses: ariga/setup-atlas@v0
         with:

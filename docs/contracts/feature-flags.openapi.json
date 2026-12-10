@@ -1,0 +1,47 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BoardBuddy public feature flags",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/feature-flags": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Public feature flag snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicFeatureFlags"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No successful snapshot has been loaded"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PublicFeatureFlags": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "flags"
+        ],
+        "properties": {
+          "flags": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {}
+          }
+        }
+      }
+    }
+  }
+}
