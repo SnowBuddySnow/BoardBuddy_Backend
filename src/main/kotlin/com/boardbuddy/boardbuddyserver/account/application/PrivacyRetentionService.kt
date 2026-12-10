@@ -15,17 +15,25 @@ import java.time.LocalDateTime
  * - Verification challenges & expired tokens: deleted 7 days after creation/expiry.
  * - Unconverted non-member event profiles: redacted 30 days after the latest event ends.
  * - Deleted accounts' residual settlement/audit free-text PII: scrubbed 1 year after withdrawal.
+ * - Season-house guests: name and phone number redacted 2 years after their last stay (or after
+ *   registering, if they never stayed), with the free text on their stays and charges.
  */
 @Service
 class PrivacyRetentionService(
     private val jdbcTemplate: JdbcTemplate,
     private val clock: Clock
 ) {
+    companion object {
+        /** Season-house guests: decided 2026-12-10 (privacy policy 3항, Decision card). */
+        const val GUEST_RETENTION_YEARS = 2L
+    }
+
     data class RetentionSummary(
         val purgedVerificationChallenges: Int,
         val purgedExpiredTokens: Int,
         val redactedNonMemberProfiles: Int,
-        val scrubbedDeletedAccountRecords: Int
+        val scrubbedDeletedAccountRecords: Int,
+        val redactedSeasonHouseGuests: Int = 0
     )
 
     @Transactional
@@ -42,12 +50,17 @@ class PrivacyRetentionService(
         val purgedTokens = purgeExpiredTokensAndSessions(sevenDaysAgo)
         val redactedNonMembers = redactExpiredNonMemberProfiles(nowTs, thirtyDaysAgo)
         val scrubbedDeleted = scrubDeletedAccountResidualPii(nowTs, oneYearAgo)
+        val redactedGuests = redactExpiredSeasonHouseGuests(
+            now.toLocalDate().minusYears(GUEST_RETENTION_YEARS),
+            Timestamp.valueOf(now.minusYears(GUEST_RETENTION_YEARS))
+        )
 
         return RetentionSummary(
             purgedVerificationChallenges = purgedChallenges,
             purgedExpiredTokens = purgedTokens,
             redactedNonMemberProfiles = redactedNonMembers,
-            scrubbedDeletedAccountRecords = scrubbedDeleted
+            scrubbedDeletedAccountRecords = scrubbedDeleted,
+            redactedSeasonHouseGuests = redactedGuests
         )
     }
 
@@ -166,6 +179,52 @@ class PrivacyRetentionService(
             WHERE id IN ($placeholders)
             """.trimIndent(),
             now,
+            *idsArray
+        )
+    }
+
+    /**
+     * Guests are not accounts and cannot withdraw, so their stays set the clock: two years after the last
+     * night they booked (any status), or after registering if they never booked. The row stays for the
+     * stays that point at it, but its name and phone number go. The phone column is NOT NULL and
+     * unique, so it holds '#<id>', which no normalized phone number (digits and '+') can match.
+     */
+    private fun redactExpiredSeasonHouseGuests(lastStayCutoff: java.time.LocalDate, registeredCutoff: Timestamp): Int {
+        val eligibleIds = jdbcTemplate.queryForList(
+            """
+            SELECT g.id
+            FROM guests g
+            LEFT JOIN reservations r ON r.guest_id = g.id
+            LEFT JOIN reservation_days d ON d.id = r.reservation_day_id
+            WHERE g.normalized_phone_number NOT LIKE '#%'
+            GROUP BY g.id, g.created_at
+            HAVING (MAX(d.reservation_date) IS NULL AND g.created_at < ?)
+                OR MAX(d.reservation_date) < ?
+            """.trimIndent(),
+            Long::class.java,
+            registeredCutoff,
+            java.sql.Date.valueOf(lastStayCutoff)
+        )
+        if (eligibleIds.isEmpty()) return 0
+
+        val placeholders = eligibleIds.joinToString(",") { "?" }
+        val idsArray = eligibleIds.toTypedArray<Any>()
+        jdbcTemplate.update(
+            """
+            UPDATE stay_charges sc
+            JOIN reservations r ON r.id = sc.reservation_id
+            SET sc.depositor_name = NULL, sc.note = NULL
+            WHERE r.guest_id IN ($placeholders)
+              AND (sc.depositor_name IS NOT NULL OR sc.note IS NOT NULL)
+            """.trimIndent(),
+            *idsArray
+        )
+        jdbcTemplate.update(
+            "UPDATE reservations SET manager_memo = NULL WHERE guest_id IN ($placeholders) AND manager_memo IS NOT NULL",
+            *idsArray
+        )
+        return jdbcTemplate.update(
+            "UPDATE guests SET name = '삭제된 게스트', normalized_phone_number = CONCAT('#', id) WHERE id IN ($placeholders)",
             *idsArray
         )
     }
