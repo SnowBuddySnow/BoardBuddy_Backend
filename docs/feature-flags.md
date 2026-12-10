@@ -35,6 +35,10 @@ keys are `sms-verification` and `event-consent-expiration`.
 | RELEASE | OFF, except staging ON | owner, ticket, removeBy | opt-in |
 | OPS | ON | key and kind | never |
 
+The deploy scripts write `FEATURE_FLAGS_ENVIRONMENT` into the host `.env` on every deployment
+(`stg` → `staging`, `prod` → `production`), so a host never depends on the fallback below. After a
+deployment, `GET /api/operator/developer-controls` must report that environment.
+
 `FEATURE_FLAGS_ENVIRONMENT` falls back to `OBSERVABILITY_ENVIRONMENT`, then `local`. Only the
 literal `staging` makes RELEASE defaults ON. Local, test, ci, production and prod default OFF;
 unknown environments fail startup. Both Gradle test tasks explicitly select `ci`.

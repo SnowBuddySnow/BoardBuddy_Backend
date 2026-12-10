@@ -12,7 +12,7 @@ FAKE = Path(__file__).with_name('fake-single-host.py')
 
 
 class SingleBackendReleaseTest(unittest.TestCase):
-    def deploy(self, scenario='success', mode='single'):
+    def deploy(self, scenario='success', mode='single', env_name='stg'):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -45,12 +45,22 @@ class SingleBackendReleaseTest(unittest.TestCase):
             target.chmod(0o755)
         env = os.environ | {'BACKEND_DEPLOYMENT_MODE': mode, 'PATH': str(commands) + os.pathsep + os.environ['PATH'], 'PYTHONPATH': str(FAKE.parent), 'DEPLOY_DIR': str(host),
                             'RELEASE_TEST_STATE': str(state_path), 'APP_REVISION': new, 'TARGET_IMAGE': 'backend:new',
-                            'ENV_NAME': 'stg', 'GHCR_ACTOR': 'test', 'GHCR_AUTH_TOKEN': 'private-test-registry',
+                            'ENV_NAME': env_name, 'GHCR_ACTOR': 'test', 'GHCR_AUTH_TOKEN': 'private-test-registry',
                             'HEALTH_ATTEMPTS': '2', 'HEALTH_SLEEP_SECONDS': '0', 'HEALTH_TIMEOUT_SECONDS': '10'}
         result = subprocess.run(['bash', str(REPO / 'ops/deploy/deploy-remote.sh')], env=env,
                                 capture_output=True, text=True, timeout=30)
         self.assertNotIn('private-test-', result.stdout + result.stderr)
         return result, json.loads(state_path.read_text()), host, original_env
+
+    def test_deployment_pins_the_feature_flag_environment_for_each_branch(self):
+        # Without this the container falls back to "local" and a staging-only RELEASE default never applies.
+        for env_name, expected in [('stg', 'staging'), ('prod', 'production')]:
+            with self.subTest(env_name=env_name):
+                result, _, host, _ = self.deploy(env_name=env_name)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                lines = (host / '.env').read_text().splitlines()
+                self.assertEqual([line for line in lines if line.startswith('FEATURE_FLAGS_ENVIRONMENT=')],
+                                 [f'FEATURE_FLAGS_ENVIRONMENT={expected}'])
 
     def test_unknown_rollout_mode_refuses_before_database_or_container_changes(self):
         result, state, _, _ = self.deploy(mode='invalid')

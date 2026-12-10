@@ -58,6 +58,12 @@ class ReleaseTest(unittest.TestCase):
         self.assertLess(events.index('anonymous_volume_cleanup'), events.index('image_pulled'))
         self.assertEqual(events[-2:], ['anonymous_volume_cleanup', 'dangling_cleanup'])
 
+    def test_bridge_deployment_pins_the_feature_flag_environment(self):
+        result,_,host,_,_=self.deploy()
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        lines=(host/'.env').read_text().splitlines()
+        self.assertEqual([line for line in lines if line.startswith('FEATURE_FLAGS_ENVIRONMENT=')],['FEATURE_FLAGS_ENVIRONMENT=staging'])
+
     def test_unfinished_shared_house_transition_stops_before_atlas(self):
         for scenario in ['legacy_shared_house', 'unreadable_shared_house_state']:
             with self.subTest(scenario=scenario):
