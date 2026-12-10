@@ -15,7 +15,7 @@ import java.time.LocalDateTime
  * - Verification challenges & expired tokens: deleted 7 days after creation/expiry.
  * - Unconverted non-member event profiles: redacted 30 days after the latest event ends.
  * - Deleted accounts' residual settlement/audit free-text PII: scrubbed 1 year after withdrawal.
- * - Season-house guests: name and phone number redacted 1 year after their last stay (or after
+ * - Season-house guests: name and phone number redacted 2 years after their last stay (or after
  *   registering, if they never stayed), with the free text on their stays and charges.
  */
 @Service
@@ -23,6 +23,11 @@ class PrivacyRetentionService(
     private val jdbcTemplate: JdbcTemplate,
     private val clock: Clock
 ) {
+    companion object {
+        /** Season-house guests: decided 2026-12-10 (privacy policy 3항, Decision card). */
+        const val GUEST_RETENTION_YEARS = 2L
+    }
+
     data class RetentionSummary(
         val purgedVerificationChallenges: Int,
         val purgedExpiredTokens: Int,
@@ -45,7 +50,10 @@ class PrivacyRetentionService(
         val purgedTokens = purgeExpiredTokensAndSessions(sevenDaysAgo)
         val redactedNonMembers = redactExpiredNonMemberProfiles(nowTs, thirtyDaysAgo)
         val scrubbedDeleted = scrubDeletedAccountResidualPii(nowTs, oneYearAgo)
-        val redactedGuests = redactExpiredSeasonHouseGuests(now.toLocalDate().minusYears(1), oneYearAgo)
+        val redactedGuests = redactExpiredSeasonHouseGuests(
+            now.toLocalDate().minusYears(GUEST_RETENTION_YEARS),
+            Timestamp.valueOf(now.minusYears(GUEST_RETENTION_YEARS))
+        )
 
         return RetentionSummary(
             purgedVerificationChallenges = purgedChallenges,
@@ -176,7 +184,7 @@ class PrivacyRetentionService(
     }
 
     /**
-     * Guests are not accounts and cannot withdraw, so their stays set the clock: a year after the last
+     * Guests are not accounts and cannot withdraw, so their stays set the clock: two years after the last
      * night they booked (any status), or after registering if they never booked. The row stays for the
      * stays that point at it, but its name and phone number go. The phone column is NOT NULL and
      * unique, so it holds '#<id>', which no normalized phone number (digits and '+') can match.

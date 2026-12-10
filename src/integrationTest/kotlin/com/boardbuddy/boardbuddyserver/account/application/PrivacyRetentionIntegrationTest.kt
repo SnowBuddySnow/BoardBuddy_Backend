@@ -288,7 +288,7 @@ class PrivacyRetentionIntegrationTest {
     }
 
     @Test
-    fun retentionPassRedactsSeasonHouseGuestsOneYearAfterTheirLastStay() {
+    fun retentionPassRedactsSeasonHouseGuestsTwoYearsAfterTheirLastStay() {
         val now = LocalDateTime.of(2026, 12, 9, 12, 0)
         val host = accountRepository.save(Account(status = AccountStatus.ACTIVE))
         val crew = crewRepository.save(
@@ -299,8 +299,8 @@ class PrivacyRetentionIntegrationTest {
             )
         )
         val house = crew.requireActiveSeasonHouse()
-        val oldDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2025, 12, 1)))
-        val recentDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2026, 1, 10)))
+        val oldDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2024, 12, 1)))
+        val recentDay = reservationDayRepository.save(ReservationDay(seasonHouse = house, reservationDate = LocalDate.of(2025, 6, 10)))
 
         fun guest(code: String, name: String, phone: String, createdAt: LocalDateTime): Long {
             jdbcTemplate.update(
@@ -325,16 +325,16 @@ class PrivacyRetentionIntegrationTest {
             return reservationId
         }
 
-        // Last stayed more than a year ago, even though an older cancelled booking exists too.
-        val expired = guest("GU-RET00001", "오래된게스트", "+821012340001", now.minusYears(2))
+        // Last stayed more than two years ago.
+        val expired = guest("GU-RET00001", "오래된게스트", "+821012340001", now.minusYears(3))
         val expiredStay = stay("RS-RET00001", oldDay.id!!, expired, "CONFIRMED")
-        // Stayed within the year: kept.
-        val recent = guest("GU-RET00002", "최근게스트", "+821012340002", now.minusYears(2))
+        // Last stayed 18 months ago (after an older cancelled booking): kept for two years.
+        val recent = guest("GU-RET00002", "최근게스트", "+821012340002", now.minusYears(3))
         stay("RS-RET00002", oldDay.id!!, recent, "CANCELED")
         val recentStay = stay("RS-RET00003", recentDay.id!!, recent, "CONFIRMED")
-        // Registered more than a year ago and never booked: redacted. Registered lately: kept.
-        val unusedOld = guest("GU-RET00003", "미사용게스트", "+821012340003", now.minusYears(1).minusDays(1))
-        val unusedNew = guest("GU-RET00004", "신규게스트", "+821012340004", now.minusMonths(1))
+        // Never booked: redacted two years after registering, kept before that.
+        val unusedOld = guest("GU-RET00003", "미사용게스트", "+821012340003", now.minusYears(2).minusDays(1))
+        val unusedNew = guest("GU-RET00004", "신규게스트", "+821012340004", now.minusMonths(18))
 
         val summary = retentionService.runRetentionPass(now)
         assertThat(summary.redactedSeasonHouseGuests).isEqualTo(2)
