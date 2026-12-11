@@ -28,6 +28,7 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassPlan
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
 import org.springframework.stereotype.Service
+import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
 import org.springframework.transaction.annotation.Transactional
 import java.text.Collator
 import java.time.Clock
@@ -482,9 +483,25 @@ class SeasonHouseMatrixService(
     }
 
     @Transactional
+    fun updateMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long, content: String, expectedContent: String): ManagerNoteView {
+        access.requireManager(managerId, crewId)
+        require(content.isNotBlank() && content.length <= 1000) { "메모 내용을 1~1000자 이내로 입력해 주세요." }
+        val note = noteRepository.findForUpdate(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
+        require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
+        if (note.deletedAt != null) throw ResourceNotFoundException("Note not found")
+        if (note.content != expectedContent) throw org.springframework.dao.OptimisticLockingFailureException("Note changed")
+        note.content = content.trim()
+        noteRepository.saveAndFlush(note)
+        auditRepository.save(ManagerActionLog(managerAccount = accountRepository.getReferenceById(managerId), targetAccount = note.membership.account,
+            actionType = "MEMBER_NOTE_UPDATED", reason = "crew=$crewId membership=$membershipId note=$noteId"))
+        val authorName = profileRepository.findByAccount(note.author).orElse(null)?.displayName ?: "운영진"
+        return ManagerNoteView.from(note, authorName)
+    }
+
+    @Transactional
     fun deleteMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long) {
         access.requireManager(managerId, crewId)
-        val note = noteRepository.findById(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
+        val note = noteRepository.findForUpdate(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
         require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
         note.softDelete(LocalDateTime.now(clock))
         noteRepository.save(note)

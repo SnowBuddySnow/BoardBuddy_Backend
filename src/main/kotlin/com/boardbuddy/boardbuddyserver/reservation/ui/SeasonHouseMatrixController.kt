@@ -1,4 +1,5 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
+import org.springframework.web.bind.annotation.PatchMapping
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -179,6 +180,17 @@ class SeasonHouseMatrixController(
                 content = request.content
             )
         )
+    )
+
+    @PatchMapping("/members/{membershipId}/notes/{noteId}")
+    fun updateMemberNote(
+        @CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable membershipId: Long,
+        @PathVariable noteId: Long, @Valid @RequestBody request: UpdateMemberNoteRequest
+    ) = ApiResponse.success(200, "Member note updated", matrixService.updateMemberNote(accountId, crewId, membershipId, noteId, request.content, request.expectedContent))
+
+    data class UpdateMemberNoteRequest(
+        @field:jakarta.validation.constraints.NotBlank @field:jakarta.validation.constraints.Size(max = 1000) val content: String,
+        @field:jakarta.validation.constraints.Size(max = 1000) val expectedContent: String
     )
 
     @DeleteMapping("/members/{membershipId}/notes/{noteId}")
