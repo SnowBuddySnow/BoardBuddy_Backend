@@ -1,0 +1,33 @@
+meta {
+  name: Accept season house invitation
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/api/season-house-invitations/:token/accept
+  body: json
+  auth: inherit
+}
+
+params:path {
+  token: replace-with-token
+}
+
+body:json {
+  {
+    "displayLabel": "Sample Crew",
+    "replaceEmptyExisting": false
+  }
+}
+
+docs {
+  A manager of an approved active crew can accept the single-use token. If HTTP 409 returns EXISTING_HOUSE_REPLACEMENT_REQUIRED in data.errorCode, set replaceEmptyExisting=true only after confirming replacement of the eligible standalone house. An existing shared house or upcoming bookings block replacement.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `token`.
+  - The JSON body is optional.
+  - Additional JSON fields include `badgeColor`.
+  - This route requires the season-house reservation feature to be enabled.
+}

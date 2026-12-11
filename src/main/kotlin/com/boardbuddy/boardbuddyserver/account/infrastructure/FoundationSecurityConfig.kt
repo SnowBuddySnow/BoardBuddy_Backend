@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper
 @EnableConfigurationProperties(FoundationAuthProperties::class, WebCorsProperties::class, FeatureAvailabilityProperties::class)
 class FoundationSecurityConfig(
     private val jwtAuthenticationFilter: FoundationJwtAuthenticationFilter,
+    private val developerAgentAuthenticationFilter: com.boardbuddy.boardbuddyserver.developer.infrastructure.DeveloperAgentAuthenticationFilter,
     private val prometheusScrapeAuthenticationFilter: PrometheusScrapeAuthenticationFilter,
     private val objectMapper: ObjectMapper,
     private val webCorsProperties: WebCorsProperties,
@@ -56,18 +57,20 @@ class FoundationSecurityConfig(
                 auth
                     .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
-                    .requestMatchers(HttpMethod.GET, "/api/signup-policy", "/api/schools", "/api/public/events/*").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/feature-flags", "/api/signup-policy", "/api/schools", "/api/public/events", "/api/public/events/*").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
                         "/api/public/season-house-invitations/preview",
                         "/api/public/event-guest-verification/preview",
                         "/api/public/event-guest-verification/phone",
                         "/api/public/event-guest-verification/phone/confirm",
                         "/api/public/event-guest-applications",
+                        "/api/public/event-guest-applications/admission",
                         "/api/public/event-guest-applications/lookup",
                         "/api/public/event-guest-applications/cancel",
                         "/api/public/events/*/non-member/phone",
                         "/api/public/events/*/non-member/phone/confirm",
                         "/api/public/events/*/non-member/apply",
+                        "/api/public/events/*/non-member/admission",
                         "/api/public/non-member-applications/lookup/phone",
                         "/api/public/non-member-applications/lookup/confirm",
                         "/api/public/non-member-applications/cancel"
@@ -96,6 +99,7 @@ class FoundationSecurityConfig(
             }
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter::class.java)
             .addFilterBefore(prometheusScrapeAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
+            .addFilterBefore(developerAgentAuthenticationFilter, FoundationJwtAuthenticationFilter::class.java)
 
         return http.build()
     }
@@ -114,7 +118,8 @@ class FoundationSecurityConfig(
                 HttpMethod.DELETE.name(),
                 HttpMethod.OPTIONS.name()
             )
-            allowedHeaders = listOf(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE)
+            allowedHeaders = listOf(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE,
+                com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService.TICKET_HEADER)
             allowCredentials = true
             maxAge = 3600
         }

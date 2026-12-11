@@ -91,7 +91,7 @@ class CrewMemberRemovalService(
             (if (passIds.isEmpty()) emptyList() else charges.findAllByMemberSeasonPassIdIn(passIds))
         return Impact(target.id!!, target.account.id!!, target.status != CrewMembershipStatus.ACTIVE,
             future.size, future.map { it.reservationDay.reservationDate }.distinct().sorted(),
-            existingPasses.size, settlements.distinctBy { it.id }.count { it.paymentStatus == StayChargeStatus.UNPAID })
+            existingPasses.size, settlements.distinctBy { it.id }.count { it.paymentStatus == StayChargeStatus.UNPAID && it.isBillable() })
     }
 
     private fun now(): LocalDateTime = ZonedDateTime.now(clock).withZoneSameInstant(ReservationBookingService.KST).toLocalDateTime()

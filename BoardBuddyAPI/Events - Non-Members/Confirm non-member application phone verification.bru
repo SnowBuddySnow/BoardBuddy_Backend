@@ -1,0 +1,31 @@
+meta {
+  name: Confirm non-member application phone verification
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/public/events/:eventCode/non-member/phone/confirm
+  body: json
+  auth: none
+}
+
+params:path {
+  eventCode: replace-with-event-code
+}
+
+body:json {
+  {
+    "challengeId": "replace-with-challenge-id",
+    "code": "000000"
+  }
+}
+
+docs {
+  Use the same event code and the challenge ID from the start request. Save data.proofToken for the application.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Path parameters are `eventCode`.
+  - Send a JSON body.
+}

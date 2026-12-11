@@ -85,6 +85,7 @@ jacoco {
 }
 
 tasks.named('test') {
+    systemProperty 'boardbuddy.feature-flags.environment', 'ci'
     useJUnitPlatform()
     maxHeapSize = '2g'
     finalizedBy tasks.named('jacocoTestReport')
@@ -99,6 +100,7 @@ def eventTests = 'com.boardbuddy.boardbuddyserver.event.*'
 def reservationTests = 'com.boardbuddy.boardbuddyserver.reservation.*'
 
 def integrationTest = tasks.register('integrationTest', Test) {
+    systemProperty 'boardbuddy.feature-flags.environment', 'ci'
     description = 'Runs the Spring integration tests.'
     group = 'verification'
 
@@ -138,6 +140,9 @@ def integrationTest = tasks.register('integrationTest', Test) {
     maxHeapSize = '2g'
     maxParallelForks = runBrowserE2e ? 1 : integrationForks.get()
     systemProperty 'spring.test.context.cache.maxSize', '4'
+    // The optional real-HTTP k6 smoke reads this script outside the JVM source set.
+    inputs.file('ops/load/waitlist.js')
+    inputs.property('k6SmokeExecutable', providers.environmentVariable('BOARD_BUDDY_K6_BIN').orElse(''))
     // The browser suite builds an external Web checkout whose contents can change between runs.
     outputs.upToDateWhen { !runBrowserE2e }
     shouldRunAfter tasks.named('test')

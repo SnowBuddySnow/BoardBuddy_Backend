@@ -107,7 +107,7 @@ class SeasonHouseMatrixService(
         }
 
         val passUsageByKey = if (membershipIds.isEmpty()) emptyMap()
-        else bookingRepository.summarizePassUsage(crewId, membershipIds).associateBy { it.accountId to it.startsOn }
+        else bookingRepository.summarizePassUsage(crewId, membershipIds, nowKst.toLocalDate()).associateBy { it.accountId to it.startsOn }
 
         val activePassIds = activePassByMembership.values.mapNotNull { it?.id }
         val passChargesByPassId = if (activePassIds.isEmpty()) emptyMap()
@@ -115,7 +115,8 @@ class SeasonHouseMatrixService(
 
         val myCrewBookingIds = allActiveBookings.filter { it.bookingCrew.id == crewId }.mapNotNull { it.id }
         val stayChargesByReservationId = if (myCrewBookingIds.isEmpty()) emptyMap()
-        else chargeRepository.findAllByReservationIdIn(myCrewBookingIds).associateBy { it.reservation!!.id!! }
+        // A stay with nothing to collect has no settlement to show or count.
+        else chargeRepository.findAllByReservationIdIn(myCrewBookingIds).filter { it.isBillable() }.associateBy { it.reservation!!.id!! }
 
         // Private manager notes — strictly my crew only
         val notesByMembership = if (membershipIds.isEmpty()) emptyMap()
@@ -140,7 +141,7 @@ class SeasonHouseMatrixService(
             val penaltyTotal = notes.sumOf { it.penaltyDelta }
 
             val cells = myCrewMemberBookingsByAccount[accountId].orEmpty().associate { b ->
-                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id], includePrivateDetails = true)
+                b.reservationDay.reservationDate.toString() to toCellView(b, stayChargesByReservationId[b.id], includePrivateDetails = true, today = nowKst.toLocalDate())
             }
 
             MemberMatrixRow(
@@ -181,7 +182,7 @@ class SeasonHouseMatrixService(
             val partnerLink = linksByCrewId[sampleCrew.id]
             val name = profilesByAccountId[accountId]?.displayName ?: "회원 #$accountId"
             val cells = bookings.associate { b ->
-                b.reservationDay.reservationDate.toString() to toCellView(b, charge = null, includePrivateDetails = false)
+                b.reservationDay.reservationDate.toString() to toCellView(b, charge = null, includePrivateDetails = false, today = nowKst.toLocalDate())
             }
             PartnerMemberMatrixRow(
                 accountId = accountId,
@@ -213,7 +214,8 @@ class SeasonHouseMatrixService(
                 b.reservationDay.reservationDate.toString() to toCellView(
                     b,
                     if (isOwnCrewBooking) stayChargesByReservationId[b.id] else null,
-                    includePrivateDetails = isOwnCrewBooking
+                    includePrivateDetails = isOwnCrewBooking,
+                    today = nowKst.toLocalDate()
                 )
             }
             GuestMatrixRow(
@@ -488,12 +490,12 @@ class SeasonHouseMatrixService(
         noteRepository.save(note)
     }
 
-    private fun toCellView(booking: ReservationBooking, charge: StayCharge?, includePrivateDetails: Boolean): MatrixCellView {
+    private fun toCellView(booking: ReservationBooking, charge: StayCharge?, includePrivateDetails: Boolean, today: LocalDate): MatrixCellView {
         return MatrixCellView(
             reservationId = booking.id!!,
             bookingCrewId = booking.bookingCrew.id,
             status = booking.status,
-            stayCompleted = booking.stayCompleted,
+            stayCompleted = booking.isStayCompleted(today),
             waitlistPosition = booking.waitlistPosition,
             waitlistReason = booking.waitlistReason,
             quotaOverridden = booking.quotaOverridden,
@@ -504,6 +506,8 @@ class SeasonHouseMatrixService(
     }
 
     private fun maskPhone(normalized: String): String {
+        // Redacted guests hold '#<id>' (PrivacyRetentionService): no phone digits left to show.
+        if (normalized.startsWith("#")) return "****"
         val digits = normalized.replace(Regex("\\D"), "")
         return if (digits.length >= 4) "***-****-${digits.takeLast(4)}" else "****"
     }

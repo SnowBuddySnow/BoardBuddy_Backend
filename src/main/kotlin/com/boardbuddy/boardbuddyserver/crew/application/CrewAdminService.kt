@@ -19,7 +19,9 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.DayOfWeek
 import java.time.LocalDateTime
+import java.time.LocalTime
 
 @Service
 class CrewAdminService(
@@ -82,7 +84,7 @@ class CrewAdminService(
                 CrewApprovalStatus.REJECTED
             )
         ) {
-            throw IllegalStateException("A crew with this name already exists")
+            throw IllegalStateException("같은 이름의 크루가 이미 있어요. 기존 크루에 가입하거나 다른 이름을 써 주세요.")
         }
 
         val pin = CrewPinGenerator.generate()
@@ -95,8 +97,9 @@ class CrewAdminService(
                 approvalStatus = CrewApprovalStatus.APPROVED,
                 requestedBy = requester,
                 seasonHouseActive = false,
-                reservationOpenDay = null,
-                reservationOpenTime = null,
+                // New crews start on a weekly opening rather than always-open booking; captains can switch.
+                reservationOpenDay = DayOfWeek.WEDNESDAY,
+                reservationOpenTime = LocalTime.of(20, 0),
                 reservationOpenOffsetDays = null,
                 dailyCapacity = 1,
                 capacityLimited = false,
@@ -162,7 +165,7 @@ class CrewAdminService(
             return crew
         }
         if (crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, crew.name)) {
-            throw IllegalStateException("A crew with this name already exists at the selected school")
+            throw IllegalStateException("선택한 학교에 같은 이름의 크루가 이미 있어요.")
         }
 
         crew.affiliateWith(school)

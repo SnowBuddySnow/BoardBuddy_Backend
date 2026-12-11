@@ -170,6 +170,9 @@ class SeasonHouseService(
                 active = true,
                 dailyCapacity = command.dailyCapacity,
                 capacityLimited = command.capacityLimited,
+                // Weekly opening by default; always-open booking is a choice, not the starting point.
+                openDayOfWeek = DayOfWeek.WEDNESDAY,
+                openTimeKst = LocalTime.of(20, 0),
                 updatedByAccountId = managerId
             )
         )

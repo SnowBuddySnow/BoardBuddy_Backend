@@ -1,0 +1,28 @@
+meta {
+  name: Create global notification
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/admin/notifications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "type": "ANNOUNCEMENT",
+    "title": "Sample BoardBuddy ride",
+    "body": "Sample announcement text."
+  }
+}
+
+docs {
+  Publishes a global notification for the configured channels. Schedule it with publishedAt and expiresAt if needed.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Send a JSON body.
+  - Additional JSON fields include `actionUrl`, `channels`, `publishedAt`, `expiresAt`.
+}

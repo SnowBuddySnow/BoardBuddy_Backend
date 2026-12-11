@@ -1,0 +1,23 @@
+meta {
+  name: Get season house policy
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/policy
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+docs {
+  Returns the current policy for a crew manager with the effective booking window expressed as an exact day count.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+}

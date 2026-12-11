@@ -1,0 +1,17 @@
+meta {
+  name: Create disposable signup audit account
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/admin/signup-audits
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 201.
+  - Requires developer access.
+}

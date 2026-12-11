@@ -8,6 +8,8 @@ import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.atLeastOnce
 import org.mockito.kotlin.verify
@@ -65,6 +67,7 @@ class ReservationAndGuestApiIntegrationTest {
     @Autowired private lateinit var membershipRepository: CrewMembershipRepository
     @Autowired private lateinit var reservationDayRepository: ReservationDayRepository
     @Autowired private lateinit var bookingRepository: ReservationBookingRepository
+    @Autowired private lateinit var phoneIdentities: VerifiedPhoneIdentityRepository
     @MockitoBean private lateinit var phoneVerificationSender: PhoneVerificationSender
 
     private fun verifyAndRegisterGuest(bearerHeader: String, name: String, phone: String): Long {
@@ -191,6 +194,17 @@ class ReservationAndGuestApiIntegrationTest {
         val waitlistedId = waiting.path("reservationId").asLong()
         assertThat(waiting.path("waitlistPosition").asInt()).isEqualTo(1)
 
+        val replay = mockMvc.perform(
+            post("/api/crews/${crew.id}/reservations")
+                .header("Authorization", bearer(waitlistedMember))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"dates":["$targetDate"],"stayPolicyVersion":1}""")
+        ).andExpect(status().isCreated).andReturn().response
+        val replayResult = objectMapper.readTree(replay.contentAsString).path("data").path("results").path(0)
+        assertThat(replayResult.path("success").asBoolean()).isTrue()
+        assertThat(replayResult.path("reservationId").asLong()).isEqualTo(waitlistedId)
+        assertThat(replayResult.path("waitlistPosition").asInt()).isEqualTo(1)
+
         // Both calendar APIs use the participant's profile, including when another member views it.
         for (suffix in listOf("days/$targetDate", "days")) {
             val response = mockMvc.perform(
@@ -227,6 +241,20 @@ class ReservationAndGuestApiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(memberMemoBody)
         ).andExpect(status().isBadRequest)
+
+        // A stay without a pass fee has nothing to collect, so payment cannot be confirmed until a fee is set.
+        mockMvc.perform(
+            patch("/api/crews/${crew.id}/reservations/$confirmedId/management")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"paymentStatus":"PAID"}""")
+        ).andExpect(status().isBadRequest)
+        mockMvc.perform(
+            put("/api/crews/${crew.id}/season-house/charges")
+                .header("Authorization", bearer(captain))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"chargeKind":"STAY_USAGE_FEE","reservationId":$confirmedId,"amountKrw":15000,"paymentStatus":"UNPAID"}""")
+        ).andExpect(status().isOk)
 
         // 1.3: Regular crew members can also record per-reservation actual usage fee (실제 이용금)
         mockMvc.perform(
@@ -352,5 +380,69 @@ class ReservationAndGuestApiIntegrationTest {
             .andExpect(status().isCreated)
             .andExpect(jsonPath("$.data.results[0].success").value(true))
             .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+    }
+
+    private fun textOrNull(node: tools.jackson.databind.JsonNode): String? =
+        if (node.isNull || node.isMissingNode) null else node.stringValue()
+
+    @Test
+    fun managersSeeAPhoneNumberOnlyForStaysTheMemberAgreedToShare() {
+        val captain = createAccount("Phone Captain")
+        val once = createAccount("Once Sharer")
+        val always = createAccount("Always Sharer", ProfileGender.FEMALE)
+        val silent = createAccount("Silent Member")
+        val crew = crewRepository.save(
+            CoreCrew(
+                name = "Phone Sharing Crew", status = CrewStatus.ACTIVE, seasonHouseActive = true,
+                dailyCapacity = 10, capacityLimited = true, reservationPeriodLimitDays = 30,
+                crewPinHash = "hash", crewPin = "5678"
+            )
+        )
+        val joinedAt = LocalDateTime.now().minusDays(10)
+        membershipRepository.save(CrewMembership(crew = crew, account = captain, role = CrewRole.CREW_CAPTAIN,
+            managerAccess = true, status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt))
+        listOf(once to "01011112222", always to "01033334444", silent to "01055556666").forEach { (account, phone) ->
+            membershipRepository.save(CrewMembership(crew = crew, account = account, role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = joinedAt))
+            phoneIdentities.save(VerifiedPhoneIdentity(account = account, normalizedPhoneNumber = phone, verifiedAt = joinedAt))
+        }
+        val targetDate = LocalDate.now().plusDays(6)
+        reservationDayRepository.save(ReservationDay(seasonHouse = crew.requireActiveSeasonHouse(), reservationDate = targetDate))
+
+        mockMvc.perform(
+            put("/api/users/me/phone-sharing").header("Authorization", bearer(always))
+                .contentType(MediaType.APPLICATION_JSON).content("""{"always":true}""")
+        ).andExpect(status().isOk).andExpect(jsonPath("$.data.always").value(true))
+        mockMvc.perform(get("/api/users/me").header("Authorization", bearer(always)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.phoneSharingAlways").value(true))
+
+        for ((account, consent) in listOf(once to true, always to false, silent to false)) {
+            mockMvc.perform(
+                post("/api/crews/${crew.id}/reservations").header("Authorization", bearer(account))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"dates":["$targetDate"],"stayPolicyVersion":1,"phoneSharingConsent":$consent}""")
+            ).andExpect(status().isCreated)
+        }
+
+        fun phonesSeenBy(viewer: Account): Map<Long, String?> {
+            val response = mockMvc.perform(
+                get("/api/crews/${crew.id}/reservations/days/$targetDate").header("Authorization", bearer(viewer))
+            ).andExpect(status().isOk).andReturn().response
+            return objectMapper.readTree(response.contentAsString).path("data").path("reservations")
+                .associate { it.path("participantAccountId").asLong() to textOrNull(it.path("participantPhoneNumber")) }
+        }
+
+        assertThat(phonesSeenBy(captain)).containsExactlyInAnyOrderEntriesOf(
+            mapOf(once.id!! to "01011112222", always.id!! to "01033334444", silent.id!! to null)
+        )
+        assertThat(phonesSeenBy(silent).values).containsOnlyNulls()
+
+        val members = mockMvc.perform(get("/api/operations/crews/${crew.id}/members").header("Authorization", bearer(captain)))
+            .andExpect(status().isOk).andReturn().response
+        val memberPhones = objectMapper.readTree(members.contentAsString).path("data")
+            .associate { it.path("accountId").asLong() to textOrNull(it.path("phoneNumber")) }
+        assertThat(memberPhones[always.id]).isEqualTo("01033334444")
+        assertThat(memberPhones[once.id]).isNull()
+        assertThat(memberPhones[silent.id]).isNull()
     }
 }

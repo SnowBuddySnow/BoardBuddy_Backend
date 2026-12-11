@@ -38,6 +38,10 @@ class FoundationJwtAuthenticationFilter(
         response: HttpServletResponse,
         filterChain: FilterChain
     ) {
+        if (SecurityContextHolder.getContext().authentication?.principal is com.boardbuddy.boardbuddyserver.developer.application.DeveloperAgentPrincipal) {
+            filterChain.doFilter(request, response)
+            return
+        }
         val token = extractToken(request)
         if (token == null) {
             filterChain.doFilter(request, response)

@@ -1,0 +1,26 @@
+meta {
+  name: Preview season house invitation publicly
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-house-invitations/preview
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "token": "replace-with-token"
+  }
+}
+
+docs {
+  Send the invitation token to view the shareable house summary and expiry.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+  - This route requires the season-house reservation feature to be enabled.
+}

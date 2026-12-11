@@ -1,0 +1,29 @@
+meta {
+  name: Set crew manager access
+  type: http
+  seq: 12
+}
+
+patch {
+  url: {{baseUrl}}/api/admin/users/:targetAccountId/crews/:crewId/crew-manager
+  body: json
+  auth: inherit
+}
+
+params:path {
+  targetAccountId: 1
+  crewId: 1
+}
+
+body:json {
+  {
+    "crewManager": false
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `targetAccountId`, `crewId`.
+  - Send a JSON body.
+}

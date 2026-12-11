@@ -1,0 +1,24 @@
+meta {
+  name: Preview season house invitation while signed in
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/api/season-house-invitations/:token/preview
+  body: none
+  auth: inherit
+}
+
+params:path {
+  token: replace-with-token
+}
+
+docs {
+  Use the invitation token to check the signed-in account’s crew, existing link and upcoming bookings before acceptance.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `token`.
+  - This route requires the season-house reservation feature to be enabled.
+}

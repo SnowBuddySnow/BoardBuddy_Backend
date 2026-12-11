@@ -182,6 +182,15 @@ class EventGuestVerificationService(
 
     internal fun applicationLink(token: String): Pair<EventGuestLink, Event> = resolveLink(token, lock = true)
 
+    /** Queue polls must not take the event row lock that applications use. */
+    internal fun applicationLinkForQueue(token: String): Pair<EventGuestLink, Event> = resolveLink(token, lock = false)
+
+    /** Keeps a queued applicant's proof usable while they are actively waiting, within the link's lifetime. */
+    internal fun keepProofAlive(proof: EventGuestPhoneChallenge, link: EventGuestLink) {
+        val extended = minOf(now().plusMinutes(15), link.expiresAt)
+        if (proof.proofExpiresAt == null || proof.proofExpiresAt!!.isBefore(extended)) proof.proofExpiresAt = extended
+    }
+
     internal fun verifiedProof(proofToken: String): EventGuestPhoneChallenge {
         requireEnabled()
         if (!TOKEN_PATTERN.matches(proofToken)) throw invalidProof()

@@ -1,0 +1,23 @@
+meta {
+  name: List participant consent responses
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/consent-responses
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  Returns the event consent response sheet with sensitive values redacted.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+}

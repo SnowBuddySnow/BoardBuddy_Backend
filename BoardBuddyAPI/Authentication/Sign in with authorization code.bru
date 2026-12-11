@@ -1,0 +1,33 @@
+meta {
+  name: Sign in with authorization code
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/auth/social/:provider/code
+  body: json
+  auth: none
+}
+
+params:path {
+  provider: kakao
+}
+
+body:json {
+  {
+    "code": "replace-with-authorization-code",
+    "state": "replace-with-state",
+    "redirectUri": "http://localhost:5173/auth/callback"
+  }
+}
+
+docs {
+  Exchanges a code from the configured OAuth flow for a BoardBuddy session. Supply state and redirectUri when the provider requires them. Copy data.accessToken and data.refreshToken into the corresponding Bruno secrets.
+
+  - Public endpoint.
+  - Returns HTTP 201.
+  - Path parameters are `provider`.
+  - Use `kakao` or `naver` as the provider.
+  - Send a JSON body.
+}

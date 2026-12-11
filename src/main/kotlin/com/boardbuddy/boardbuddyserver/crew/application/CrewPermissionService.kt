@@ -25,7 +25,8 @@ class CrewPermissionService(
     private val accountProfileRepository: AccountProfileRepository,
     private val crewRepository: CoreCrewRepository,
     private val membershipRepository: CrewMembershipRepository,
-    private val organizerGroupMembershipRepository: EventOrganizerGroupMembershipRepository
+    private val organizerGroupMembershipRepository: EventOrganizerGroupMembershipRepository,
+    private val phoneIdentities: com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 ) {
 
     @Transactional(readOnly = true)
@@ -43,14 +44,23 @@ class CrewPermissionService(
         if (!requester.isPlatformAdmin && activeMembership(requester, crew).isEmpty) {
             throw ForbiddenException("An active crew membership is required")
         }
-        return membershipRepository.findAllByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE).map { membership ->
+        val canSeeContacts = requester.isPlatformAdmin || activeMembership(requester, crew).map { it.hasManagerAccess() }.orElse(false)
+        val memberships = membershipRepository.findAllByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)
+        val profiles = memberships.associate { it.account.id to accountProfileRepository.findByAccount(it.account).orElse(null) }
+        // Managers see a phone number only for members who chose 항상 동의.
+        val phones = if (!canSeeContacts) emptyMap() else {
+            val sharing = profiles.filterValues { it?.phoneSharingAlways == true }.keys.filterNotNull()
+            if (sharing.isEmpty()) emptyMap()
+            else phoneIdentities.findAllByAccountIdIn(sharing).associate { it.account.id to it.normalizedPhoneNumber }
+        }
+        return memberships.map { membership ->
             CrewMemberAccess(
                 membership.account.id,
-                accountProfileRepository.findByAccount(membership.account)
-                    .map { it.displayName }
-                    .orElse(null),
+                profiles[membership.account.id]?.displayName,
                 membership.role,
-                membership.id
+                membership.id,
+                membership.joinedAt,
+                phones[membership.account.id]
             )
         }
     }
@@ -107,6 +117,8 @@ class CrewPermissionService(
         val accountId: Long?,
         val displayName: String?,
         val crewRole: CrewRole,
-        val membershipId: Long? = null
+        val membershipId: Long? = null,
+        val joinedAt: java.time.LocalDateTime? = null,
+        val phoneNumber: String? = null
     )
 }

@@ -96,6 +96,7 @@ class AccountDeletionService(
             .forEach { it.revoke(now) }
 
         accountErasureStore.deleteNotificationEndpoints(accountId)
+        accountErasureStore.deleteRefreshSessions(accountId)
         schoolEmailVerificationChallengeRepository.deleteAllByAccountId(accountId)
         phoneVerificationChallengeRepository.deleteAllByRequestedAccountId(accountId)
         verifiedPhoneIdentityRepository.deleteByAccountId(accountId)

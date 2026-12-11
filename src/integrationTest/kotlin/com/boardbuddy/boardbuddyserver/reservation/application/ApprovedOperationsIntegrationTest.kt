@@ -136,7 +136,7 @@ class ApprovedOperationsIntegrationTest {
         assertThat(ReservationSchedule.window(policy, LocalDateTime.of(2026, 12, 1, 0, 0)).endsOn).isEqualTo(LocalDate.of(2026, 12, 8))
     }
 
-    @Test fun fullRangeSummaryIncludesPasslessZeroUseAndSeparatesCompletionFromFutureAndWaiting() {
+    @Test fun fullRangeSummaryIncludesPasslessZeroUseAndCompletesPastStaysAutomatically() {
         val f = fixture()
         val start = today().minusDays(60)
         booking(f, start, ReservationStatus.CONFIRMED, true)
@@ -146,8 +146,9 @@ class ApprovedOperationsIntegrationTest {
         booking(f, today().plusDays(4), ReservationStatus.CANCELED)
         val result = usage.summary(f.manager.account.id!!, f.crew.id!!, start, today().plusDays(10))
         val row = result.members.single { it.id == f.member.account.id }
-        assertThat(row.completedNights).isEqualTo(1)
-        assertThat(row.uncompletedPastNights).isEqualTo(1)
+        // Yesterday's confirmed stay is completed without a manager marking it.
+        assertThat(row.completedNights).isEqualTo(2)
+        assertThat(row.uncompletedPastNights).isZero()
         assertThat(row.upcomingNights).isEqualTo(1)
         assertThat(row.waitingNights).isEqualTo(1)
         assertThat(result.members.single { it.id == f.captain.account.id }.completedNights).isZero()
@@ -180,6 +181,24 @@ class ApprovedOperationsIntegrationTest {
                 .hasCauseInstanceOf(IllegalArgumentException::class.java).hasStackTraceContaining("미래 숙박 예약·대기")
             assertThat(memberships.findById(f.member.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.ACTIVE)
         } finally { release.countDown(); pool.shutdownNow() }
+    }
+
+    @Test fun operationsTodayCountsOnlyWhatStillNeedsAManager() {
+        val f = fixture()
+        val tonight = booking(f, today(), ReservationStatus.CONFIRMED)
+        val passStay = booking(f, today().plusDays(1), ReservationStatus.CONFIRMED)
+        charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = tonight, amountKrw = 15000, paymentStatus = StayChargeStatus.UNPAID))
+        // A pass holder's 0원 row is nothing to collect and must not count as unpaid.
+        charges.saveAndFlush(StayCharge(chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = passStay, amountKrw = 0, paymentStatus = StayChargeStatus.UNPAID))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/today").header("Authorization", bearer(f.manager.account)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.unpaidCharges").value(1))
+            .andExpect(jsonPath("$.data.staysTonight").value(1))
+            .andExpect(jsonPath("$.data.pendingJoinRequests").value(0))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/members/${f.member.account.id}/unpaid").header("Authorization", bearer(f.manager.account)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.unpaidCount").value(1))
+        mvc.perform(get("/api/crews/${f.crew.id}/operations/today").header("Authorization", bearer(f.member.account)))
+            .andExpect(status().isForbidden)
     }
 
     private fun fixture(): Fixture {

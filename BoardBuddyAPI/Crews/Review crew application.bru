@@ -1,0 +1,31 @@
+meta {
+  name: Review crew application
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/applications/:applicationId/approve
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  applicationId: 1
+}
+
+body:json {
+  {
+    "decision": 1
+  }
+}
+
+docs {
+  Set decision to 1 to approve or 0 to reject the application.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `applicationId`.
+  - Send a JSON body.
+}

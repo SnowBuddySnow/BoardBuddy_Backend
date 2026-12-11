@@ -17,6 +17,7 @@ import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 @Entity
@@ -91,6 +92,10 @@ class ReservationBooking(
     @Column(name = "teaching_requested", nullable = false)
     var teachingRequested: Boolean = false,
 
+    /** 이번만 동의: the member shared their phone number with the house managers for this stay. */
+    @Column(name = "phone_shared", nullable = false)
+    var phoneShared: Boolean = false,
+
     @Column(name = "waitlist_position")
     var waitlistPosition: Int? = null,
 
@@ -134,6 +139,13 @@ class ReservationBooking(
     @Column(name = "canceled_at")
     var canceledAt: LocalDateTime? = null
 ) : PublicCodeEntity() {
+
+    /**
+     * A confirmed stay counts as used once its night has passed, so managers no longer mark each
+     * stay. The stored flag only keeps completions recorded before this rule.
+     */
+    fun isStayCompleted(today: LocalDate): Boolean =
+        status == ReservationStatus.CONFIRMED && (stayCompleted || reservationDay.reservationDate < today)
 
     fun isActive(): Boolean {
         return this.status != ReservationStatus.CANCELED && this.status != ReservationStatus.REJECTED

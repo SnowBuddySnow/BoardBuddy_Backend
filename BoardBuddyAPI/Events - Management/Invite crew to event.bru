@@ -1,0 +1,28 @@
+meta {
+  name: Invite crew to event
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/crew-invitations
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+body:json {
+  {
+    "crewId": 1
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+  - Send a JSON body.
+}

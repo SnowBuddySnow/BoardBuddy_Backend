@@ -1,0 +1,27 @@
+meta {
+  name: Cancel reservation as manager
+  type: http
+  seq: 10
+}
+
+delete {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/reservations/:reservationId/override
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  reservationId: 1
+}
+
+params:query {
+  ~reason: Review the local test event.
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `reservationId`.
+  - Query parameters are `reason` (optional).
+}

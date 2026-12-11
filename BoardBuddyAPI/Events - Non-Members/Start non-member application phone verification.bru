@@ -1,0 +1,30 @@
+meta {
+  name: Start non-member application phone verification
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/public/events/:eventCode/non-member/phone
+  body: json
+  auth: none
+}
+
+params:path {
+  eventCode: replace-with-event-code
+}
+
+body:json {
+  {
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  Sends a verification code for the supplied phone number. Pass the returned challenge ID to Confirm non-member application phone verification.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Path parameters are `eventCode`.
+  - Send a JSON body.
+}

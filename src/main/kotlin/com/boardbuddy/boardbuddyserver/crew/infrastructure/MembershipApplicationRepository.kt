@@ -13,6 +13,8 @@ import org.springframework.data.repository.query.Param
 import java.util.Optional
 
 interface MembershipApplicationRepository : JpaRepository<MembershipApplication, Long> {
+    fun countByCrewIdAndStatus(crewId: Long, status: MembershipApplicationStatus): Long
+
     @EntityGraph(attributePaths = ["crew"])
     fun findAllByAccountIdInOrderByCreatedAtDescIdDesc(accountIds: Collection<Long>): List<MembershipApplication>
 

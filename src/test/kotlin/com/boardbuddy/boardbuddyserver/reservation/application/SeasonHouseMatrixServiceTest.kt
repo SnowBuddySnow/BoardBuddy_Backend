@@ -133,7 +133,7 @@ class SeasonHouseMatrixServiceTest {
             )
         )
         whenever(passRepository.findAllByMembershipIdInOrderByStartsOnDesc(listOf(20L, 21L))).thenReturn(listOf(passA))
-        whenever(bookingRepository.summarizePassUsage(10L, listOf(20L, 21L))).thenReturn(emptyList())
+        whenever(bookingRepository.summarizePassUsage(10L, listOf(20L, 21L), LocalDate.of(2026, 12, 12))).thenReturn(emptyList())
         whenever(chargeRepository.findAllByMemberSeasonPassIdIn(listOf(300L))).thenReturn(listOf(passCharge))
         whenever(chargeRepository.findAllByReservationIdIn(listOf(400L, 401L))).thenReturn(listOf(memberUsageCharge, guestUsageCharge))
         whenever(noteRepository.findAllByMembershipIdInAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(listOf(20L, 21L))).thenReturn(listOf(penaltyNote))

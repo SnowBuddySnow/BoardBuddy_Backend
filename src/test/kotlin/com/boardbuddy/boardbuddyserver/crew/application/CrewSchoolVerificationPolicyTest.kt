@@ -60,7 +60,7 @@ class CrewSchoolVerificationPolicyTest {
             )
         ).thenReturn(false)
 
-        val result = service.apply(applicant.id!!, crew.id!!, "1234")
+        val result = service.apply(applicant.id!!, crew.id!!)
 
         assertThat(result.status).isEqualTo(CrewService.JoinStatus.PENDING)
         verify(applicationRepository).save(any(MembershipApplication::class.java))

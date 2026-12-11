@@ -1,0 +1,28 @@
+meta {
+  name: Confirm signup school email
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/onboarding/school-email-verifications/:challengeId/confirm
+  body: json
+  auth: inherit
+}
+
+params:path {
+  challengeId: replace-with-challenge-id
+}
+
+body:json {
+  {
+    "code": "000000"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `challengeId`.
+  - Send a JSON body.
+}

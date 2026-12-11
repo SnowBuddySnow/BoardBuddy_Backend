@@ -46,6 +46,26 @@ never delete a shared volume to repair a mismatch. The Compose database is inten
 published on host port 3306, so do not assume `localhost:3306` reaches this container. Configure a
 deliberately reachable local target and follow [the schema workflow](docs/database-schema.md).
 
+## API documentation with Bruno
+
+Open [BoardBuddyAPI](BoardBuddyAPI) as a collection in [Bruno](https://www.usebruno.com/).
+Select **Local** and send **Health Check** from the **Health** folder. The default base URL is
+`http://localhost:8080`. Edit `baseUrl` if your local backend uses a different port.
+
+For protected requests, set the `accessToken` secret in Bruno. If you need a session, use
+the **Authentication** folder with your configured OAuth provider. Save the returned
+`data.accessToken` and `data.refreshToken` in the corresponding Bruno secrets. **Refresh
+session** and **Log out** use the refresh token.
+
+Each request's **Docs** tab describes its inputs, authentication and expected success status.
+Replace the example IDs and payload values with local test data before sending. Send requests
+individually because some create, update or delete records or send notifications. When a route
+changes, update its Bruno request alongside the [HTTP route contract](docs/contracts/http-routes.json).
+
+Developer-only support and dispatched agent access are documented in
+[Developer operations API](docs/developer-operations-api.md), with runnable requests in the
+Bruno **Developer Operations** folder.
+
 ## Database Schema Workflow
 
 The SQL files in `src/main/resources/db/schema` are the complete desired MySQL state. Edit those

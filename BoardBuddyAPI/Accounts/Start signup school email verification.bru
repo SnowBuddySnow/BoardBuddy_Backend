@@ -1,0 +1,26 @@
+meta {
+  name: Start signup school email verification
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/onboarding/school-email-verifications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "schoolId": 1,
+    "email": "student@example.com"
+  }
+}
+
+docs {
+  Starts an onboarding challenge for the selected school and email. Use the returned challenge ID with the status and confirm requests.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 202.
+  - Send a JSON body.
+}

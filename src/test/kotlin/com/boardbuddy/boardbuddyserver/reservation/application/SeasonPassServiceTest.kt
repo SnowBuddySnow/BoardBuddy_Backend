@@ -149,7 +149,7 @@ class SeasonPassServiceTest {
         whenever(accounts.getReferenceById(1L)).thenReturn(manager)
         whenever(bookings.countPassCommitted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31)))
             .thenReturn(4L)
-        whenever(bookings.countPassCompleted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31)))
+        whenever(bookings.countPassCompleted(5L, 11L, LocalDate.of(2026, 11, 11), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 11, 20)))
             .thenReturn(1L)
 
         // Setting totalNights < committed (4) succeeds and clamps remainingNights to 0

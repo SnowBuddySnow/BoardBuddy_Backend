@@ -1,0 +1,31 @@
+meta {
+  name: Update event guest application status
+  type: http
+  seq: 2
+}
+
+patch {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/guest-applications/:receiptCode
+  body: json
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+  receiptCode: REPLACE-ME
+}
+
+body:json {
+  {
+    "status": "JOINED"
+  }
+}
+
+docs {
+  Event managers can approve a pending application with JOINED or remove an active application with REMOVED.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`, `receiptCode`.
+  - Send a JSON body.
+}

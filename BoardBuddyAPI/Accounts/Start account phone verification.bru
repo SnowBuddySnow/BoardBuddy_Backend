@@ -1,0 +1,23 @@
+meta {
+  name: Start account phone verification
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/accounts/phone-verifications
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "phoneNumber": "01000000000"
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 202.
+  - Send a JSON body.
+}

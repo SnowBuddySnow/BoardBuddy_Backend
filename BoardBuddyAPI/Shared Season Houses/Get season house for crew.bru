@@ -1,0 +1,23 @@
+meta {
+  name: Get season house for crew
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/crews/:crewId/season-house
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+docs {
+  Returns the house linked to the specified crew. The data field can be null if the crew has no active link.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+}

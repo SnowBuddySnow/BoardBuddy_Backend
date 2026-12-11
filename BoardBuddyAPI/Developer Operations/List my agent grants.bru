@@ -1,0 +1,23 @@
+meta {
+  name: List my agent grants
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/developer/agent-grants
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  - Human developer access token only. Only your grants are returned; bearer secrets are never returned.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set accessToken to a human developer session.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

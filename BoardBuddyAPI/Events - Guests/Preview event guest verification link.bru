@@ -1,0 +1,25 @@
+meta {
+  name: Preview event guest verification link
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/public/event-guest-verification/preview
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "linkToken": "replace-with-link-token"
+  }
+}
+
+docs {
+  Requires event guest verification to be enabled. Supply the token from the guest verification link.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Send a JSON body.
+}

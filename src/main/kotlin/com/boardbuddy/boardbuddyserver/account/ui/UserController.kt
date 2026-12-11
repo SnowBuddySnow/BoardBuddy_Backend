@@ -22,6 +22,8 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBoo
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDateTime
@@ -72,6 +74,21 @@ class UserController(
         return ApiResponse.success(200, "Personal data export", personalDataExportService.export(accountId))
     }
 
+    /** 전화번호 제공: 항상 동의 (true) or ask each time I book (false). */
+    @PutMapping("/me/phone-sharing")
+    @Transactional
+    fun updatePhoneSharing(
+        @CurrentAccount accountId: Long,
+        @RequestBody request: PhoneSharingRequest
+    ): ApiResponse<PhoneSharingRequest> {
+        val profile = profileRepository.findByAccount(requireAccount(accountId))
+            .orElseThrow { ResourceNotFoundException("Profile not found") }
+        profile.phoneSharingAlways = request.always
+        return ApiResponse.success(200, "Phone sharing updated", PhoneSharingRequest(profile.phoneSharingAlways))
+    }
+
+    data class PhoneSharingRequest(val always: Boolean = false)
+
     @DeleteMapping("/me")
     fun deleteMe(@CurrentAccount accountId: Long): ApiResponse<Void?> {
         accountDeletionService.deleteForFreshSignup(accountId)
@@ -102,6 +119,7 @@ class UserController(
         val socialId: String,
         val socialProvider: String,
         val socialProviders: List<String>,
+        val phoneSharingAlways: Boolean,
         @get:JsonProperty("registered") val isRegistered: Boolean,
         val createdAt: LocalDateTime?,
         val updatedAt: LocalDateTime?,
@@ -133,6 +151,7 @@ class UserController(
                     primaryIdentity?.providerUserId ?: "",
                     primaryIdentity?.provider?.name ?: "",
                     identities.map { it.provider.name }.distinct().sorted(),
+                    profile?.phoneSharingAlways == true,
                     account.isActive(),
                     account.createdAt,
                     account.updatedAt,

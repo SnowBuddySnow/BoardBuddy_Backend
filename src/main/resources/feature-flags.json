@@ -1,0 +1,7 @@
+{
+  "active": [
+    { "key": "sms-verification", "kind": "OPS", "clientVisible": false },
+    { "key": "event-consent-expiration", "kind": "OPS", "clientVisible": false }
+  ],
+  "retired": []
+}

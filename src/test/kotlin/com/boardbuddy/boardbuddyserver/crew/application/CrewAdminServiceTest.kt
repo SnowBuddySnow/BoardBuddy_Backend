@@ -66,9 +66,11 @@ class CrewAdminServiceTest {
         assertThat(saved.crewPin).matches("\\d{4}")
         assertThat(saved.crewPinHash).isNotEqualTo(saved.crewPin)
         assertThat(BCryptPasswordEncoder().matches(saved.crewPin, saved.crewPinHash)).isTrue()
-        assertThat(saved.reservationOpenDay).isNull()
-        assertThat(saved.reservationOpenTime).isNull()
-        assertThat(saved.reservationOpenOffsetDays).isNull()
+        // Always-open booking is no longer the default for a new crew.
+        assertThat(saved.reservationOpenDay).isEqualTo(java.time.DayOfWeek.WEDNESDAY)
+        assertThat(saved.reservationOpenTime).isEqualTo(java.time.LocalTime.of(20, 0))
+        // A weekly opening keeps the house default of opening on that day itself.
+        assertThat(saved.reservationOpenOffsetDays).isEqualTo(0)
         assertThat(saved.reviewedBy).isNull()
         assertThat(saved.reviewedAt).isNull()
         val membershipCaptor = ArgumentCaptor.forClass(CrewMembership::class.java)
@@ -135,7 +137,7 @@ class CrewAdminServiceTest {
 
         assertThatThrownBy { service.create(1L, command("Test Crew")) }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("already exists")
+            .hasMessage("같은 이름의 크루가 이미 있어요. 기존 크루에 가입하거나 다른 이름을 써 주세요.")
         verify(crewRepository, never()).save(any())
     }
 

@@ -1,0 +1,16 @@
+meta {
+  name: List incoming event crew invitations
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/event-crew-invitations/incoming
+  body: none
+  auth: inherit
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+}

@@ -57,7 +57,8 @@ import tools.jackson.databind.ObjectMapper
 import java.time.Duration
 import java.time.LocalDateTime
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+// One place in the waiting room, so the queue tests below see a second applicant wait.
+@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false", "boardbuddy.admission.concurrent=1"])
 @AutoConfigureMockMvc
 @Import(EventApiIntegrationTest.ScenarioClockConfiguration::class)
 class NonMemberEventRenewalIntegrationTest {
@@ -68,6 +69,7 @@ class NonMemberEventRenewalIntegrationTest {
         fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
     }
 
+    @Autowired private lateinit var groups: com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
     @Autowired private lateinit var mvc: MockMvc
     @Autowired private lateinit var json: ObjectMapper
     @Autowired private lateinit var accounts: AccountRepository
@@ -554,4 +556,59 @@ class NonMemberEventRenewalIntegrationTest {
     }
 
     private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id!!)}"
+    @Test
+    fun guestWaitsBeforeOpeningAndNeedsATicketAndCurrentConsentToApply() {
+        val owner = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val group = groups.saveAndFlush(com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup(name = "Preparation hosts"))
+        val event = events.saveAndFlush(Event(title = "Prepared FCFS", startsAt = LocalDateTime.now(clock).plusDays(2),
+            applicationStartsAt = LocalDateTime.now(clock).plusMinutes(1), capacity = 1, organizerGroup = group,
+            createdByUserId = owner.id!!, visibilityType = VisibilityType.PUBLIC, joinPolicy = JoinPolicy.INSTANT,
+            status = EventStatus.OPEN, kusbfAssociated = false, allowNonMemberApplications = true))
+        val item = consentItems.saveAndFlush(EventConsentItem(event = event, category = ConsentCategory.OTHER,
+            title = "Current safety rules", content = "Review version two", contentHash = "current-hash",
+            responseType = ConsentResponseType.CHECKBOX, required = true, displayOrder = 0, documentVersion = 2, createdBy = owner))
+        val code = event.publicCode!!
+        fun publicPost(path: String, payload: Any) = mvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)))
+        val phone = "010-6666-8888"
+        val started = publicPost("/api/public/events/$code/non-member/phone", mapOf("phoneNumber" to phone))
+            .andExpect(status().isOk).andReturn()
+        val challenge = json.readTree(started.response.contentAsString).path("data").path("challengeId").asString()
+        val confirmed = publicPost("/api/public/events/$code/non-member/phone/confirm", mapOf("challengeId" to challenge, "code" to sentCodes.last().second))
+            .andExpect(status().isOk).andReturn()
+        val proof = json.readTree(confirmed.response.contentAsString).path("data").path("proofToken").asString()
+        val queuePath = "/api/public/events/$code/non-member/admission"
+        // Before opening the verified guest waits in the room; the order is drawn at the opening instant.
+        publicPost(queuePath, mapOf("proofToken" to proof)).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("WAITING")).andExpect(jsonPath("$.data.opensAt").isNumber)
+        val payload = mutableMapOf<String, Any>("proofToken" to proof, "phoneNumber" to phone, "name" to "Prepared guest",
+            "schoolName" to "Test school", "crewName" to "Test crew", "privacyAccepted" to true,
+            "consentResponses" to listOf(mapOf("consentItemId" to item.id, "agreed" to true, "documentVersion" to 1, "contentHash" to "old-hash")))
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isConflict)
+        clock.advance(Duration.ofSeconds(61))
+        // A member arriving after opening queues behind everyone who waited before it.
+        mvc.perform(post("/api/events/${event.id}/admission").header("Authorization", bearer(owner))
+            .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("WAITING")).andExpect(jsonPath("$.data.position").value(1))
+        val admitted = publicPost(queuePath, mapOf("proofToken" to proof, "action" to "STATUS")).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("ADMITTED")).andReturn()
+        val ticket = json.readTree(admitted.response.contentAsString).path("data").path("ticket").asString()
+        // Someone is waiting, so an application without the ticket cannot overtake them.
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isTooManyRequests)
+        fun apply(body: Any) = mvc.perform(post("/api/public/events/$code/non-member/apply").header("X-Admission-Ticket", ticket)
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body)))
+        apply(payload).andExpect(status().isConflict)
+        assertThat(nonMemberParticipants.countByEventIdAndStatusAndConvertedParticipantIsNull(event.id!!, ParticipantStatus.JOINED)).isZero()
+        payload["consentResponses"] = listOf(mapOf("consentItemId" to item.id, "agreed" to true, "documentVersion" to 2, "contentHash" to "current-hash"))
+        payload["consentRevision"] = "outdated-catalog"
+        apply(payload).andExpect(status().isConflict)
+        val preview = mvc.perform(get("/api/public/events/$code")).andExpect(status().isOk).andReturn()
+        payload["consentRevision"] = json.readTree(preview.response.contentAsString).path("data").path("consentRevision").asString()
+        apply(payload).andExpect(status().isOk)
+        // A replay returns the receipt before the ticket is checked.
+        publicPost("/api/public/events/$code/non-member/apply", payload).andExpect(status().isOk)
+        assertThat(nonMemberParticipants.countByEventIdAndStatusAndConvertedParticipantIsNull(event.id!!, ParticipantStatus.JOINED)).isEqualTo(1)
+        clock.advance(Duration.ofMinutes(16))
+        publicPost(queuePath, mapOf("proofToken" to proof)).andExpect(status().isForbidden)
+    }
+
 }

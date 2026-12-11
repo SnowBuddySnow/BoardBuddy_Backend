@@ -1,0 +1,31 @@
+meta {
+  name: Update crew settings
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/api/crews/:crewId/info
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+}
+
+body:json {
+  {
+    "name": "Sample Crew"
+  }
+}
+
+docs {
+  Update crew identity and join settings here. Use the season house requests for booking, capacity, teaching and guest options. This route rejects season-house fields.
+
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`.
+  - Send a JSON body.
+  - Additional JSON fields include `crewName`, `verifiedSchoolAutoJoinEnabled`, `inviteLinkAutoJoinEnabled`.
+}

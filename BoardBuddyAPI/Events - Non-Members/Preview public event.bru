@@ -1,0 +1,23 @@
+meta {
+  name: Preview public event
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/public/events/:eventCode
+  body: none
+  auth: none
+}
+
+params:path {
+  eventCode: replace-with-event-code
+}
+
+docs {
+  Use the event code from the shared event page. The response includes non-member eligibility and consent items.
+
+  - Public endpoint.
+  - Returns HTTP 200.
+  - Path parameters are `eventCode`.
+}

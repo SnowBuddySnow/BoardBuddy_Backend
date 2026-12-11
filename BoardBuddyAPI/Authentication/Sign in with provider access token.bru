@@ -1,0 +1,28 @@
+meta {
+  name: Sign in with provider access token
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/auth/social/:provider
+  body: none
+  auth: bearer
+}
+
+params:path {
+  provider: kakao
+}
+
+auth:bearer {
+  token: {{providerAccessToken}}
+}
+
+docs {
+  Exchanges a provider access token for a BoardBuddy session. Copy data.accessToken and data.refreshToken into the corresponding Bruno secrets.
+
+  - Send an OAuth provider access token.
+  - Returns HTTP 201.
+  - Path parameters are `provider`.
+  - Use `kakao` or `naver` as the provider.
+}

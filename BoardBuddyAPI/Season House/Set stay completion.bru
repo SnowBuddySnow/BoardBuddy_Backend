@@ -1,0 +1,29 @@
+meta {
+  name: Set stay completion
+  type: http
+  seq: 19
+}
+
+patch {
+  url: {{baseUrl}}/api/crews/:crewId/season-stays/reservations/:reservationId/completion
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  reservationId: 1
+}
+
+body:json {
+  {
+    "completed": true
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `reservationId`.
+  - Send a JSON body.
+}

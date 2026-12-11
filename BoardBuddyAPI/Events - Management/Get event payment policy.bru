@@ -1,0 +1,21 @@
+meta {
+  name: Get event payment policy
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/api/dashboard/events/:eventId/payment-policy
+  body: none
+  auth: inherit
+}
+
+params:path {
+  eventId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `eventId`.
+}

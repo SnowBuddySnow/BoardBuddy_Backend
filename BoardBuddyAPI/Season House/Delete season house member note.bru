@@ -1,0 +1,23 @@
+meta {
+  name: Delete season house member note
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/members/:membershipId/notes/:noteId
+  body: none
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  membershipId: 1
+  noteId: 1
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `membershipId`, `noteId`.
+}

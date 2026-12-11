@@ -1,0 +1,21 @@
+meta {
+  name: List crews for administration
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/admin/crews
+  body: none
+  auth: inherit
+}
+
+params:query {
+  ~mine: false
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Query parameters are `mine` (optional, default `false`).
+}

@@ -1,0 +1,31 @@
+meta {
+  name: Set crew manager for operations
+  type: http
+  seq: 14
+}
+
+patch {
+  url: {{baseUrl}}/api/developer/operations/users/{{targetAccountId}}/crews/{{crewId}}/crew-manager
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+body:json {
+  {
+    "expectedUserCode": "US-REPLACE",
+    "reason": "Operator-approved support task",
+    "crewManager": true
+  }
+}
+
+docs {
+  - USER_WRITE. Preserves captain access and existing role invariants.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

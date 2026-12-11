@@ -32,9 +32,9 @@ class SeasonPassManagementService(
         val accountIds = result.content.map { it.account.id!! }
         val names = profiles.findByAccountIdIn(accountIds).associateBy { it.accountId }
         val byMember = passes.findAllByMembershipIdInOrderByStartsOnDesc(memberIds).groupBy { it.membership.id!! }
-        val usage = bookings.summarizePassUsage(crewId, memberIds).associateBy { it.accountId to it.startsOn }
-        val completedTotals = bookings.completedByMembers(crewId, accountIds).associate { it.accountId to it.completed }
         val today = LocalDate.now(clock)
+        val usage = bookings.summarizePassUsage(crewId, memberIds, today).associateBy { it.accountId to it.startsOn }
+        val completedTotals = bookings.completedByMembers(crewId, accountIds, today).associate { it.accountId to it.completed }
         val rows = result.content.map { member ->
             val registered = byMember[member.id].orEmpty()
             val pass = registered.firstOrNull { today >= it.startsOn && today <= it.endsOn }
@@ -58,7 +58,8 @@ class SeasonPassManagementService(
         if (memberships.findAllByAccountIdAndStatus(accountId, CrewMembershipStatus.ACTIVE).none { it.crew.id == crewId })
             throw ForbiddenException("소속 크루의 부원만 조회할 수 있습니다.")
         val result = bookings.findMemberStayHistory(crewId, accountId, PageRequest.of(page, size))
-        return HistoryPage(result.content.map { HistoryItem(it.id!!, it.reservationDay.reservationDate, it.status.name, it.stayCompleted && it.status == com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED) }, result.totalElements, page, size)
+        val today = LocalDate.now(clock)
+        return HistoryPage(result.content.map { HistoryItem(it.id!!, it.reservationDay.reservationDate, it.status.name, it.isStayCompleted(today)) }, result.totalElements, page, size)
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

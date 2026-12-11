@@ -1,0 +1,29 @@
+meta {
+  name: Review guest reservation
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/api/crews/:crewId/season-house/reservations/:reservationId/approval
+  body: json
+  auth: inherit
+}
+
+params:path {
+  crewId: 1
+  reservationId: 1
+}
+
+body:json {
+  {
+    "approve": true
+  }
+}
+
+docs {
+  - Send a BoardBuddy access token.
+  - Returns HTTP 200.
+  - Path parameters are `crewId`, `reservationId`.
+  - Send a JSON body.
+}

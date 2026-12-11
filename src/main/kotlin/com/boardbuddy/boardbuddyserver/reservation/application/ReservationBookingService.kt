@@ -1,8 +1,10 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
@@ -58,7 +60,9 @@ class ReservationBookingService(
     private val passes: SeasonPassService,
     private val stayNotifications: StayNotificationService,
     private val seasonHouseService: SeasonHouseService,
-    private val cancellations: ReservationCancellationService
+    private val cancellations: ReservationCancellationService,
+    private val phoneIdentities: VerifiedPhoneIdentityRepository,
+    private val admission: ApplicationAdmissionService? = null
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -85,6 +89,35 @@ class ReservationBookingService(
         val ctx = seasonHouseService.requireHouseMember(accountId, seasonHouseId)
         val crewId = ctx.actingLink.crew.id!!
         return reserveWithRetry(accountId, crewId, reservationDate, guestId)
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    fun admissionStatus(accountId: Long, crewId: Long, date: LocalDate, guestId: Long?, action: ApplicationAdmissionService.Action): ApplicationAdmissionService.View {
+        val account = findAccount(accountId)
+        val crew = findCrew(crewId)
+        validateBookableMember(account, crew)
+        val link = seasonHouseService.requireActiveLinkForCrew(crewId)
+        var opensAt: Long? = null
+        if (action != ApplicationAdmissionService.Action.LEAVE) {
+            validateSeasonHouseActive(link.seasonHouse)
+            check(guestId == null || link.guestEnabled) { "Guest reservations are disabled" }
+            if (guestId != null) require(reservationGuestRepository.existsById(guestId)) { "Guest not found" }
+            // A date that opens soon lets members wait; they are shuffled at the opening instant.
+            val (_, opening, reason) = ReservationSchedule.availability(link.seasonHouse, date, nowKst())
+            if (reason == "NOT_OPEN_YET" && opening != null) opensAt = opening.atZone(KST).toInstant().toEpochMilli()
+            else validateReservationWindow(link.seasonHouse, date)
+        }
+        // One room per house: an admitted member can book every date they selected.
+        return checkNotNull(admission).update(ApplicationAdmissionService.houseScope(link.seasonHouse.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), action, opensAt)
+    }
+
+    /** Checked once per request before any date is written; see [ApplicationAdmissionService.requireTicket]. */
+    fun requireAdmission(accountId: Long, crewId: Long, admissionTicket: String?) {
+        val admission = admission ?: return
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!),
+            ApplicationAdmissionService.reservationPrincipal(accountId), admissionTicket)
     }
 
     fun cancelReservation(accountId: Long, crewId: Long, reservationId: Long): ReservationBookingResult {
@@ -322,7 +355,7 @@ class ReservationBookingService(
         }
 
         val view = (reservationDay?.let {
-            ReservationDayView.from(it, viewerCrewId, links, canManage, chargePayments, settlements)
+            ReservationDayView.from(it, viewerCrewId, links, canManage, chargePayments, settlements, now.toLocalDate())
         } ?: ReservationDayView(
             reservationDayId = null,
             crewId = viewerCrewId,
@@ -357,15 +390,38 @@ class ReservationBookingService(
             }.associate { (it.crew.id to it.account.id) to it.role.name }
         }
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
+        val phones = sharedPhones(view.reservations, viewerCrewId, canManage, participantProfiles)
         return view.copy(
             reservations = view.reservations.map { item ->
                 item.copy(
                     memberRole = rolesByCrewAndAccount[item.crewId to item.participantAccountId],
                     participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
-                    participantGender = participantProfiles[item.participantAccountId]?.gender
+                    participantGender = participantProfiles[item.participantAccountId]?.gender,
+                    participantPhoneNumber = item.reservationId?.let { phones[it] }
                 )
             }
         )
+    }
+
+    /**
+     * Booking state of every night in a range, from the same rule as the single-night response. It reads
+     * no reservation rows and creates none, so a calendar can show a whole month in one cheap call.
+     */
+    @Transactional(readOnly = true)
+    fun listDayAvailability(accountId: Long, crewId: Long, from: LocalDate, to: LocalDate): List<ReservationDayAvailability> {
+        val requester = findAccount(accountId)
+        val crew = findCrew(crewId)
+        validateBookableMember(requester, crew)
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        require(!from.isAfter(to)) { "from must be on or before to" }
+        require(java.time.temporal.ChronoUnit.DAYS.between(from, to) < MAX_AVAILABILITY_RANGE_DAYS) {
+            "The range must not exceed $MAX_AVAILABILITY_RANGE_DAYS days"
+        }
+        val now = nowKst()
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { date ->
+            val (bookable, opensAt, reason) = ReservationSchedule.availability(house, date, now)
+            ReservationDayAvailability(date, bookable, opensAt, reason)
+        }.toList()
     }
 
     @Transactional(readOnly = true)
@@ -396,18 +452,55 @@ class ReservationBookingService(
         val now = nowKst()
         return days.map { day ->
             val available = ReservationSchedule.availability(house, day.reservationDate, now)
-            val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements)
+            val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements, now.toLocalDate())
+            val phones = sharedPhones(view.reservations, crewId, canManage, participantProfiles)
             view.copy(
                 bookable = available.first, opensAt = available.second, unavailableReason = available.third,
                 cancellable = ReservationSchedule.cancellationAllowed(house, day.reservationDate, now),
                 reservations = view.reservations.map { item ->
                     item.copy(
                         participantName = item.participantName ?: participantProfiles[item.participantAccountId]?.displayName,
-                        participantGender = participantProfiles[item.participantAccountId]?.gender
+                        participantGender = participantProfiles[item.participantAccountId]?.gender,
+                        participantPhoneNumber = item.reservationId?.let { phones[it] }
                     )
                 }
             )
         }
+    }
+
+    /**
+     * Phone numbers the booking crew's managers may see, by reservation: the member agreed for that stay
+     * (이번만 동의, until it is over and settled) or for every stay (항상 동의). Partner crews and
+     * members never get them. See [StayPhoneSharing].
+     */
+    private fun sharedPhones(
+        items: List<ReservationDayView.ReservationBookingView>,
+        viewerCrewId: Long,
+        canManage: Boolean,
+        participantProfiles: Map<Long?, com.boardbuddy.boardbuddyserver.account.domain.AccountProfile>
+    ): Map<Long, String> {
+        if (!canManage) return emptyMap()
+        val sharing = items.filter { item ->
+            item.reservationId != null && item.participantAccountId != null && item.crewId == viewerCrewId &&
+                StayPhoneSharing.visible(
+                    phoneShared = item.phoneShared,
+                    always = participantProfiles[item.participantAccountId]?.phoneSharingAlways == true,
+                    stayCompleted = item.stayCompleted,
+                    settlementStatus = item.settlementStatus,
+                    settlementAmountKrw = item.settlementAmountKrw
+                )
+        }
+        if (sharing.isEmpty()) return emptyMap()
+        val numbers = phoneIdentities.findAllByAccountIdIn(sharing.mapNotNull { it.participantAccountId }.distinct())
+            .associate { it.account.id to it.normalizedPhoneNumber }
+        return sharing.mapNotNull { item -> numbers[item.participantAccountId]?.let { item.reservationId!! to it } }.toMap()
+    }
+
+    /** 이번만 동의 at booking time: share the member's phone number with the house managers for this stay. */
+    @Transactional
+    fun sharePhoneForStay(accountId: Long, reservationId: Long) {
+        val booking = reservationBookingRepository.findById(reservationId).orElse(null) ?: return
+        if (booking.participantAccount?.id == accountId) booking.phoneShared = true
     }
 
     @Transactional
@@ -434,6 +527,10 @@ class ReservationBookingService(
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)
         if (paymentStatus != null && existingCharge?.paymentStatus in setOf(StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED)) {
             throw jakarta.persistence.OptimisticLockException("면제·환불은 전체 정산 상태를 확인한 뒤 변경해 주세요.")
+        }
+        if (paymentStatus != null && existingCharge?.isBillable() != true && defaultUsageFeeForBooking(savedBooking) == 0) {
+            // Stays on a prepaid pass have nothing to collect, so there is no payment to confirm.
+            throw IllegalArgumentException("이용금이 없는 숙박이라 입금 상태를 바꿀 수 없어요.")
         }
         val resolvedPaymentStatus: PaymentStatus? = if (paymentStatus != null) {
             val targetStatus = if (paymentStatus == PaymentStatus.PAID) StayChargeStatus.PAID else StayChargeStatus.UNPAID
@@ -554,6 +651,21 @@ class ReservationBookingService(
         val guest = if (guestId == null) null else reservationGuestRepository.findById(guestId)
             .orElseThrow { IllegalArgumentException("Guest not found: $guestId") }
 
+        // The day row is the serialization point for creation and promotion. Replays must
+        // observe the committed active row before quota checks or any write side effects.
+        val existing = reservationDay.bookings.firstOrNull { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
+        if (existing != null) {
+            check(existing.bookingCrew.id == crewId &&
+                (guest == null || existing.requestedByAccount.id == accountId)) {
+                if (guest == null) "Participant already has a reservation for this day"
+                else "Guest already has a reservation for this day"
+            }
+            return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
+        }
+
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
         val guaranteedByCrew = seasonHouseService.guaranteedCapacityMap(house.id!!)
 
@@ -580,8 +692,13 @@ class ReservationBookingService(
 
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
-        reservationDayRepository.saveAndFlush(reservationDay)
-        val persistedBooking = findPersistedActiveBooking(reservationDay, requester, guest, booking)
+        val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)
+        // Rejected/canceled history is not the new booking. Cascade merge may replace
+        // the new object, so select its active managed copy from the saved aggregate.
+        val persistedBooking = persistedDay.bookings.single { candidate ->
+            candidate.isActive() && if (guest == null) candidate.participantAccount?.id == accountId
+            else candidate.guest?.id == guest.id
+        }
 
         val autoFee = defaultUsageFeeForBooking(persistedBooking, link)
         if (autoFee > 0 && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
@@ -664,33 +781,14 @@ class ReservationBookingService(
 
     private fun loadReservationSettlements(bookings: Collection<ReservationBooking>): Map<Long, StayCharge> {
         val ids = bookings.mapNotNull { it.id }
-        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).associateBy { it.reservation!!.id!! }
+        // A stay with nothing to collect has no settlement to show or count.
+        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).filter { it.isBillable() }.associateBy { it.reservation!!.id!! }
     }
 
     private fun StayChargeStatus.toLegacyPaymentStatus(): PaymentStatus? = when (this) {
         StayChargeStatus.PAID -> PaymentStatus.PAID
         StayChargeStatus.UNPAID -> PaymentStatus.UNPAID
         StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED -> null
-    }
-
-    private fun findPersistedActiveBooking(
-        reservationDay: ReservationDay,
-        requester: Account,
-        guest: ReservationGuest?,
-        fallback: ReservationBooking
-    ): ReservationBooking {
-        if (guest != null) {
-            return reservationBookingRepository.findByReservationDayAndGuestAndStatusNot(
-                reservationDay,
-                guest,
-                ReservationStatus.CANCELED
-            ).orElse(fallback)
-        }
-        return reservationBookingRepository.findByReservationDayAndParticipantAccountAndStatusNot(
-            reservationDay,
-            requester,
-            ReservationStatus.CANCELED
-        ).orElse(fallback)
     }
 
     private fun findOrCreateReservationDay(house: SeasonHouse, reservationDate: LocalDate): ReservationDay {
@@ -786,6 +884,8 @@ class ReservationBookingService(
 
     companion object {
         private const val MAX_CONTENTION_RETRIES = 200
+        /** Two calendar months, so a month view with its leading and trailing weeks fits in one call. */
+        private const val MAX_AVAILABILITY_RANGE_DAYS = 62L
         val KST: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }

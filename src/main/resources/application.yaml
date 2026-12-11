@@ -61,6 +61,15 @@ sentry:
   in-app-includes: com.boardbuddy.boardbuddyserver
 
 boardbuddy:
+  feature-flags:
+    # Only staging defaults RELEASE flags ON. OPS defaults ON in every environment.
+    environment: ${FEATURE_FLAGS_ENVIRONMENT:${OBSERVABILITY_ENVIRONMENT:local}}
+  # Waiting room in front of event applications and season-house bookings.
+  admission:
+    concurrent: ${APPLICATION_ADMISSION_CONCURRENT:50}
+    lease: ${APPLICATION_ADMISSION_LEASE:10m}
+    waiting-idle: ${APPLICATION_ADMISSION_WAITING_IDLE:2m}
+    pre-open: ${APPLICATION_ADMISSION_PRE_OPEN:30m}
   background-jobs:
     enabled: ${BOARD_BUDDY_BACKGROUND_JOBS_ENABLED:true}
   features:
@@ -130,6 +139,9 @@ management:
         include: health,info,prometheus
   endpoint:
     health:
+      group:
+        readiness:
+          include: readinessState,featureFlags
       probes:
         enabled: true
   health:

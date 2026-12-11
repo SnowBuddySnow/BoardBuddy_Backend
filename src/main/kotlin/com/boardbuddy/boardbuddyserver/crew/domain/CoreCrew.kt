@@ -73,8 +73,13 @@ class CoreCrew(
     @Column(name = "verified_school_auto_join_enabled", nullable = false)
     var verifiedSchoolAutoJoinEnabled: Boolean = false,
 
+    /** 무조건 승인 모드: every join request, from an invitation or from crew search, joins at once. */
     @Column(name = "invite_link_auto_join_enabled", nullable = false)
     var inviteLinkAutoJoinEnabled: Boolean = false,
+
+    /** 가입 신청 불가: crew search cannot request to join; invitation links still work. */
+    @Column(name = "join_requests_closed", nullable = false)
+    var joinRequestsClosed: Boolean = false,
 
     @Column(name = "crew_pin_hash", nullable = false, length = 120)
     var crewPinHash: String,
