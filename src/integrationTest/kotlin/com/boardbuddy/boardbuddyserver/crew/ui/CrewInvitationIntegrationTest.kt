@@ -71,6 +71,25 @@ class CrewInvitationIntegrationTest {
         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(mapOf("token" to token))))
     private fun count(setup: Setup) = jdbc.queryForObject("SELECT use_count FROM crew_invitations WHERE crew_id=? ORDER BY created_at DESC LIMIT 1", Int::class.java, setup.crew)
 
+    @Test fun `fourteen day invitations retain the exact duration and reject longer lifetimes`() {
+        val s = setup()
+        val token = "Bearer ${jwt.generateAccessToken(s.captain)}"
+        val response = mvc.perform(post("/api/crews/${s.crew}/invitations").header("Authorization", token)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"expiresInHours":336,"maxUses":2}"""))
+            .andExpect(status().isOk).andReturn()
+        val created = json.readTree(response.response.contentAsString).path("data")
+        val id = created.path("invitation").path("id").asString()
+        assertThat(jdbc.queryForObject("SELECT TIMESTAMPDIFF(HOUR, created_at, expires_at) FROM crew_invitations WHERE id=?", Int::class.java, id)).isEqualTo(336)
+        preview(created.path("token").asString()).andExpect(status().isOk)
+        mvc.perform(post("/api/crews/${s.crew}/invitations").header("Authorization", token)
+            .contentType(MediaType.APPLICATION_JSON).content("""{"expiresInHours":337,"maxUses":2}"""))
+            .andExpect(status().isBadRequest)
+        mvc.perform(post("/api/crews/${s.crew}/invitations").header("Authorization", token)
+            .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_invitations WHERE crew_id=? AND TIMESTAMPDIFF(HOUR, created_at, expires_at)=72", Int::class.java, s.crew)).isEqualTo(1)
+    }
+
     @Test fun `public preview exposes only the approved introduction and credentials are hash-only`() {
         val s = setup(); val invitation = service.create(s.captain, s.crew, 24, 10)
         val response = preview(invitation.token).andExpect(status().isOk).andExpect(header().string("Cache-Control", "no-store")).andReturn()
