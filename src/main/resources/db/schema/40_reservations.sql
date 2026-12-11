@@ -182,6 +182,26 @@ CREATE TABLE `stay_charges` (
   CONSTRAINT `chk_stay_charges_status` CHECK (`payment_status` IN ('UNPAID','PAID','WAIVED','REFUNDED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `cleaning_draws` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `crew_id` bigint NOT NULL,
+  `stay_date` date NOT NULL,
+  `request_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `candidate_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `winner_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_by_account_id` bigint NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `previous_draw_id` bigint DEFAULT NULL,
+  `confirmed_at` datetime(6) DEFAULT NULL,
+  `redraw_reason` varchar(300) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cleaning_draw_request` (`crew_id`,`request_key`),
+  KEY `idx_cleaning_draw_day` (`crew_id`,`stay_date`,`confirmed_at`,`id`),
+  CONSTRAINT `fk_cleaning_draw_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),
+  CONSTRAINT `fk_cleaning_draw_creator` FOREIGN KEY (`created_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_cleaning_draw_previous` FOREIGN KEY (`previous_draw_id`) REFERENCES `cleaning_draws` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `stay_notification_jobs` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `reservation_id` bigint NOT NULL,
