@@ -118,6 +118,7 @@
     "PATCH /api/admin/users/{targetAccountId}/student-profile",
     "PATCH /api/crews/{crewId}/info",
     "PATCH /api/crews/{crewId}/reservations/{reservationId}/management",
+    "PATCH /api/crews/{crewId}/season-house/members/{membershipId}/notes/{noteId}",
     "PATCH /api/crews/{crewId}/season-stays/reservations/{reservationId}/completion",
     "PATCH /api/dashboard/events/{eventId}",
     "PATCH /api/dashboard/events/{eventId}/chat-access",
