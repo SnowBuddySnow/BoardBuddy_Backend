@@ -39,6 +39,7 @@
     "GET /api/crews/{crewId}/operations/members/{memberId}/unpaid",
     "GET /api/crews/{crewId}/operations/today",
     "GET /api/crews/{crewId}/reservations/days",
+    "GET /api/crews/{crewId}/reservations/days/availability",
     "GET /api/crews/{crewId}/reservations/days/{reservationDate}",
     "GET /api/crews/{crewId}/season-house",
     "GET /api/crews/{crewId}/season-house/matrix",

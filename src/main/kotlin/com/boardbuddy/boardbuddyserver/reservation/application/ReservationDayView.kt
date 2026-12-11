@@ -176,3 +176,11 @@ data class ReservationDayView(
         }
     }
 }
+
+/** Whether one night can be booked right now, and if not, why and (when known) when it opens. */
+data class ReservationDayAvailability(
+    val date: java.time.LocalDate,
+    val bookable: Boolean,
+    val opensAt: java.time.LocalDateTime?,
+    val unavailableReason: String?
+)

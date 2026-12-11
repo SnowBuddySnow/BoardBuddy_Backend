@@ -403,6 +403,27 @@ class ReservationBookingService(
         )
     }
 
+    /**
+     * Booking state of every night in a range, from the same rule as the single-night response. It reads
+     * no reservation rows and creates none, so a calendar can show a whole month in one cheap call.
+     */
+    @Transactional(readOnly = true)
+    fun listDayAvailability(accountId: Long, crewId: Long, from: LocalDate, to: LocalDate): List<ReservationDayAvailability> {
+        val requester = findAccount(accountId)
+        val crew = findCrew(crewId)
+        validateBookableMember(requester, crew)
+        val house = seasonHouseService.requireActiveLinkForCrew(crewId).seasonHouse
+        require(!from.isAfter(to)) { "from must be on or before to" }
+        require(java.time.temporal.ChronoUnit.DAYS.between(from, to) < MAX_AVAILABILITY_RANGE_DAYS) {
+            "The range must not exceed $MAX_AVAILABILITY_RANGE_DAYS days"
+        }
+        val now = nowKst()
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { !it.isAfter(to) }.map { date ->
+            val (bookable, opensAt, reason) = ReservationSchedule.availability(house, date, now)
+            ReservationDayAvailability(date, bookable, opensAt, reason)
+        }.toList()
+    }
+
     @Transactional(readOnly = true)
     fun listReservationDays(accountId: Long, crewId: Long, from: LocalDate, to: LocalDate): List<ReservationDayView> {
         val requester = findAccount(accountId)
@@ -863,6 +884,8 @@ class ReservationBookingService(
 
     companion object {
         private const val MAX_CONTENTION_RETRIES = 200
+        /** Two calendar months, so a month view with its leading and trailing weeks fits in one call. */
+        private const val MAX_AVAILABILITY_RANGE_DAYS = 62L
         val KST: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }
