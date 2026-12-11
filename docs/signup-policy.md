@@ -1,6 +1,7 @@
 # Member signup availability
 
-Developers control new signup by member type from the user administration board.
+Developers control new signup by member type from **기능·운영 설정 → 가입 정책**.
+The user administration board remains dedicated to member types and permissions.
 The default is regular signup paused and student signup open. An absent policy row
 uses these same defaults. Saving a change persists singleton row 1 in `signup_policy`;
 settings survive restarts and apply to the next profile completion request.

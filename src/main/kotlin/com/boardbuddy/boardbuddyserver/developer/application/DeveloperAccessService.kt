@@ -82,7 +82,10 @@ class DeveloperAccessService(
     @Transactional(readOnly = true)
     fun list(authentication: Authentication): List<GrantView> {
         val actor = requireHuman(authentication)
-        return grants.findAllByDeveloperAccountIdOrderByCreatedAtDesc(actor.accountId, PageRequest.of(0, 100)).map(GrantView::from)
+        // Active credentials are always listed, however much history sits in front of them.
+        val active = grants.findActive(actor.accountId, LocalDateTime.now(clock))
+        val recent = grants.findAllByDeveloperAccountIdOrderByCreatedAtDesc(actor.accountId, PageRequest.of(0, 100))
+        return (active + recent).distinctBy { it.id }.sortedByDescending { it.createdAt }.map(GrantView::from)
     }
 
     @Transactional

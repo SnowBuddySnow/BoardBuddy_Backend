@@ -134,7 +134,7 @@ backups, schema transitions and deployment operations remain governed by their e
 there is no arbitrary SQL, token-minting/impersonation or shell-execution endpoint.
 
 Atlas declaratively adds only `developer_agent_grants` and `developer_operation_audits` through
-`src/main/resources/db/schema/80_developer_operations.sql`. No runtime schema mutation, database
+`src/main/resources/db/schema/90_developer_operations.sql`. No runtime schema mutation, database
 views, numbered migrations, existing-data rewrite or deployment-order change is required. Preserve
 ADR 0001's backup, dry run, apply and convergence checks and Hibernate `ddl-auto=validate`.
 

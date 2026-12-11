@@ -20,6 +20,9 @@ interface CoreCrewRepository : JpaRepository<CoreCrew, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select crew from CoreCrew crew where crew.id = :id")
     fun findForInvitation(@Param("id") id: Long): Optional<CoreCrew>
+    /** Reads only the requester id, so the crew entity is not cached before its row lock is taken. */
+    @Query("select c.requestedBy.id from CoreCrew c where c.id = :id")
+    fun findRequesterId(@Param("id") id: Long): Long?
     fun existsByAffiliatedSchoolAndNameIgnoreCase(affiliatedSchool: School?, name: String): Boolean
 
     fun existsByAffiliatedSchoolIsNullAndNameIgnoreCaseAndApprovalStatusNot(

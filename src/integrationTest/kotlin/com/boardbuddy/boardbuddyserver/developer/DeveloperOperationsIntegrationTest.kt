@@ -233,6 +233,83 @@ class DeveloperOperationsIntegrationTest {
     }
 
     @Test
+    fun captainTransferAuditNamesBothAccountsAndTheirRoleChanges() {
+        val developer = developer()
+        val crew = crew()
+        val oldCaptain = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val newCaptain = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        members.saveAndFlush(CrewMembership(account = oldCaptain, crew = crew, role = CrewRole.CREW_CAPTAIN,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()).apply { updateManagerAccess(true) })
+        members.saveAndFlush(CrewMembership(account = newCaptain, crew = crew, role = CrewRole.CREW_MANAGER,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()).apply { updateManagerAccess(true) })
+        mvc.perform(patch("$base/users/${newCaptain.id}/crews/${crew.id}/role").header("Authorization", bearer(developer))
+            .contentType("application/json").content(mapper.writeValueAsString(mapOf("expectedUserCode" to newCaptain.publicCode,
+                "role" to "CREW_CAPTAIN", "reason" to "Requested captain transfer")))).andExpect(status().isOk)
+        val audit = audits.findAll().single { it.operation == "USER_ROLE" && it.resourceId == newCaptain.id.toString() }
+        val before = mapper.readTree(audit.beforeState).path("demotedCaptains")
+        val after = mapper.readTree(audit.afterState).path("demotedCaptains")
+        assertThat(before.single().path("accountId").asLong()).isEqualTo(oldCaptain.id)
+        assertThat(before.single().path("role").asString()).isEqualTo("CREW_CAPTAIN")
+        assertThat(after.single().path("accountId").asLong()).isEqualTo(oldCaptain.id)
+        assertThat(after.single().path("role").asString()).isEqualTo("CREW_MANAGER")
+        assertThat(audit.afterState).contains("CREW_CAPTAIN")
+    }
+
+    @Test
+    fun activeAgentGrantsStayListedBehindMoreThanOneHundredNewerRecords() {
+        val developer = developer()
+        val active = issue(developer)
+        val now = LocalDateTime.now()
+        repeat(101) { index ->
+            grants.save(com.boardbuddy.boardbuddyserver.developer.domain.DeveloperAgentGrant(developerAccountId = developer.id!!,
+                agentName = "Old $index", tokenHash = UUID.randomUUID().toString().replace("-", "").repeat(2),
+                scopes = "CREW_READ", expiresAt = now.minusDays(1), createdAt = now.plusMinutes(index + 1L), revokedAt = now))
+        }
+        val listed = mvc.perform(get("/api/developer/agent-grants").header("Authorization", bearer(developer)))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        assertThat(listed).contains(active.first)
+        mvc.perform(post("/api/developer/agent-grants/${active.first}/revoke").header("Authorization", bearer(developer))
+            .contentType("application/json").content("""{"reason":"Found in the list"}""")).andExpect(status().isOk)
+    }
+
+    @Test
+    fun concurrentApproveAndRejectDecideOnTheLockedCrewAndNeverOverwriteTheFinishedDecision() {
+        val developer = developer()
+        val requester = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val pending = crews.saveAndFlush(CoreCrew(name = "Race-${UUID.randomUUID()}", status = CrewStatus.INACTIVE,
+            approvalStatus = CrewApprovalStatus.PENDING, requestedBy = requester, crewPin = "0123", crewPinHash = "unused"))
+        val auth = org.springframework.security.authentication.UsernamePasswordAuthenticationToken(developer.id!!, null, emptyList())
+        val approved = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        java.util.concurrent.Executors.newFixedThreadPool(2).use { executor ->
+            val approve = executor.submit(java.util.concurrent.Callable {
+                org.springframework.transaction.support.TransactionTemplate(transactionManager).execute {
+                    operations.reviewCrew(auth, pending.id!!, pending.publicCode!!,
+                        com.boardbuddy.boardbuddyserver.crew.application.CrewAdminService.CrewApprovalDecision.APPROVE, "Approve requested crew")
+                    approved.countDown()
+                    check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                }
+            })
+            check(approved.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val reject = executor.submit(java.util.concurrent.Callable {
+                operations.reviewCrew(auth, pending.id!!, pending.publicCode!!,
+                    com.boardbuddy.boardbuddyserver.crew.application.CrewAdminService.CrewApprovalDecision.REJECT, "Reject requested crew")
+            })
+            try {
+                org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                    reject.get(300, java.util.concurrent.TimeUnit.MILLISECONDS)
+                }
+            } finally { release.countDown() }
+            approve.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertThat(runCatching { reject.get(5, java.util.concurrent.TimeUnit.SECONDS) }.exceptionOrNull()).isNotNull()
+        }
+        val saved = crews.findById(pending.id!!).orElseThrow()
+        assertThat(saved.approvalStatus).isEqualTo(CrewApprovalStatus.APPROVED)
+        assertThat(saved.status).isEqualTo(CrewStatus.ACTIVE)
+        assertThat(members.findAllByCrewIdAndStatus(pending.id!!, CrewMembershipStatus.ACTIVE).single().role).isEqualTo(CrewRole.CREW_CAPTAIN)
+    }
+
+    @Test
     fun revocationWaitsForInflightGrantOperationThenPreventsFurtherUse() {
         val developer = developer()
         val grant = issue(developer)

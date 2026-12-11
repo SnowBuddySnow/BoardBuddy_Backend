@@ -98,8 +98,9 @@ class DeveloperOperationsService(
 
     fun reviewCrew(auth: Authentication, crewId: Long, expectedCode: String, decision: CrewAdminService.CrewApprovalDecision, reason: String): CrewView {
         val actor = access.authorize(auth, DeveloperScope.CREW_WRITE)
-        // Share the requester account lock with creation and joining before locking the crew.
-        crew(crewId).requestedBy?.id?.let { accounts.findForCrewJoin(it).orElseThrow() }
+        // Share the requester account lock with creation and joining before locking the crew. The crew entity must
+        // not be loaded before its own lock, or the decision below would be made on a stale copy.
+        crews.findRequesterId(crewId)?.let { accounts.findForCrewJoin(it).orElseThrow() }
         val before = CrewView.from(checkedCrew(crewId, expectedCode))
         val after = CrewView.from(crewAdmin.review(actor.accountId, crewId, CrewAdminService.ReviewCrewCommand(decision, reason)))
         access.audit(actor, "CREW_REVIEW", "CREW", crewId.toString(), reason, before, after)
@@ -121,6 +122,11 @@ class DeveloperOperationsService(
         if (command is UserChange.Role) crews.findForInvitation(command.crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         if (command is UserChange.Manager) crews.findForInvitation(command.crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         val before = userSnapshot(users.search(actor.accountId, accountId.toString(), 1).single())
+        // Making someone captain demotes the current captain; both accounts' role changes belong in the audit.
+        val demoted = if (command is UserChange.Role && command.role == CrewRole.CREW_CAPTAIN)
+            members.findAllByCrewIdAndStatus(command.crewId, CrewMembershipStatus.ACTIVE)
+                .filter { it.role == CrewRole.CREW_CAPTAIN && it.account.id != accountId } else emptyList()
+        val demotedBefore = demoted.map { roleChange(it.account.id!!, it.role) }
         val after = when (command) {
             is UserChange.Role -> users.updateCrewRole(actor.accountId, accountId, command.crewId, command.role)
             is UserChange.Manager -> users.updateCrewManager(actor.accountId, accountId, command.crewId, command.enabled)
@@ -128,7 +134,10 @@ class DeveloperOperationsService(
             is UserChange.Student -> users.convertToStudent(actor.accountId, accountId, command.name, command.schoolId, command.studentNumber)
             is UserChange.Approve -> users.approveCrewApplication(actor.accountId, accountId, command.applicationId)
         }
-        access.audit(actor, "USER_" + command.javaClass.simpleName.uppercase(), "USER", accountId.toString(), reason, before, userSnapshot(after))
+        val afterState = if (demoted.isEmpty()) userSnapshot(after)
+            else userSnapshot(after) + ("demotedCaptains" to demoted.map { roleChange(it.account.id!!, it.role) })
+        val beforeState = if (demoted.isEmpty()) before else before + ("demotedCaptains" to demotedBefore)
+        access.audit(actor, "USER_" + command.javaClass.simpleName.uppercase(), "USER", accountId.toString(), reason, beforeState, afterState)
         return after
     }
 
@@ -188,6 +197,7 @@ class DeveloperOperationsService(
     }
     private fun readAudit(actor: DeveloperActor, operation: String, type: String, id: String) =
         access.audit(actor, operation, type, id, "Read operation", null, null)
+    private fun roleChange(accountId: Long, role: CrewRole) = mapOf("accountId" to accountId, "role" to role)
     // Personal names, student numbers and bearer tokens never enter audit snapshots.
     private fun userSnapshot(user: UserAdminService.UserAdminSummary) = mapOf("accountId" to user.accountId,
         "status" to user.accountStatus, "userType" to user.userType, "platformAdmin" to user.isPlatformAdmin,

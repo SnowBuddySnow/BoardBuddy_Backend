@@ -57,7 +57,7 @@ class FoundationSecurityConfig(
                 auth
                     .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
-                    .requestMatchers(HttpMethod.GET, "/api/signup-policy", "/api/schools", "/api/public/events", "/api/public/events/*").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/feature-flags", "/api/signup-policy", "/api/schools", "/api/public/events", "/api/public/events/*").permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
                         "/api/public/season-house-invitations/preview",
                         "/api/public/event-guest-verification/preview",

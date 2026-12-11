@@ -85,6 +85,7 @@ jacoco {
 }
 
 tasks.named('test') {
+    systemProperty 'boardbuddy.feature-flags.environment', 'ci'
     useJUnitPlatform()
     maxHeapSize = '2g'
     finalizedBy tasks.named('jacocoTestReport')
@@ -99,6 +100,7 @@ def eventTests = 'com.boardbuddy.boardbuddyserver.event.*'
 def reservationTests = 'com.boardbuddy.boardbuddyserver.reservation.*'
 
 def integrationTest = tasks.register('integrationTest', Test) {
+    systemProperty 'boardbuddy.feature-flags.environment', 'ci'
     description = 'Runs the Spring integration tests.'
     group = 'verification'
 
