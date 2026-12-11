@@ -174,10 +174,12 @@ case "${ENV_NAME}" in
   stg)
     FRONTEND_BASE_URL="https://stg.boardbuddy.kr"
     CORS_ALLOWED_ORIGINS="https://stg.boardbuddy.kr"
+    FEATURE_FLAGS_ENVIRONMENT="staging"
     ;;
   prod)
     FRONTEND_BASE_URL="https://boardbuddy.kr"
     CORS_ALLOWED_ORIGINS="https://boardbuddy.kr,https://www.boardbuddy.kr"
+    FEATURE_FLAGS_ENVIRONMENT="production"
     ;;
   *)
     echo "ERROR: Unsupported deployment environment: ${ENV_NAME}"
@@ -215,6 +217,7 @@ upsert_env BACKEND_IMAGE "${TARGET_IMAGE}"
 upsert_env APP_REVISION "${APP_REVISION}"
 upsert_env FRONTEND_BASE_URL "${FRONTEND_BASE_URL}"
 upsert_env CORS_ALLOWED_ORIGINS "${CORS_ALLOWED_ORIGINS}"
+upsert_env FEATURE_FLAGS_ENVIRONMENT "${FEATURE_FLAGS_ENVIRONMENT}"
 
 if ! docker compose config --images | grep --fixed-strings --line-regexp "${TARGET_IMAGE}" >/dev/null; then
   echo "ERROR: Compose does not resolve boardbuddy-backend to ${TARGET_IMAGE}."
