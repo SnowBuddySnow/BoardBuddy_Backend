@@ -15,6 +15,8 @@ import org.springframework.data.repository.query.Param
 import java.util.Optional
 
 interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
+    fun findAllByCrewIdAndStatusOrderByIdAsc(crewId: Long, status: CrewMembershipStatus, pageable: Pageable): List<CrewMembership>
+
     @Query("""select m from CrewMembership m where m.crew.id = :crewId
         and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
         and (:query = '' or exists (select p.accountId from AccountProfile p where p.account.id = m.account.id

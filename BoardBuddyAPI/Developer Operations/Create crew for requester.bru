@@ -1,0 +1,32 @@
+meta {
+  name: Create crew for requester
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/api/developer/operations/crews
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+body:json {
+  {
+    "expectedUserCode": "US-REPLACE",
+    "reason": "Operator-approved support task",
+    "requesterAccountId": 1,
+    "name": "Example crew"
+  }
+}
+
+docs {
+  - CREW_WRITE. Creates an approved crew for the explicit active requester, who becomes captain. Existing active membership and duplicate-name checks apply.
+  - Expected success: HTTP 201.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

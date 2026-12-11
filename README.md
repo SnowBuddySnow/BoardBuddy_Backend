@@ -62,6 +62,10 @@ Replace the example IDs and payload values with local test data before sending. 
 individually because some create, update or delete records or send notifications. When a route
 changes, update its Bruno request alongside the [HTTP route contract](docs/contracts/http-routes.json).
 
+Developer-only support and dispatched agent access are documented in
+[Developer operations API](docs/developer-operations-api.md), with runnable requests in the
+Bruno **Developer Operations** folder.
+
 ## Database Schema Workflow
 
 The SQL files in `src/main/resources/db/schema` are the complete desired MySQL state. Edit those

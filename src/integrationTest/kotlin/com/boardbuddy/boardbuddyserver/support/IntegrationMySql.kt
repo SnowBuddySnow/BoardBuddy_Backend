@@ -23,7 +23,8 @@ class IntegrationMySql(
 ) {
     private class Configuration(val url: String, val username: String, val password: String)
     private val scripts = listOf("10_identity.sql", "20_organization.sql", "30_events.sql",
-        "40_reservations.sql", "50_notifications.sql", "70_application_admission.sql", "80_feature_flags.sql").map { "db/schema/$it" }
+        "40_reservations.sql", "50_notifications.sql", "70_application_admission.sql", "80_feature_flags.sql",
+        "90_developer_operations.sql").map { "db/schema/$it" }
 
     companion object {
         // Lazy startup keeps in-memory slices and native MySQL runs from starting Docker.

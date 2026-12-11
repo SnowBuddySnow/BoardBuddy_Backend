@@ -1,0 +1,33 @@
+meta {
+  name: Convert student profile for operations
+  type: http
+  seq: 15
+}
+
+patch {
+  url: {{baseUrl}}/api/developer/operations/users/{{targetAccountId}}/student-profile
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+body:json {
+  {
+    "expectedUserCode": "US-REPLACE",
+    "reason": "Operator-approved support task",
+    "displayName": "Example Member",
+    "schoolId": 1,
+    "studentNumber": "20260001"
+  }
+}
+
+docs {
+  - USER_WRITE. Active nonstudent account and active school required. Does not fabricate school verification.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}

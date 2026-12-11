@@ -1,0 +1,29 @@
+meta {
+  name: Revoke my agent grant
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/developer/agent-grants/{{agentGrantId}}/revoke
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "reason": "Agent task completed"
+  }
+}
+
+docs {
+  - Human developer access token only. Revocation takes effect for subsequent operations; an already-running operation completes before revocation returns.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set accessToken to a human developer session.
+  - Replace every example ID and public code with a verified target before sending. Mutation reason is required. Responses use Cache-Control: no-store.
+}
