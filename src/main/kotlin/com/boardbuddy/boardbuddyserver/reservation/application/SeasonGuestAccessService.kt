@@ -94,7 +94,7 @@ class SeasonGuestAccessService(
         }
         val guest = boundGuest ?: guests.findByNormalizedPhoneNumber(verified.normalizedPhoneNumber).orElse(null)
             ?: ReservationGuest(name = name.trim(), normalizedPhoneNumber = verified.normalizedPhoneNumber, phoneVerifiedAt = verified.verifiedAt)
-        guest.name = name.trim()
+        // A phone identity is shared across invitations and crews; verification must not rename its history.
         guest.phoneVerifiedAt = verified.verifiedAt
         invitation.verifiedGuest = guests.saveAndFlush(guest)
         invitation.usedAt = invitation.usedAt ?: now()
