@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.account.application.InvalidPhoneVerificationCodeException
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
@@ -38,6 +40,7 @@ class SeasonGuestAccessService(
     private val sender: PhoneVerificationSender,
     private val houses: SeasonHouseService,
     private val features: FeatureAvailabilityProperties,
+    private val flags: FeatureFlags,
     private val clock: Clock,
     transactionManager: PlatformTransactionManager
 ) {
@@ -128,6 +131,7 @@ class SeasonGuestAccessService(
     }
 
     private fun requireSeason(invitation: GuestInvitation) {
+        flags.requireEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)
         if (!features.seasonHouseReservationsEnabled || invitation.targetType != GuestInvitationTargetType.SEASON ||
             invitation.revokedAt != null || !invitation.expiresAt.isAfter(now())) throw unavailable()
         val crew = invitation.crew ?: throw unavailable()

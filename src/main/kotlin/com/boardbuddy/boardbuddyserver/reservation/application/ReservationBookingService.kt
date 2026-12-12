@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
@@ -63,7 +65,8 @@ class ReservationBookingService(
     private val cancellations: ReservationCancellationService,
     private val phoneIdentities: VerifiedPhoneIdentityRepository,
     private val admission: ApplicationAdmissionService? = null,
-    private val guestAccess: SeasonGuestAccessService? = null
+    private val guestAccess: SeasonGuestAccessService? = null,
+    private val flags: FeatureFlags
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -95,7 +98,7 @@ class ReservationBookingService(
         require(stayPolicyVersion == SeasonPassService.STAY_POLICY_VERSION) { "숙박일 안내에 동의한 후 예약해 주세요." }
         val ctx = seasonHouseService.requireHouseMember(accountId, seasonHouseId)
         val crewId = ctx.actingLink.crew.id!!
-        if (guestId != null && !canManageCrewReservations(ctx.account, ctx.actingLink.crew)) {
+        if (guestId != null && flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING) && !canManageCrewReservations(ctx.account, ctx.actingLink.crew)) {
             throw ForbiddenException("게스트는 초대 링크에서 직접 예약해 주세요.")
         }
         return reserveWithRetry(accountId, crewId, reservationDate, guestId)

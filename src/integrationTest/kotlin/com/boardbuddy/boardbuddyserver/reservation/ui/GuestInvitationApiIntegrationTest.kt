@@ -41,7 +41,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import tools.jackson.databind.ObjectMapper
 import java.time.LocalDateTime
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+@SpringBootTest(properties = ["boardbuddy.feature-flags.environment=staging", "boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
 class GuestInvitationApiIntegrationTest {
     companion object {

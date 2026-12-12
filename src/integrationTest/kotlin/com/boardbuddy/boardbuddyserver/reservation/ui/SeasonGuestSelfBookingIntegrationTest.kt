@@ -12,6 +12,8 @@ import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import com.boardbuddy.boardbuddyserver.support.concurrentRequests
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.AfterEach
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
 import org.mockito.kotlin.*
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -31,7 +33,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false", "boardbuddy.auth.phone-verification.min-request-interval-seconds=0", "boardbuddy.admission.concurrent=1"])
+@SpringBootTest(properties = ["boardbuddy.feature-flags.environment=staging", "boardbuddy.background-jobs.enabled=false", "boardbuddy.auth.phone-verification.min-request-interval-seconds=0", "boardbuddy.admission.concurrent=1"])
 @AutoConfigureMockMvc
 class SeasonGuestSelfBookingIntegrationTest {
     companion object {
@@ -51,6 +53,15 @@ class SeasonGuestSelfBookingIntegrationTest {
     @Autowired lateinit var invitationRows: GuestInvitationRepository
     @Autowired lateinit var jwt: FoundationJwtService
     @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var flags: FeatureFlags
+    @AfterEach fun resetFlag() {
+        jdbc.update("DELETE FROM feature_flags WHERE flag_key='season-guest-self-booking'")
+        flags.cache.expire()
+    }
+    private fun setSelfBooking(enabled: Boolean) {
+        jdbc.update("INSERT INTO feature_flags (flag_key,enabled) VALUES ('season-guest-self-booking',?) ON DUPLICATE KEY UPDATE enabled=?", enabled, enabled)
+        flags.cache.expire()
+    }
     @MockitoBean lateinit var sms: PhoneVerificationSender
     data class Fixture(val member: Account, val crew: CoreCrew, val house: SeasonHouse, val token: String, val invitationId: String)
     data class Otp(val id: String, val code: String, val phone: String)
@@ -77,6 +88,26 @@ class SeasonGuestSelfBookingIntegrationTest {
     private fun confirm(f: Fixture, otp: Otp) = mapOf("token" to f.token, "challengeId" to otp.id, "code" to otp.code, "name" to "Guest", "privacyConsent" to true)
     private fun verify(f: Fixture, otp: Otp = otp(f)) = data("/api/public/season-guests/phone/confirm", confirm(f, otp)).path("bookingToken").stringValue()
     private fun reserve(proof: String, days: List<LocalDate> = listOf(date)) = data("/api/public/season-guests/reservations", mapOf("bookingToken" to proof, "dates" to days, "stayPolicyVersion" to 1))
+
+    @Test fun releaseOffPreservesLegacyRedemptionAndBlocksGuestSessions() {
+        val f = fixture(); val proof = verify(f)
+        setSelfBooking(false)
+        request("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to proof)).andExpect(status().isNotFound)
+        request("/api/public/season-guests/phone", mapOf("token" to f.token, "phoneNumber" to "01081113333", "privacyConsent" to true)).andExpect(status().isNotFound)
+        val next = invitations.create(f.member.id!!, GuestInvitationTargetType.SEASON, f.crew.id, null, 72)
+        mvc.perform(post("/api/guest-invitations/redeem").header("Authorization", "Bearer ${jwt.generateAccessToken(f.member.id!!)}")
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(mapOf("token" to next.token))))
+            .andExpect(status().isOk)
+        assertThat(invitationRows.findById(next.invitation.id).orElseThrow().usedBy!!.id).isEqualTo(f.member.id)
+        val guestId = invitationRows.findById(f.invitationId).orElseThrow().verifiedGuest!!.id
+        mvc.perform(post("/api/crews/${f.crew.id}/reservations").header("Authorization", "Bearer ${jwt.generateAccessToken(f.member.id!!)}")
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(mapOf("dates" to listOf(date), "guestId" to guestId, "stayPolicyVersion" to 1))))
+            .andExpect(status().isCreated).andExpect(jsonPath("$.data.results[0].success").value(true))
+
+        // Roll forward without changing the existing proof or booking state.
+        setSelfBooking(true)
+        data("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to proof))
+    }
 
     @Test fun anonymousGuestVerifiesSelectsDatesAndReplaysWithoutCreatingDuplicates() {
         val f = fixture()
