@@ -224,6 +224,20 @@ class SeasonGuestSelfBookingIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservations WHERE guest_invitation_id=?", Long::class.java, f.invitationId)).isZero()
     }
 
+    @Test fun verificationCannotRenameAnExistingGuestOrAnotherCrewsHistory() {
+        val first = fixture(); val firstOtp = otp(first); val proof = verify(first, firstOtp)
+        reserve(proof)
+        val originalGuest = invitationRows.findById(first.invitationId).orElseThrow().verifiedGuest!!
+        val otherCrew = fixture()
+        val otherOtp = otp(otherCrew, firstOtp.phone)
+        val result = data("/api/public/season-guests/phone/confirm", confirm(otherCrew, otherOtp) + ("name" to "Changed name"))
+        assertThat(result.path("name").stringValue()).isEqualTo("Guest")
+        assertThat(invitationRows.findById(otherCrew.invitationId).orElseThrow().verifiedGuest!!.id).isEqualTo(originalGuest.id)
+        assertThat(jdbc.queryForObject("SELECT g.name FROM guests g JOIN reservations r ON r.guest_id=g.id WHERE r.guest_invitation_id=?", String::class.java, first.invitationId)).isEqualTo("Guest")
+        val repeated = otp(first, firstOtp.phone)
+        assertThat(data("/api/public/season-guests/phone/confirm", confirm(first, repeated) + ("name" to "Another name")).path("name").stringValue()).isEqualTo("Guest")
+    }
+
     @Test fun sameVerifiedPhoneCannotGainMultipleQueuePlacesThroughDifferentInvitations() {
         val f = fixture(); val otp = otp(f); val first = verify(f, otp)
         val admitted = data("/api/public/season-guests/admission", mapOf("bookingToken" to first, "date" to date))
