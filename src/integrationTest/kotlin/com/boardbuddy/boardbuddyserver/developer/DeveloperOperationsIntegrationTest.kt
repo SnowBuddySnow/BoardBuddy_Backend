@@ -156,6 +156,28 @@ class DeveloperOperationsIntegrationTest {
     }
 
     @Test
+    fun developerInvitationAcceptsFourteenDaysAndRejectsLongerDurations() {
+        val developer = developer()
+        val crew = crew()
+        val manager = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        members.saveAndFlush(CrewMembership(account = manager, crew = crew, role = CrewRole.CREW_CAPTAIN,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()).apply { updateManagerAccess(true) })
+        fun issue(hours: Int?) = mvc.perform(post("$base/crews/${crew.id}/invitations").header("Authorization", bearer(developer))
+            .contentType("application/json").content(mapper.writeValueAsString(buildMap<String, Any> {
+                this["expectedCrewCode"] = crew.publicCode!!; this["managerAccountId"] = manager.id!!
+                this["reason"] = "Verify supported invitation duration"
+                if (hours != null) this["hours"] = hours
+            })))
+        for (hours in listOf(336, null)) {
+            val before = LocalDateTime.now()
+            val data = mapper.readTree(issue(hours).andExpect(status().isCreated).andReturn().response.contentAsString).path("data")
+            val saved = invitationRepository.findById(data.path("invitation").path("id").asString()).orElseThrow()
+            assertThat(saved.expiresAt).isBetween(before.plusHours((hours ?: 72).toLong()), LocalDateTime.now().plusHours((hours ?: 72).toLong()))
+        }
+        issue(337).andExpect(status().isBadRequest)
+    }
+
+    @Test
     fun invitationUsesExplicitActiveManagerAndNeverPersistsRawTokenInAudit() {
         val developer = developer()
         val crew = crew()
