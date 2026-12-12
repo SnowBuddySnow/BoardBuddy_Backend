@@ -1,0 +1,26 @@
+meta {
+  name: Look up own season guest reservations
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-guests/reservations/lookup
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "bookingToken": "replace-with-booking-token"
+  }
+}
+
+docs {
+  Returns only this invitation's receipts. For changes/cancellation contact the crew managers with the reservation code.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

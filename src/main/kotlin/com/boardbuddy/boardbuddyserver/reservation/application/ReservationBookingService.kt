@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
@@ -62,7 +64,9 @@ class ReservationBookingService(
     private val seasonHouseService: SeasonHouseService,
     private val cancellations: ReservationCancellationService,
     private val phoneIdentities: VerifiedPhoneIdentityRepository,
-    private val admission: ApplicationAdmissionService? = null
+    private val admission: ApplicationAdmissionService? = null,
+    private val guestAccess: SeasonGuestAccessService? = null,
+    private val flags: FeatureFlags
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -78,6 +82,12 @@ class ReservationBookingService(
         return reserveWithRetry(requesterAccountId, crewId, reservationDate, guestId)
     }
 
+    fun reserveSelfGuest(bookingToken: String, date: LocalDate, stayPolicyVersion: Int?): ReservationBookingResult {
+        require(stayPolicyVersion == SeasonPassService.STAY_POLICY_VERSION) { "숙박일 안내에 동의한 후 예약해 주세요." }
+        val scope = checkNotNull(guestAccess).scope(bookingToken)
+        return reserveWithRetry(scope.sponsorId, scope.crewId, date, scope.guestId, bookingToken)
+    }
+
     fun reserveInHouse(
         accountId: Long,
         seasonHouseId: Long,
@@ -88,6 +98,9 @@ class ReservationBookingService(
         require(stayPolicyVersion == SeasonPassService.STAY_POLICY_VERSION) { "숙박일 안내에 동의한 후 예약해 주세요." }
         val ctx = seasonHouseService.requireHouseMember(accountId, seasonHouseId)
         val crewId = ctx.actingLink.crew.id!!
+        if (guestId != null && flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING) && !canManageCrewReservations(ctx.account, ctx.actingLink.crew)) {
+            throw ForbiddenException("게스트는 초대 링크에서 직접 예약해 주세요.")
+        }
         return reserveWithRetry(accountId, crewId, reservationDate, guestId)
     }
 
@@ -600,11 +613,11 @@ class ReservationBookingService(
         return listReservationDays(accountId, crewId, from, to)
     }
 
-    private fun reserveWithRetry(accountId: Long, crewId: Long, reservationDate: LocalDate, guestId: Long?): ReservationBookingResult {
+    private fun reserveWithRetry(accountId: Long, crewId: Long, reservationDate: LocalDate, guestId: Long?, bookingToken: String? = null): ReservationBookingResult {
         var lastFailure: RuntimeException? = null
         for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
-                return bookingTransactions.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt) }!!
+                return bookingTransactions.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt, bookingToken) }!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
                 lastFailure = ex
             } catch (ex: DataIntegrityViolationException) {
@@ -633,8 +646,13 @@ class ReservationBookingService(
         crewId: Long,
         reservationDate: LocalDate,
         guestId: Long?,
-        attempt: Int
+        attempt: Int,
+        bookingToken: String? = null
     ): ReservationBookingResult {
+        val invitation = bookingToken?.let { checkNotNull(guestAccess).session(it, lock = true) }
+        if (invitation != null && (invitation.createdBy.id != accountId || invitation.crew?.id != crewId || invitation.verifiedGuest?.id != guestId)) {
+            throw ForbiddenException("게스트 예약 인증 정보를 확인해 주세요.")
+        }
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
         val link = seasonHouseService.lockActiveLinkForCrew(crewId)
@@ -690,6 +708,8 @@ class ReservationBookingService(
             memberSeasonPass = activePass
         )
 
+        // requestedByAccount remains the sponsoring member; this relation records self-service provenance.
+        booking.guestInvitation = invitation
         booking.stayPolicyVersion = SeasonPassService.STAY_POLICY_VERSION
         booking.stayPolicyAcceptedAt = LocalDateTime.now(clock)
         val persistedDay = reservationDayRepository.saveAndFlush(reservationDay)

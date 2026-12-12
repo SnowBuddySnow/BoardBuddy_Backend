@@ -56,6 +56,16 @@ class GuestInvitation(
     @JoinColumn(name = "used_by_account_id")
     var usedBy: Account? = null,
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "verified_guest_id")
+    var verifiedGuest: ReservationGuest? = null,
+
+    @Column(name = "booking_token_hash", length = 64, unique = true)
+    var bookingTokenHash: String? = null,
+
+    @Column(name = "booking_token_expires_at")
+    var bookingTokenExpiresAt: LocalDateTime? = null,
+
     @Column(name = "revoked_at")
     var revokedAt: LocalDateTime? = null,
 

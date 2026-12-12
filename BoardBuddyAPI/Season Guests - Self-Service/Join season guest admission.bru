@@ -1,0 +1,28 @@
+meta {
+  name: Join season guest admission
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-guests/admission
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "bookingToken": "replace-with-booking-token",
+    "date": "2026-12-14",
+    "action": "JOIN"
+  }
+}
+
+docs {
+  Use JOIN, STATUS and LEAVE. Save the ticket only when ADMITTED. Tickets belong to this verified guest and shared house. Multiple invitations for the same phone share one queue place.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

@@ -47,7 +47,7 @@ import tools.jackson.databind.ObjectMapper
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+@SpringBootTest(properties = ["boardbuddy.feature-flags.environment=staging", "boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
 class ReservationAndGuestApiIntegrationTest {
     companion object {
@@ -359,9 +359,7 @@ class ReservationAndGuestApiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"dates":["$targetDate"],"guestId":$guestId,"stayPolicyVersion":1}""")
         )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.results[0].success").value(false))
-            .andExpect(jsonPath("$.data.results[0].message").value("시즌방 게스트 예약이 비활성화된 크루입니다."))
+            .andExpect(status().isForbidden)
 
         // Re-enable season house guest bookings
         mockMvc.perform(
@@ -377,9 +375,7 @@ class ReservationAndGuestApiIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"dates":["$targetDate"],"guestId":$guestId,"stayPolicyVersion":1}""")
         )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.results[0].success").value(true))
-            .andExpect(jsonPath("$.data.results[0].status").value("CONFIRMED"))
+            .andExpect(status().isForbidden)
     }
 
     private fun textOrNull(node: tools.jackson.databind.JsonNode): String? =

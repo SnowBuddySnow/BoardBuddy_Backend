@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -29,7 +31,8 @@ import java.time.LocalDate
 @RestController
 @RequestMapping("/api/crews/{crewId}/reservations")
 class ReservationApiController(
-    private val reservationBookingService: ReservationBookingService
+    private val reservationBookingService: ReservationBookingService,
+    private val flags: FeatureFlags
 ) {
 
     data class AdmissionRequest(val date: LocalDate, val guestId: Long? = null,
@@ -47,6 +50,9 @@ class ReservationApiController(
         @Valid @RequestBody request: ReservationCreateRequest,
         @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
+        if (request.guestId != null && flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) {
+            throw com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException("게스트는 초대 링크에서 본인 인증 후 직접 예약해 주세요.")
+        }
         // The waiting room meters whole requests; capacity is still decided per date below.
         reservationBookingService.requireAdmission(accountId, crewId, admissionTicket)
         val results = request.dates.map { date ->
@@ -237,7 +243,8 @@ class ReservationApiController(
         val waitlistPosition: Int?,
         val attempts: Int,
         val success: Boolean,
-        val message: String?
+        val message: String?,
+        val verificationRequired: Boolean = false
     ) {
         companion object {
             fun from(date: LocalDate?, result: ReservationBookingResult): ReservationResultResponse {
@@ -253,7 +260,7 @@ class ReservationApiController(
                 )
             }
 
-            fun failed(date: LocalDate, message: String?): ReservationResultResponse {
+            fun failed(date: LocalDate, message: String?, verificationRequired: Boolean = false): ReservationResultResponse {
                 return ReservationResultResponse(
                     date = date,
                     reservationId = null,
@@ -262,7 +269,8 @@ class ReservationApiController(
                     waitlistPosition = null,
                     attempts = 0,
                     success = false,
-                    message = message
+                    message = message,
+                    verificationRequired = verificationRequired
                 )
             }
         }

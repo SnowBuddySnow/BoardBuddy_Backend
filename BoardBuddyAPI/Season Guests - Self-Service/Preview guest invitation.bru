@@ -1,0 +1,26 @@
+meta {
+  name: Preview guest invitation
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/public/guest-invitations/preview
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "token": "replace-with-invitation-token"
+  }
+}
+
+docs {
+  Preview only; opening a SEASON invitation does not consume it.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

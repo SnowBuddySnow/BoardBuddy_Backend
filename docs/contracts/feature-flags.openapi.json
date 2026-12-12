@@ -37,8 +37,14 @@
           "flags": {
             "type": "object",
             "additionalProperties": false,
-            "required": [],
-            "properties": {}
+            "required": [
+              "season-guest-self-booking"
+            ],
+            "properties": {
+              "season-guest-self-booking": {
+                "type": "boolean"
+              }
+            }
           }
         }
       }

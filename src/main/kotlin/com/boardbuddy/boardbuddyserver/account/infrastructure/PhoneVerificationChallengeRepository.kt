@@ -8,5 +8,6 @@ interface PhoneVerificationChallengeRepository : JpaRepository<PhoneVerification
     fun findAllByRequestedAccountIdOrderByCreatedAtAsc(accountId: Long): List<PhoneVerificationChallenge>
     fun countByRequestedAccountIdAndCreatedAtAfter(accountId: Long, after: LocalDateTime): Long
     fun countByNormalizedPhoneNumberAndCreatedAtAfter(phoneNumber: String, after: LocalDateTime): Long
+    fun countByGuestInvitationIdAndCreatedAtAfter(guestInvitationId: String, after: LocalDateTime): Long
     fun deleteAllByRequestedAccountId(accountId: Long)
 }
