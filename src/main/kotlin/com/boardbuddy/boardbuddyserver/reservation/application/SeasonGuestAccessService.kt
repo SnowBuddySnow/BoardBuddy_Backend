@@ -17,6 +17,7 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.GuestInvitationTargetT
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.GuestInvitationRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
+import jakarta.persistence.EntityManager
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
@@ -42,6 +43,7 @@ class SeasonGuestAccessService(
     private val features: FeatureAvailabilityProperties,
     private val flags: FeatureFlags,
     private val clock: Clock,
+    private val entities: EntityManager,
     transactionManager: PlatformTransactionManager
 ) {
     private val random = SecureRandom()
@@ -116,6 +118,9 @@ class SeasonGuestAccessService(
         if (!TOKEN.matches(token)) throw invalidSession()
         val invitation = (if (lock) invitations.findForUpdateByBookingTokenHash(digest(token))
             else invitations.findByBookingTokenHash(digest(token))).orElseThrow(::invalidSession)
+        // OpenEntityManagerInView may already hold the scope read. Reload under the row lock
+        // so every date sees proof expiry/revocation committed since the previous date.
+        if (lock) entities.refresh(invitation)
         if (invitation.verifiedGuest == null || invitation.bookingTokenExpiresAt?.isAfter(now()) != true) throw invalidSession()
         requireSeason(invitation)
         return invitation

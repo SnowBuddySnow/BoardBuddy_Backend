@@ -249,7 +249,8 @@ class ReservationApiController(
         val waitlistPosition: Int?,
         val attempts: Int,
         val success: Boolean,
-        val message: String?
+        val message: String?,
+        val verificationRequired: Boolean = false
     ) {
         companion object {
             fun from(date: LocalDate?, result: ReservationBookingResult): ReservationResultResponse {
@@ -265,7 +266,7 @@ class ReservationApiController(
                 )
             }
 
-            fun failed(date: LocalDate, message: String?): ReservationResultResponse {
+            fun failed(date: LocalDate, message: String?, verificationRequired: Boolean = false): ReservationResultResponse {
                 return ReservationResultResponse(
                     date = date,
                     reservationId = null,
@@ -274,7 +275,8 @@ class ReservationApiController(
                     waitlistPosition = null,
                     attempts = 0,
                     success = false,
-                    message = message
+                    message = message,
+                    verificationRequired = verificationRequired
                 )
             }
         }

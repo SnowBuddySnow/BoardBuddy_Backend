@@ -83,8 +83,15 @@ class SeasonGuestBookingController(
         admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!), principal(scope.guestId), ticket)
         val results = request.dates.distinct().map { date ->
             try { ReservationApiController.ReservationResultResponse.from(date, booking.reserveSelfGuest(request.bookingToken, date, request.stayPolicyVersion)) }
-            catch (ex: com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException) { throw ex }
-            catch (ex: com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException) { throw ex }
+            catch (ex: com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException) {
+                ReservationApiController.ReservationResultResponse.failed(date, ex.message, verificationRequired = true)
+            }
+            catch (ex: com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException) {
+                ReservationApiController.ReservationResultResponse.failed(date, ex.message, verificationRequired = true)
+            }
+            catch (ex: com.boardbuddy.boardbuddyserver.featureflag.FlagException) {
+                ReservationApiController.ReservationResultResponse.failed(date, ex.message, verificationRequired = ex.status == 404)
+            }
             catch (ex: RuntimeException) { ReservationApiController.ReservationResultResponse.failed(date, ex.message) }
         }
         return ok(results)

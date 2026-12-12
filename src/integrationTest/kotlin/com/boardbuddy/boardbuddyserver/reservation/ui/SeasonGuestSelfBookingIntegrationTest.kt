@@ -23,6 +23,8 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
@@ -62,6 +64,7 @@ class SeasonGuestSelfBookingIntegrationTest {
         jdbc.update("INSERT INTO feature_flags (flag_key,enabled) VALUES ('season-guest-self-booking',?) ON DUPLICATE KEY UPDATE enabled=?", enabled, enabled)
         flags.cache.expire()
     }
+    @MockitoSpyBean lateinit var bookingService: ReservationBookingService
     @MockitoBean lateinit var sms: PhoneVerificationSender
     data class Fixture(val member: Account, val crew: CoreCrew, val house: SeasonHouse, val token: String, val invitationId: String)
     data class Otp(val id: String, val code: String, val phone: String)
@@ -222,6 +225,28 @@ class SeasonGuestSelfBookingIntegrationTest {
         assertThat(result[0].path("success").asBoolean()).isFalse()
         assertThat(result[0].path("message").stringValue()).contains("신청·취소 가능 기간")
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservations WHERE guest_invitation_id=?", Long::class.java, f.invitationId)).isZero()
+    }
+
+    @Test fun expiryBetweenDatesReturnsCommittedReceiptsAndDoesNotBookRemainingDates() {
+        val f = fixture(); val initialOtp = otp(f); val proof = verify(f, initialOtp)
+        doAnswer { invocation ->
+            val result = invocation.callRealMethod()
+            jdbc.update("UPDATE guest_invitations SET booking_token_expires_at=? WHERE id=?", LocalDateTime.now().minusDays(1), f.invitationId)
+            result
+        }.whenever(bookingService).reserveSelfGuest(eq(proof), eq(date), eq(1))
+        val results = reserve(proof, listOf(date, date.plusDays(1), date.plusDays(2)))
+        assertThat(results.size()).isEqualTo(3)
+        assertThat(results[0].path("success").asBoolean()).isTrue()
+        assertThat(results[0].path("reservationCode").stringValue()).isNotBlank()
+        for (i in 1..2) {
+            assertThat(results[i].path("success").asBoolean()).isFalse()
+            assertThat(results[i].path("verificationRequired").asBoolean()).isTrue()
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservations WHERE guest_invitation_id=?", Long::class.java, f.invitationId)).isEqualTo(1)
+        // A request whose credential has already expired still fails before admission or any write.
+        request("/api/public/season-guests/reservations", mapOf("bookingToken" to proof, "dates" to listOf(date.plusDays(3)), "stayPolicyVersion" to 1)).andExpect(status().isForbidden)
+        val renewed = verify(f, otp(f, initialOtp.phone))
+        assertThat(data("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to renewed)).size()).isEqualTo(1)
     }
 
     @Test fun verificationCannotRenameAnExistingGuestOrAnotherCrewsHistory() {
