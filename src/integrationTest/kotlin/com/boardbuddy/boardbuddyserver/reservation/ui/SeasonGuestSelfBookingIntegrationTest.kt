@@ -162,7 +162,7 @@ class SeasonGuestSelfBookingIntegrationTest {
         val approval = fixture(GuestApprovalMode.INVITE_WITH_MANAGER_APPROVAL)
         assertThat(reserve(verify(approval))[0].path("status").stringValue()).isEqualTo("PENDING_APPROVAL")
     }
-    @Test fun admissionTicketsAreScopedToTheVerifiedInvitation() {
+    @Test fun admissionTicketsAreScopedToTheVerifiedGuest() {
         val f = fixture(); val proof = verify(f)
         val ticket = data("/api/public/season-guests/admission", mapOf("bookingToken" to proof, "date" to date)).path("ticket").stringValue()
         val next = invitations.create(f.member.id!!, GuestInvitationTargetType.SEASON, f.crew.id, null, 72)
@@ -191,6 +191,18 @@ class SeasonGuestSelfBookingIntegrationTest {
         assertThat(result[0].path("success").asBoolean()).isFalse()
         assertThat(result[0].path("message").stringValue()).contains("신청·취소 가능 기간")
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM reservations WHERE guest_invitation_id=?", Long::class.java, f.invitationId)).isZero()
+    }
+
+    @Test fun sameVerifiedPhoneCannotGainMultipleQueuePlacesThroughDifferentInvitations() {
+        val f = fixture(); val otp = otp(f); val first = verify(f, otp)
+        val admitted = data("/api/public/season-guests/admission", mapOf("bookingToken" to first, "date" to date))
+        assertThat(admitted.path("status").stringValue()).isEqualTo("ADMITTED")
+        val next = invitations.create(f.member.id!!, GuestInvitationTargetType.SEASON, f.crew.id, null, 72)
+        val secondFixture = f.copy(token = next.token, invitationId = next.invitation.id)
+        val second = verify(secondFixture, otp(secondFixture, otp.phone))
+        val samePlace = data("/api/public/season-guests/admission", mapOf("bookingToken" to second, "date" to date))
+        assertThat(samePlace.path("status").stringValue()).isEqualTo("ADMITTED") // concurrent=1: a second identity would be WAITING.
+        assertThat(samePlace.path("sequence").asLong()).isEqualTo(admitted.path("sequence").asLong())
     }
 
 }

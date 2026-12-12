@@ -69,7 +69,7 @@ class SeasonGuestBookingController(
             if (reason == "NOT_OPEN_YET" && opening != null) opensAt = opening.atZone(ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()
             else check(bookable) { "예약 가능한 날짜를 선택해 주세요." }
         }
-        return ok(admission.update(ApplicationAdmissionService.houseScope(house.id!!), principal(invitation.id), request.action, opensAt))
+        return ok(admission.update(ApplicationAdmissionService.houseScope(house.id!!), principal(invitation.verifiedGuest!!.id!!), request.action, opensAt))
     }
 
     @PostMapping("/api/public/season-guests/reservations")
@@ -79,9 +79,8 @@ class SeasonGuestBookingController(
         require(request.stayPolicyVersion == 1) { "숙박일 안내에 동의해 주세요." }
         val scope = access.scope(request.bookingToken)
         val house = houses.requireActiveLinkForCrew(scope.crewId).seasonHouse
-        // No member or another invitation's ticket can be substituted for this guest's place.
-        val invitationId = scope.invitationId
-        admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!), principal(invitationId), ticket)
+        // One verified person keeps one place even if they receive multiple invitations.
+        admission.requireTicket(ApplicationAdmissionService.houseScope(house.id!!), principal(scope.guestId), ticket)
         val results = request.dates.distinct().map { date ->
             try { ReservationApiController.ReservationResultResponse.from(date, booking.reserveSelfGuest(request.bookingToken, date, request.stayPolicyVersion)) }
             catch (ex: com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException) { throw ex }
@@ -101,7 +100,7 @@ class SeasonGuestBookingController(
     }
 
     private fun nowKst() = LocalDateTime.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul"))
-    private fun principal(id: String) = "SEASON_GUEST:$id"
+    private fun principal(id: Long) = "SEASON_GUEST:$id"
     private fun <T> ok(data: T) = ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.success(200, "Guest booking", data))
     data class Link(@field:NotBlank @field:Size(max = 43) val token: String = "")
     data class Phone(@field:NotBlank @field:Size(max = 43) val token: String = "", @field:NotBlank @field:Size(max = 20) val phoneNumber: String = "", val privacyConsent: Boolean = false)

@@ -12,7 +12,7 @@ All routes below are POST and return `Cache-Control: no-store`. API envelopes us
 | `/public/season-guests/phone` | `token`, `phoneNumber`, `privacyConsent: true` | `challengeId`, `expiresInSeconds`, `retryAfterSeconds` |
 | `/public/season-guests/phone/confirm` | `token`, `challengeId`, `code`, `name`, `privacyConsent: true` | `bookingToken`, `name`, `expiresAt` |
 | `/public/season-guests/availability` | `bookingToken`, `from`, `to` (range <62 days) | Date, bookability, opening time and reason only. No booking roster. |
-| `/public/season-guests/admission` | `bookingToken`, `date`, `action: JOIN/STATUS/LEAVE` | Existing admission view/ticket for the shared house, principal `SEASON_GUEST:<invitation ID>`. |
+| `/public/season-guests/admission` | `bookingToken`, `date`, `action: JOIN/STATUS/LEAVE` | Existing admission view/ticket for the shared house, principal `SEASON_GUEST:<verified guest ID>`. |
 | `/public/season-guests/reservations` | `bookingToken`, `dates` (1–62), `stayPolicyVersion: 1` | Per-date result, reservation code, status, waitlist position and failure message. Send the issued `X-Admission-Ticket` header. |
 | `/public/season-guests/reservations/lookup` | `bookingToken` | Only receipts recorded against this invitation: date, reservation code, status, waitlist position. |
 
@@ -24,7 +24,7 @@ OTP challenges must belong to the exact invitation. Invalid code attempts persis
 
 The regular `/crews/{id}/reservations` endpoint rejects `guestId`. Ordinary members also cannot supply a proxy guest through the shared-house endpoint; manager operations there remain available. The sender UI offers sharing/QR/history/revocation, with no proxy date picker. Legacy public crew-number `BB:SEASON:<id>` codes do not authorize a booking. Unused secure invitations continue to work. Previously account-redeemed links require a fresh invitation.
 
-Every new booking validates the active approved crew, active sponsoring member, active house/link, enabled guest policy, booking proof and invitation expiry/revocation. The booking transaction locks the invitation and then uses the existing member/house/day locks, capacity, guaranteed seats, guest approval mode, fee creation and idempotent replay logic. `requestedByAccount` remains the sponsoring member; `guestInvitation` records guest self-service provenance. No membership is created. Revoking an authenticated guest invitation invalidates its proof; it does not cancel existing reservations.
+Every new booking validates the active approved crew, active sponsoring member, active house/link, enabled guest policy, booking proof and invitation expiry/revocation. The booking transaction locks the invitation and then uses the existing member/house/day locks, capacity, guaranteed seats, guest approval mode, fee creation and idempotent replay logic. `requestedByAccount` remains the sponsoring member; `guestInvitation` records guest self-service provenance. No membership is created. The shared-house waiting room uses the stable verified guest identity, so multiple invitations for the same phone cannot create extra queue places. Revoking an authenticated guest invitation invalidates its proof; it does not cancel existing reservations.
 
 Existing 2-year guest retention and settlement rules are unchanged. Guest cancellation/changes continue through the crew managers; this release does not give guests a crew-management session.
 
