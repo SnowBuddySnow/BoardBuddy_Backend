@@ -11,6 +11,13 @@ import java.time.LocalDateTime
 import java.util.Optional
 
 interface GuestInvitationRepository : JpaRepository<GuestInvitation, String> {
+    fun findByTokenHash(tokenHash: String): Optional<GuestInvitation>
+    fun findByBookingTokenHash(bookingTokenHash: String): Optional<GuestInvitation>
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from GuestInvitation g where g.bookingTokenHash = :bookingTokenHash")
+    fun findForUpdateByBookingTokenHash(bookingTokenHash: String): Optional<GuestInvitation>
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GuestInvitation g where g.tokenHash = :tokenHash")
     fun findForUpdateByTokenHash(tokenHash: String): Optional<GuestInvitation>

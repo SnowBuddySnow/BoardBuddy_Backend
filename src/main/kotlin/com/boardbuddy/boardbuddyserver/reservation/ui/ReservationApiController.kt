@@ -47,6 +47,9 @@ class ReservationApiController(
         @Valid @RequestBody request: ReservationCreateRequest,
         @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
+        if (request.guestId != null) {
+            throw com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException("게스트는 초대 링크에서 본인 인증 후 직접 예약해 주세요.")
+        }
         // The waiting room meters whole requests; capacity is still decided per date below.
         reservationBookingService.requireAdmission(accountId, crewId, admissionTicket)
         val results = request.dates.map { date ->

@@ -142,6 +142,14 @@ class PhoneVerificationService(
 
     @Transactional
     fun startGuestVerification(phoneNumber: String, guestInvitationId: String? = null): ChallengeStarted {
+        val prepared = prepareGuestVerification(phoneNumber, guestInvitationId)
+        sender.sendVerificationCode(prepared.phoneNumber, prepared.code)
+        return prepared.challenge
+    }
+
+    /** Reserve quota before the caller contacts SMS; never expose this value through an API. */
+    @Transactional
+    fun prepareGuestVerification(phoneNumber: String, guestInvitationId: String?): PreparedGuestChallenge {
         val normalized = normalizeKoreanMobile(phoneNumber)
         signupPolicyService.requirePhoneAllowed(normalized)
         enforceGuestPhoneRequestLimits(normalized)
@@ -159,13 +167,12 @@ class PhoneVerificationService(
             expiresAt = LocalDateTime.now().plusSeconds(ttl)
         )
         challengeRepository.save(challenge)
-        sender.sendVerificationCode(normalized, code)
-        return ChallengeStarted(
-            id,
-            ttl,
-            authProperties.phoneVerification.minRequestIntervalSeconds
-        )
+        return PreparedGuestChallenge(normalized, code, ChallengeStarted(
+            id, ttl, authProperties.phoneVerification.minRequestIntervalSeconds
+        ))
     }
+
+    data class PreparedGuestChallenge(val phoneNumber: String, val code: String, val challenge: ChallengeStarted)
 
     @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
     fun confirmGuestVerification(challengeId: String, code: String?): GuestPhoneVerified {

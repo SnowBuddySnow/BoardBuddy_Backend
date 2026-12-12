@@ -23,10 +23,15 @@ CREATE TABLE `guest_invitations` (
   `expires_at` datetime(6) NOT NULL,
   `used_at` datetime(6) DEFAULT NULL,
   `used_by_account_id` bigint DEFAULT NULL,
+  `verified_guest_id` bigint DEFAULT NULL,
+  `booking_token_hash` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `booking_token_expires_at` datetime(6) DEFAULT NULL,
   `revoked_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_guest_invitation_token` (`token_hash`),
+  UNIQUE KEY `uq_guest_invitation_booking_token` (`booking_token_hash`),
+  KEY `idx_guest_invitation_verified_guest` (`verified_guest_id`),
   KEY `idx_guest_invitation_creator_created` (`created_by_account_id`,`created_at`),
   KEY `idx_guest_invitation_crew_expiry` (`crew_id`,`expires_at`),
   KEY `idx_guest_invitation_event_expiry` (`event_id`,`expires_at`),
@@ -34,6 +39,7 @@ CREATE TABLE `guest_invitations` (
   CONSTRAINT `fk_guest_invitation_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_guest_invitation_creator` FOREIGN KEY (`created_by_account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_guest_invitation_used_by` FOREIGN KEY (`used_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_guest_invitation_verified_guest` FOREIGN KEY (`verified_guest_id`) REFERENCES `guests` (`id`),
   CONSTRAINT `chk_guest_invitation_target` CHECK ((((`target_type` = _utf8mb4'SEASON') and (`crew_id` is not null) and (`event_id` is null)) or ((`target_type` = _utf8mb4'EVENT') and (`event_id` is not null) and (`crew_id` is null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

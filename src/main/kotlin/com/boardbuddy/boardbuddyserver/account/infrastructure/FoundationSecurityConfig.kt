@@ -51,14 +51,18 @@ class FoundationSecurityConfig(
                         "/api/season-houses", "/api/season-houses/**",
                         "/api/season-house-invitations", "/api/season-house-invitations/**",
                         "/api/public/season-house-invitations", "/api/public/season-house-invitations/**",
-                        "/api/guests", "/api/guests/**"
+                        "/api/guests", "/api/guests/**", "/api/public/season-guests/**"
                     ).denyAll()
                 }
                 auth
                     .requestMatchers(PrometheusScrapeAuthenticationFilter.PROMETHEUS_PATH)
                     .hasAuthority(PrometheusScrapeAuthenticationFilter.METRICS_AUTHORITY)
                     .requestMatchers(HttpMethod.GET, "/api/feature-flags", "/api/signup-policy", "/api/schools", "/api/public/events", "/api/public/events/*").permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/public/crew-invitations/preview",
+                    .requestMatchers(HttpMethod.POST, "/api/public/guest-invitations/preview",
+                        "/api/public/season-guests/phone", "/api/public/season-guests/phone/confirm",
+                        "/api/public/season-guests/availability", "/api/public/season-guests/admission",
+                        "/api/public/season-guests/reservations", "/api/public/season-guests/reservations/lookup",
+                        "/api/public/crew-invitations/preview",
                         "/api/public/season-house-invitations/preview",
                         "/api/public/event-guest-verification/preview",
                         "/api/public/event-guest-verification/phone",

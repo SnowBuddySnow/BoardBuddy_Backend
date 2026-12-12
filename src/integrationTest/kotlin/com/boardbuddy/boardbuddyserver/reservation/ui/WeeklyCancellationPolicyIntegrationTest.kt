@@ -136,9 +136,10 @@ class WeeklyCancellationPolicyIntegrationTest {
                 .andExpect(jsonPath("$.data.unavailableReason").value("BOOKING_CLOSED"))
                 .andExpect(jsonPath("$.data.cancellable").value(false))
             for (suffix in listOf("", ",\"guestId\":${guest.id}")) {
-                mvc.perform(post("/api/crews/${crew.id}/reservations").header("Authorization", bearer(member))
+                val response = mvc.perform(post("/api/crews/${crew.id}/reservations").header("Authorization", bearer(member))
                     .contentType(MediaType.APPLICATION_JSON).content("""{"dates":["$date"],"stayPolicyVersion":1$suffix}"""))
-                    .andExpect(status().isCreated).andExpect(jsonPath("$.data.results[0].success").value(false))
+                if (suffix.isNotEmpty()) response.andExpect(status().isForbidden) // Guests must use their own verified invitation.
+                else response.andExpect(status().isCreated).andExpect(jsonPath("$.data.results[0].success").value(false))
                     .andExpect(jsonPath("$.data.results[0].message").value("신청·취소 가능 기간이 아닙니다. 오픈 일정과 마감 시각을 확인해 주세요."))
             }
             mvc.perform(delete("/api/crews/${crew.id}/reservations/${ids[index]}").header("Authorization", bearer(member)))

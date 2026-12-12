@@ -139,26 +139,10 @@ class GuestInvitationApiIntegrationTest {
                 .content("""{"token":"$token1"}""")
         ).andExpect(status().isForbidden)
 
-        // Member redeems link #1 once -> succeeds.
-        mockMvc.perform(
-            post("/api/guest-invitations/redeem")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"token":"$token1"}""")
-        )
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.targetType").value("SEASON"))
-            .andExpect(jsonPath("$.data.crewId").value(crew.id))
-
-        // Second use of link #1 is rejected (strictly single-use).
-        mockMvc.perform(
-            post("/api/guest-invitations/redeem")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"token":"$token1"}""")
-        )
-            .andExpect(status().isBadRequest)
-            .andExpect(jsonPath("$.message").value("이미 사용된 게스트 초대 링크입니다. 초대한 부원에게 새 링크를 요청해 주세요."))
+        mockMvc.perform(post("/api/guest-invitations/redeem")
+            .header("Authorization", bearer(member)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"token":"$token1"}"""))
+            .andExpect(status().isForbidden)
 
         // Member can revoke unused link #2; once revoked it cannot be redeemed.
         mockMvc.perform(
@@ -223,7 +207,7 @@ class GuestInvitationApiIntegrationTest {
                 .header("Authorization", bearer(member))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""{"token":"$thirdToken"}""")
-        ).andExpect(status().isOk)
+        ).andExpect(status().isForbidden)
     }
 
     @Test
