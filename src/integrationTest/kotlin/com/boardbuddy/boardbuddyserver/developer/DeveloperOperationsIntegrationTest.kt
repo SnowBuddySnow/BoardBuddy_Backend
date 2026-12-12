@@ -169,10 +169,9 @@ class DeveloperOperationsIntegrationTest {
                 if (hours != null) this["hours"] = hours
             })))
         for (hours in listOf(336, null)) {
-            val before = LocalDateTime.now()
             val data = mapper.readTree(issue(hours).andExpect(status().isCreated).andReturn().response.contentAsString).path("data")
             val saved = invitationRepository.findById(data.path("invitation").path("id").asString()).orElseThrow()
-            assertThat(saved.expiresAt).isBetween(before.plusHours((hours ?: 72).toLong()), LocalDateTime.now().plusHours((hours ?: 72).toLong()))
+            assertThat(saved.expiresAt).isEqualTo(saved.createdAt.plusHours((hours ?: 72).toLong()))
         }
         issue(337).andExpect(status().isBadRequest)
     }
