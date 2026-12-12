@@ -48,6 +48,8 @@ class SeasonStayIntegrationTest {
     @Autowired lateinit var management: SeasonPassManagementService
     @Autowired lateinit var jwt: com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
     @Autowired lateinit var mvc: org.springframework.test.web.servlet.MockMvc
+    @Autowired lateinit var matrix: SeasonHouseMatrixService
+    @Autowired lateinit var notes: CrewMemberManagerNoteRepository
     private val today = LocalDate.of(2026,11,15)
 
     private fun crew(capacity: Int = 2) = crews.saveAndFlush(CoreCrew(name = "Stay ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
@@ -62,6 +64,31 @@ class SeasonStayIntegrationTest {
     private fun grant(manager: Account, crew: CoreCrew, account: Account, nights: Int? = 5) = passes.update(manager.id!!, crew.id!!, account.id!!,
         SeasonPassService.PassCommand(if (nights == null) "풀상주권" else "${nights}박권", today.minusDays(10), today.plusDays(100), nights))
     private fun reserve(account: Account, crew: CoreCrew, date: LocalDate = today.plusDays(1)) = service.reserveMember(account.id!!, crew.id!!, date, 1)
+
+    @Test fun managerNoteEditingPreservesLedgerAndAuthorAndRejectsStaleOrUnauthorizedWrites() {
+        val crew = crew(); val manager = member(crew, true); val otherManager = member(crew, true); val alice = member(crew)
+        val membership = memberships.findByAccountAndCrewAndStatus(alice, crew, CrewMembershipStatus.ACTIVE).orElseThrow()
+        val original = matrix.addMemberNote(manager.id!!, crew.id!!, membership.id!!,
+            SeasonHouseMatrixService.AddManagerNoteCommand(category = ManagerNoteCategory.PENALTY, penaltyDelta = 2, content = "Original note"))
+        val path = "/api/crews/${crew.id}/season-house/members/${membership.id}/notes/${original.id}"
+        fun patchNote(actor: Account, expected: String, content: String) = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(path)
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(actor.id)}").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+            .content("""{"content":"$content","expectedContent":"$expected"}"""))
+        patchNote(otherManager, "Original note", "Revised note").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path.substringBeforeLast('/'))
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(manager.id)}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data[0].content").value("Revised note"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data[0].penaltyDelta").value(2))
+        val persisted = notes.findById(original.id).orElseThrow()
+        assertThat(persisted.author.id).isEqualTo(manager.id)
+        assertThat(persisted.createdAt).isEqualTo(original.createdAt)
+        patchNote(manager, "Original note", "Stale overwrite").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict)
+        patchNote(alice, "Revised note", "Unauthorized").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
+        patchNote(member(crew(), true), "Revised note", "Other crew").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isForbidden)
+        patchNote(manager, "Revised note", "  ").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest)
+        matrix.deleteMemberNote(manager.id!!, crew.id!!, membership.id!!, original.id)
+        patchNote(manager, "Revised note", "Restore deleted").andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNotFound)
+    }
 
     @Test fun dateFreeAssignmentPreservesEachMembersWindowAndCommittedNightsAtomically() {
         val crew = crew(20); val manager = member(crew,true); val bob = member(crew); val alice = member(crew)
