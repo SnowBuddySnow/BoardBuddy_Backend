@@ -73,3 +73,7 @@ object OpsFlags {
     const val SMS_VERIFICATION = "sms-verification"
     const val EVENT_CONSENT_EXPIRATION = "event-consent-expiration"
 }
+
+object ReleaseFlags {
+    const val SEASON_GUEST_SELF_BOOKING = "season-guest-self-booking"
+}

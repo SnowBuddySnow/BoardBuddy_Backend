@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 import tools.jackson.databind.ObjectMapper
 import java.time.*
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+@SpringBootTest(properties = ["boardbuddy.feature-flags.environment=staging", "boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
 class WeeklyCancellationPolicyIntegrationTest {
     companion object {
