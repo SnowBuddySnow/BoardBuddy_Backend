@@ -24,7 +24,23 @@ class SeasonStayController(private val passes: SeasonPassService, private val an
     @PutMapping("/passes")
     fun assign(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @Valid @RequestBody request: AssignmentRequest) =
         ApiResponse.success(200, "Season passes assigned", mapOf("updated" to management.assign(accountId, crewId, request.memberIds,
-            SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, request.totalNights))))
+            SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, request.totalNights, request.passType))))
+    // Distinct routes make an older Backend reject PAYG writes instead of interpreting null as an unlimited pass.
+    @PutMapping("/passes/payg")
+    fun assignPayg(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @Valid @RequestBody request: AssignmentRequest): ApiResponse<Map<String, Int>> {
+        require(request.totalNights == null) { "방문형 이용권에는 선불 박수를 설정할 수 없습니다." }
+        return ApiResponse.success(200, "PAYG passes assigned", mapOf("updated" to management.assign(accountId, crewId, request.memberIds,
+            SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, null, com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG))))
+    }
+
+    @PutMapping("/passes/{memberId}/payg")
+    fun updatePayg(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable memberId: Long,
+        @Valid @RequestBody request: PassRequest): ApiResponse<SeasonPassService.Summary> {
+        require(request.totalNights == null) { "방문형 이용권에는 선불 박수를 설정할 수 없습니다." }
+        return ApiResponse.success(200, "PAYG pass updated", passes.update(accountId, crewId, memberId,
+            SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, null, com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG)))
+    }
+
     @GetMapping("/pass")
     fun mine(@CurrentAccount accountId: Long, @PathVariable crewId: Long) =
         ApiResponse.success(200, "Season pass retrieved", passes.summary(accountId, crewId, accountId))
@@ -36,7 +52,7 @@ class SeasonStayController(private val passes: SeasonPassService, private val an
     @PutMapping("/passes/{memberId}")
     fun updatePass(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable memberId: Long,
         @Valid @RequestBody request: PassRequest) = ApiResponse.success(200, "Season pass updated",
-        passes.update(accountId, crewId, memberId, SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, request.totalNights)))
+        passes.update(accountId, crewId, memberId, SeasonPassService.PassCommand(request.name, request.startsOn, request.endsOn, request.totalNights, request.passType)))
 
     @PatchMapping("/reservations/{reservationId}/completion")
     fun complete(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable reservationId: Long, @RequestBody request: CompletionRequest): ApiResponse<Void> {
@@ -52,10 +68,10 @@ class SeasonStayController(private val passes: SeasonPassService, private val an
     fun send(@CurrentAccount accountId: Long, @PathVariable crewId: Long, @Valid @RequestBody request: AnnouncementRequest) =
         ApiResponse.success(201, "Stay announcement sent", announcements.send(accountId, crewId, request.date, request.title, request.body, request.scope))
 
-    data class PassRequest(@field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, @field:Min(1) @field:Max(366) val totalNights: Int?)
+    data class PassRequest(@field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, @field:Min(1) @field:Max(366) val totalNights: Int?, val passType: com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType? = null)
     data class AssignmentRequest(@field:NotEmpty @field:Size(max = 50) val memberIds: List<Long>,
         @field:NotBlank @field:Size(max = 60) val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null,
-        @field:Min(1) @field:Max(366) val totalNights: Int?)
+        @field:Min(1) @field:Max(366) val totalNights: Int?, val passType: com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType? = null)
     data class CompletionRequest(val completed: Boolean)
     data class AnnouncementRequest(val date: LocalDate, val requestKey: String? = null,
         val scope: StayAnnouncementService.Scope = StayAnnouncementService.Scope.HOUSE,

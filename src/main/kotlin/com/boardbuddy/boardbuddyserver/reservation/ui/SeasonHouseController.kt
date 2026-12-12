@@ -129,7 +129,8 @@ class SeasonHouseController(
                     teachingEnabled = request.teachingEnabled,
                     guestEnabled = request.guestEnabled,
                     guestApprovalMode = request.guestApprovalMode,
-                    guestPerNightFeeKrw = request.guestPerNightFeeKrw
+                    guestPerNightFeeKrw = request.guestPerNightFeeKrw,
+                    paygPerNightFeeKrw = request.paygPerNightFeeKrw
                 )
             )
         )
@@ -288,7 +289,8 @@ class SeasonHouseController(
         val teachingEnabled: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
-        @field:Min(0) val guestPerNightFeeKrw: Int? = null
+        @field:Min(0) val guestPerNightFeeKrw: Int? = null,
+        @field:Min(0) val paygPerNightFeeKrw: Int? = null
     )
 
     data class ApproveWaitlistRequest(

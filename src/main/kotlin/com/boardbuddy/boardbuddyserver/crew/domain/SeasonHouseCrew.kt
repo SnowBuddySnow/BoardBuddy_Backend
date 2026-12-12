@@ -62,6 +62,9 @@ class SeasonHouseCrew(
     @Column(name = "guest_per_night_fee_krw", nullable = false)
     var guestPerNightFeeKrw: Int = 0,
 
+    @Column(name = "payg_per_night_fee_krw", nullable = false)
+    var paygPerNightFeeKrw: Int = 0,
+
     @Column(name = "joined_at", nullable = false)
     var joinedAt: LocalDateTime = LocalDateTime.now(),
 

@@ -163,7 +163,8 @@ class SeasonHouseMatrixService(
                         usedNights = completed,
                         reservedNights = (committed - completed).coerceAtLeast(0),
                         remainingNights = it.totalNights?.let { total -> (total.toLong() - committed).coerceAtLeast(0) },
-                        perNightFeeKrw = it.perNightFeeKrw,
+                        perNightFeeKrw = if (it.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) actingLink.paygPerNightFeeKrw else it.perNightFeeKrw,
+                        passType = it.passType,
                         passCharge = passCharge?.let { c -> ChargeView.from(c) }
                     )
                 },
@@ -423,6 +424,7 @@ class SeasonHouseMatrixService(
                         reservation = booking,
                         amountKrw = command.amountKrw
                             ?: if (booking.guest != null) (crewLink?.guestPerNightFeeKrw ?: 0)
+                            else if (booking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) crewLink?.paygPerNightFeeKrw ?: 0
                             else booking.memberSeasonPass?.perNightFeeKrw ?: 0
                     )
                 }
@@ -725,7 +727,8 @@ class SeasonHouseMatrixService(
         val reservedNights: Long,
         val remainingNights: Long?,
         val perNightFeeKrw: Int,
-        val passCharge: ChargeView?
+        val passCharge: ChargeView?,
+        val passType: com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType = com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.ALLOWANCE
     )
 
     data class MatrixCellView(
