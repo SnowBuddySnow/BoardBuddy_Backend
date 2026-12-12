@@ -14,6 +14,7 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long> {
+    fun findAllByGuestInvitationIdOrderByReservationDayReservationDateAsc(invitationId: String): List<ReservationBooking>
     @Query(
         """select count(b) from ReservationBooking b where b.bookingCrew.id = :crewId
         and b.reservationDay.reservationDate = :date and b.status = :status"""

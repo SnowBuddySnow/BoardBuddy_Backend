@@ -17,7 +17,8 @@ body:json {
 }
 
 docs {
-  Use the token returned by Create guest invitation. This consumes the invitation.
+  EVENT only: use the token returned by Create guest invitation. This consumes the event invitation.
+  SEASON guests use the public self-service phone verification and reservation routes instead; this route rejects SEASON proxy redemption.
 
   - Send a BoardBuddy access token.
   - Returns HTTP 200.

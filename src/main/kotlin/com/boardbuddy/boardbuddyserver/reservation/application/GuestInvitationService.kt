@@ -124,7 +124,7 @@ class GuestInvitationService(
         if (!isCreator && !isCrewManager && !account.isPlatformAdmin) {
             throw ForbiddenException("이 게스트 초대 링크를 회수할 권한이 없습니다.")
         }
-        if (invitation.usedAt == null && invitation.revokedAt == null) {
+        if ((invitation.usedAt == null || invitation.targetType == GuestInvitationTargetType.SEASON) && invitation.revokedAt == null) {
             invitation.revokedAt = LocalDateTime.now(clock)
         }
     }
@@ -156,10 +156,7 @@ class GuestInvitationService(
                 if (!crew.seasonHouseGuestEnabled) {
                     throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
                 }
-                val activeMember = memberships.existsByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
-                if (!activeMember) {
-                    throw ForbiddenException("시즌방 게스트 예약은 해당 크루의 부원이 대신 접수할 수 있어요. 크루 운영진이나 초대한 부원에게 요청해 주세요.")
-                }
+                throw ForbiddenException("시즌방 게스트는 초대 링크에서 본인 인증 후 직접 예약해 주세요.")
             }
             GuestInvitationTargetType.EVENT -> {
                 val event = invitation.event ?: throw ResourceNotFoundException("Event not found")
@@ -249,8 +246,8 @@ class GuestInvitationService(
         companion object {
             fun from(invitation: GuestInvitation, now: LocalDateTime): InvitationView {
                 val status = when {
-                    invitation.usedAt != null -> "USED"
                     invitation.revokedAt != null -> "REVOKED"
+                    invitation.usedAt != null -> "USED"
                     !invitation.expiresAt.isAfter(now) -> "EXPIRED"
                     else -> "AVAILABLE"
                 }
