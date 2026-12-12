@@ -35,7 +35,7 @@ class CrewInvitationService(
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun create(accountId: Long, crewId: Long, hours: Int, maxUses: Int): Created {
-        require(hours in 1..168 && maxUses in 1..500) { "Invitation lifetime or use limit is invalid" }
+        require(hours in 1..336 && maxUses in 1..500) { "Invitation lifetime or use limit is invalid" }
         val crew = managedCrew(accountId, crewId)
         val now = LocalDateTime.now(clock)
         require(invitations.countByCrewIdAndRevokedAtIsNullAndExpiresAtAfter(crewId, now) < 20) { "Revoke an existing invitation before creating more" }
