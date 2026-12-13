@@ -157,6 +157,7 @@
     "POST /api/crew-invitations/accept",
     "POST /api/crews/{crewId}/applications",
     "POST /api/crews/{crewId}/applications/{applicationId}/approve",
+    "POST /api/crews/{crewId}/captain/transfer",
     "POST /api/crews/{crewId}/invitations",
     "POST /api/crews/{crewId}/managers/{targetAccountId}",
     "POST /api/crews/{crewId}/memberships/{membershipId}/removal",
