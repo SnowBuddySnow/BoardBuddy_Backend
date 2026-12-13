@@ -24,18 +24,19 @@ class CrewCaptainTransferService(
         require(actorId != targetAccountId) { "다른 크루원에게 크루장을 넘겨 주세요." }
         // Join, leave and account erasure take the account mutex first. Sorted account
         // locks prevent a deleted recipient or an erasing captain from racing this handover.
-        listOf(actorId, targetAccountId).sorted().forEach { id ->
-            accounts.findForCrewJoin(id).orElseThrow { ResourceNotFoundException("계정을 찾을 수 없습니다.") }
+        // Defer any missing recipient error until the caller's locked role is verified.
+        val lockedAccountIds = listOf(actorId, targetAccountId).sorted().filter { id ->
+            accounts.findForCrewJoin(id).isPresent
         }
         // Same crew mutex as developer role changes. Lock before loading any memberships,
         // then refresh both roles under row locks to reject stale/concurrent requests.
         val crew = crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("크루를 찾을 수 없습니다.") }
         val locked = memberships.lockCaptainTransferMembers(crewId, listOf(actorId, targetAccountId))
         val actor = locked.firstOrNull { it.account.id == actorId }
-        if (!crew.isActive() || actor == null || !actor.account.isActive() || actor.role != CrewRole.CREW_CAPTAIN) {
+        if (actorId !in lockedAccountIds || !crew.isActive() || actor == null || !actor.account.isActive() || actor.role != CrewRole.CREW_CAPTAIN) {
             throw ForbiddenException("현재 크루장만 크루장을 넘길 수 있습니다.")
         }
-        val target = locked.firstOrNull { it.account.id == targetAccountId }
+        val target = locked.firstOrNull { it.account.id == targetAccountId && targetAccountId in lockedAccountIds }
             ?: throw ResourceNotFoundException("현재 소속된 크루원을 선택해 주세요.")
         if (!target.account.isActive()) throw ForbiddenException("활성 계정인 크루원에게만 넘길 수 있습니다.")
         check(memberships.findAllByCrewAndStatusAndRole(crew, CrewMembershipStatus.ACTIVE, CrewRole.CREW_CAPTAIN)

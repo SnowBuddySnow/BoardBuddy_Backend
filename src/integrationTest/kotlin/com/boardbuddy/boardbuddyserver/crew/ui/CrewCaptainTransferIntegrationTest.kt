@@ -45,9 +45,10 @@ class CrewCaptainTransferIntegrationTest {
         members.saveAndFlush(CrewMembership(account = account, crew = crew, role = role, status = status, joinedAt = LocalDateTime.now()))
         return account
     }
-    private fun transfer(actor: Account, crew: CoreCrew, target: Account) = mvc.perform(post("/api/crews/${crew.id}/captain/transfer")
+    private fun transfer(actor: Account, crew: CoreCrew, target: Account) = transferToId(actor, crew, target.id!!)
+    private fun transferToId(actor: Account, crew: CoreCrew, targetId: Long) = mvc.perform(post("/api/crews/${crew.id}/captain/transfer")
         .header("Authorization", "Bearer ${jwt.generateAccessToken(actor.id)}")
-        .contentType(MediaType.APPLICATION_JSON).content("""{"targetAccountId":${target.id}}"""))
+        .contentType(MediaType.APPLICATION_JSON).content("""{"targetAccountId":${targetId}}"""))
     private fun role(account: Account) = members.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).orElseThrow().role
 
     @Test fun captainTransfersToRegularMemberAndOldPrivilegesAreRevokedImmediately() {
@@ -70,6 +71,8 @@ class CrewCaptainTransferIntegrationTest {
         val left = member(c, status = CrewMembershipStatus.LEFT); val outsider = member(crew())
         transfer(captain, c, captain).andExpect(status().isBadRequest)
         transfer(manager, c, captain).andExpect(status().isForbidden)
+        transferToId(manager, c, Long.MAX_VALUE).andExpect(status().isForbidden)
+        transferToId(captain, c, Long.MAX_VALUE).andExpect(status().isNotFound)
         transfer(captain, c, outsider).andExpect(status().isNotFound)
         transfer(captain, c, left).andExpect(status().isNotFound)
         transfer(captain, c, inactive).andExpect(status().isForbidden)
