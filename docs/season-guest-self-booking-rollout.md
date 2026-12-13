@@ -23,7 +23,10 @@ Already-created bookings remain in the existing reservation/charge/approval syst
    selects dates, consents to the stay policy, and sees confirmed/waiting/approval receipts.
    Verify sponsor fees, capacity, duplicates, cross-invitation queue identity, reauthentication,
    and expiry between dates. No invitation-wide night cap is imposed (maintainer decision).
-5. Rehearse OFF rollback and restore ON. Check operator effective values and audit logs.
+5. Rehearse OFF rollback and restore ON. Web #193 hides guest cards and gates both
+   guest routes while OFF. To offer proxy booking again, restore the previous Web revision
+   and confirm the legacy flow against the flag-OFF Backend. Switching OFF alone cannot
+   restore the removed picker. Check operator effective values and audit logs.
    Existing browser state/public flags use availability-oriented caches; rollback propagation
    is not instantaneous. Follow docs/feature-flags.md for cache/failure semantics.
 
