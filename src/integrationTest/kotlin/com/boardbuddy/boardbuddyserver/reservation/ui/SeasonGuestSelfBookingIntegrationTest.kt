@@ -92,6 +92,21 @@ class SeasonGuestSelfBookingIntegrationTest {
     private fun verify(f: Fixture, otp: Otp = otp(f)) = data("/api/public/season-guests/phone/confirm", confirm(f, otp)).path("bookingToken").stringValue()
     private fun reserve(proof: String, days: List<LocalDate> = listOf(date)) = data("/api/public/season-guests/reservations", mapOf("bookingToken" to proof, "dates" to days, "stayPolicyVersion" to 1))
 
+    @Test fun proxyAdmissionFollowsTheReleaseFlagAndAllowsQueueCleanup() {
+        val f = fixture()
+        verify(f)
+        val guestId = invitationRows.findById(f.invitationId).orElseThrow().verifiedGuest!!.id!!
+        fun admission(action: String) = mvc.perform(post("/api/crews/${f.crew.id}/reservations/admission")
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(f.member.id!!)}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(mapOf("guestId" to guestId, "date" to date, "action" to action))))
+        admission("JOIN").andExpect(status().isForbidden)
+        setSelfBooking(false)
+        admission("JOIN").andExpect(status().isOk)
+        setSelfBooking(true)
+        admission("LEAVE").andExpect(status().isOk)
+    }
+
     @Test fun invitationQuotaExpiresAfterOneApplicationDay() {
         val f = fixture()
         repeat(20) { otp(f) }
