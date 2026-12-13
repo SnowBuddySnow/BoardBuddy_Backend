@@ -92,6 +92,15 @@ class SeasonGuestSelfBookingIntegrationTest {
     private fun verify(f: Fixture, otp: Otp = otp(f)) = data("/api/public/season-guests/phone/confirm", confirm(f, otp)).path("bookingToken").stringValue()
     private fun reserve(proof: String, days: List<LocalDate> = listOf(date)) = data("/api/public/season-guests/reservations", mapOf("bookingToken" to proof, "dates" to days, "stayPolicyVersion" to 1))
 
+    @Test fun invitationQuotaExpiresAfterOneApplicationDay() {
+        val f = fixture()
+        repeat(20) { otp(f) }
+        val body = mapOf("token" to f.token, "phoneNumber" to "01081115555", "privacyConsent" to true)
+        request("/api/public/season-guests/phone", body).andExpect(status().isBadRequest)
+        jdbc.update("UPDATE phone_verification_challenges SET created_at = DATE_SUB(created_at, INTERVAL 25 HOUR) WHERE guest_invitation_id=?", f.invitationId)
+        request("/api/public/season-guests/phone", body).andExpect(status().isOk)
+    }
+
     @Test fun releaseOffPreservesLegacyRedemptionAndBlocksGuestSessions() {
         val f = fixture(); val proof = verify(f)
         setSelfBooking(false)
@@ -175,6 +184,22 @@ class SeasonGuestSelfBookingIntegrationTest {
         val disabled = fixture(); val disabledProof = verify(disabled)
         jdbc.update("UPDATE season_house_crews SET guest_enabled=0 WHERE crew_id=?", disabled.crew.id)
         request("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to disabledProof)).andExpect(status().isNotFound)
+    }
+
+    @Test fun independentInvitationsCanConcurrentlyConfirmOneNewPhone() {
+        val first = fixture()
+        val second = fixture()
+        val a = otp(first)
+        val b = otp(second, a.phone)
+        val results = concurrentRequests(listOf(first to a, second to b).map { (f, code) ->
+            { request("/api/public/season-guests/phone/confirm", confirm(f, code)).andReturn().response }
+        })
+        assertThat(results.map { it.status }).containsExactly(200, 200)
+        val proofs = results.map { json.readTree(it.contentAsString).path("data").path("bookingToken").stringValue() }
+        assertThat(proofs.distinct()).hasSize(2)
+        val ids = listOf(first, second).map { invitationRows.findById(it.invitationId).orElseThrow().verifiedGuest!!.id!! }
+        assertThat(ids.distinct()).hasSize(1)
+        proofs.forEach { data("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to it)) }
     }
 
     @Test fun concurrentProofConfirmationAndBookingProduceOneIdentityAndOneStay() {

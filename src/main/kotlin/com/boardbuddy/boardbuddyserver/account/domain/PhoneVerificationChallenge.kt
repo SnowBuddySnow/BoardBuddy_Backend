@@ -7,7 +7,6 @@ import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
 import jakarta.persistence.Version
-import org.hibernate.annotations.CreationTimestamp
 import org.hibernate.annotations.UpdateTimestamp
 import java.time.LocalDateTime
 
@@ -46,9 +45,8 @@ class PhoneVerificationChallenge(
     @Column(name = "consumed_at")
     var consumedAt: LocalDateTime? = null,
 
-    @CreationTimestamp
     @Column(nullable = false, updatable = false)
-    var createdAt: LocalDateTime? = null,
+    var createdAt: LocalDateTime,
 
     @UpdateTimestamp
     @Column(nullable = false)

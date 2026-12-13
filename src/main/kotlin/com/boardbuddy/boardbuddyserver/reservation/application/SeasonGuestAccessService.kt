@@ -14,7 +14,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.GuestInvitation
 import com.boardbuddy.boardbuddyserver.reservation.domain.GuestInvitationTargetType
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
+import com.boardbuddy.boardbuddyserver.common.model.PublicCodeEntity
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.GuestInvitationRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
 import jakarta.persistence.EntityManager
@@ -72,7 +72,7 @@ class SeasonGuestAccessService(
                 "이미 사용된 초대 링크입니다. 초대한 부원에게 새 링크를 요청해 주세요."
             }
             // The link lock serializes retries, and failed/ambiguous SMS sends still spend quota.
-            check(challenges.countByGuestInvitationIdAndCreatedAtAfter(invitation.id, LocalDateTime.now().minusDays(1)) < 20) {
+            check(challenges.countByGuestInvitationIdAndCreatedAtAfter(invitation.id, now().minusDays(1)) < 20) {
                 "초대 링크의 인증 요청 한도를 초과했습니다. 나중에 다시 시도해 주세요."
             }
             phones.prepareGuestVerification(phone, invitation.id)
@@ -94,11 +94,14 @@ class SeasonGuestAccessService(
         if (boundGuest != null && boundGuest.normalizedPhoneNumber != verified.normalizedPhoneNumber) {
             throw ForbiddenException("이 초대 링크를 사용할 수 없습니다.")
         }
-        val guest = boundGuest ?: guests.findByNormalizedPhoneNumber(verified.normalizedPhoneNumber).orElse(null)
-            ?: ReservationGuest(name = name.trim(), normalizedPhoneNumber = verified.normalizedPhoneNumber, phoneVerifiedAt = verified.verifiedAt)
-        // A phone identity is shared across invitations and crews; verification must not rename its history.
-        guest.phoneVerifiedAt = verified.verifiedAt
-        invitation.verifiedGuest = guests.saveAndFlush(guest)
+        val guest = boundGuest ?: run {
+            guests.insertIfAbsent(PublicCodeEntity.generatePublicCode("GU"), name.trim(),
+                verified.normalizedPhoneNumber, verified.verifiedAt)
+            // Read by phone, never by generated code: an unrelated code collision must fail closed.
+            guests.findByNormalizedPhoneNumber(verified.normalizedPhoneNumber).orElseThrow()
+        }
+        guest.phoneVerifiedAt = maxOf(guest.phoneVerifiedAt, verified.verifiedAt)
+        invitation.verifiedGuest = guest
         invitation.usedAt = invitation.usedAt ?: now()
         val proof = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         invitation.bookingTokenHash = digest(proof)
