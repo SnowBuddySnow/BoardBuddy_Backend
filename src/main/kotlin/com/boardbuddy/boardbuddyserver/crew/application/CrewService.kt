@@ -330,6 +330,7 @@ class CrewService(
     }
 
     private fun updateManagerRole(accountId: Long, crewId: Long, targetAccountId: Long, role: CrewRole) {
+        crewRepository.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         if (!requireAccount(accountId).isPlatformAdmin) {
             requireCaptain(accountId, crewId)
         }

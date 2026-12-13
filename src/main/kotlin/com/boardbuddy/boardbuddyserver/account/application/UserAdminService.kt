@@ -39,7 +39,8 @@ class UserAdminService(
     private val developerAccess: SchoolManagementDeveloperAccess,
     private val schoolRepository: SchoolRepository,
     private val applicationRepository: MembershipApplicationRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val crews: com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 ) {
 
     @Transactional(readOnly = true)
@@ -134,6 +135,7 @@ class UserAdminService(
         role: CrewRole
     ): UserAdminSummary {
         requireDeveloper(developerAccountId)
+        crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         val target = accountRepository.findById(targetAccountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val membership = activeMembership(targetAccountId, crewId)
