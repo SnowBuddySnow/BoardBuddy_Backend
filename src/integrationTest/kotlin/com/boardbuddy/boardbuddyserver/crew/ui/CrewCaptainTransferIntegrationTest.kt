@@ -36,6 +36,7 @@ class CrewCaptainTransferIntegrationTest {
     @Autowired lateinit var members: CrewMembershipRepository
     @Autowired lateinit var service: CrewCaptainTransferService
     @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var deletion: com.boardbuddy.boardbuddyserver.account.application.AccountDeletionService
 
     private fun crew() = crews.saveAndFlush(CoreCrew(name = "Transfer-${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
         dailyCapacity = 1, capacityLimited = false, reservationPeriodLimitDays = 0, crewPin = "1234", crewPinHash = "fixture"))
@@ -92,6 +93,21 @@ class CrewCaptainTransferIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships WHERE crew_id=? AND status='ACTIVE' AND role='CREW_CAPTAIN'", Int::class.java, c.id)).isEqualTo(1)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM manager_action_logs WHERE manager_account_id=? AND action_type='CREW_CAPTAIN_TRANSFERRED'", Int::class.java, captain.id)).isEqualTo(1)
         assertThat(role(captain)).isEqualTo(CrewRole.CREW_MANAGER)
+    }
+
+    @Test fun racingRecipientErasureCannotLeaveTheCrewWithoutAnActiveCaptain() {
+        repeat(4) {
+            val c = crew(); val captain = member(c, CrewRole.CREW_CAPTAIN); val target = member(c)
+            val start = CountDownLatch(1)
+            Executors.newFixedThreadPool(2).use { executor ->
+                val transfer = executor.submit(Callable { check(start.await(5, TimeUnit.SECONDS)); runCatching { service.transfer(captain.id!!, c.id!!, target.id!!) } })
+                val erase = executor.submit(Callable { check(start.await(5, TimeUnit.SECONDS)); runCatching { deletion.deleteForFreshSignup(target.id!!) } })
+                start.countDown()
+                val outcomes = listOf(transfer.get(15, TimeUnit.SECONDS), erase.get(15, TimeUnit.SECONDS))
+                assertThat(outcomes.count { it.isSuccess }).isEqualTo(1)
+            }
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM crew_memberships m JOIN accounts a ON a.id=m.account_id WHERE m.crew_id=? AND m.status='ACTIVE' AND m.role='CREW_CAPTAIN' AND a.status='ACTIVE'", Int::class.java, c.id)).isEqualTo(1)
+        }
     }
 
     companion object {

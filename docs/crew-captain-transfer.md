@@ -7,7 +7,9 @@ bypass this endpoint's captain requirement. Existing developer support tools rem
 
 The new captain receives manager access; the former captain becomes a crew manager.
 Both changes and `CREW_CAPTAIN_TRANSFERRED` in the existing manager audit log commit together.
-Crew-role writes share the crew row mutex, and both memberships are checked under row locks.
+Account erasure and transfer share account row locks; transfers acquire accounts in sorted order
+before the crew mutex. Crew-role writes share that crew mutex, and both memberships are
+checked under row locks.
 A repeated request from the former captain fails authorization; it cannot transfer again.
 The operation does not change crew ownership of resources, reservations, passes or settlements.
 

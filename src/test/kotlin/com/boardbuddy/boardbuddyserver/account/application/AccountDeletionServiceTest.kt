@@ -63,7 +63,7 @@ class AccountDeletionServiceTest {
             universityVerificationStatus = UniversityVerificationStatus.VERIFIED,
             isPlatformAdmin = true
         )
-        whenever(accountRepository.findById(42)).thenReturn(Optional.of(account))
+        whenever(accountRepository.findForCrewJoin(42)).thenReturn(Optional.of(account))
         whenever(
             crewMembershipRepository.existsByAccountAndStatusAndRoleIn(
                 account,
@@ -102,7 +102,7 @@ class AccountDeletionServiceTest {
     @Test
     fun activeCaptainMustTransferRoleBeforeDeletion() {
         val account = Account(id = 42, status = AccountStatus.ACTIVE)
-        whenever(accountRepository.findById(42)).thenReturn(Optional.of(account))
+        whenever(accountRepository.findForCrewJoin(42)).thenReturn(Optional.of(account))
         whenever(
             crewMembershipRepository.existsByAccountAndStatusAndRoleIn(
                 account,

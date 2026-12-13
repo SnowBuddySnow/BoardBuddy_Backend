@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional
 
 @Service
 class CrewCaptainTransferService(
+    private val accounts: com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository,
     private val crews: CoreCrewRepository,
     private val memberships: CrewMembershipRepository,
     private val audit: ManagerActionLogRepository
@@ -21,6 +22,11 @@ class CrewCaptainTransferService(
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun transfer(actorId: Long, crewId: Long, targetAccountId: Long) {
         require(actorId != targetAccountId) { "다른 크루원에게 크루장을 넘겨 주세요." }
+        // Join, leave and account erasure take the account mutex first. Sorted account
+        // locks prevent a deleted recipient or an erasing captain from racing this handover.
+        listOf(actorId, targetAccountId).sorted().forEach { id ->
+            accounts.findForCrewJoin(id).orElseThrow { ResourceNotFoundException("계정을 찾을 수 없습니다.") }
+        }
         // Same crew mutex as developer role changes. Lock before loading any memberships,
         // then refresh both roles under row locks to reject stale/concurrent requests.
         val crew = crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("크루를 찾을 수 없습니다.") }
