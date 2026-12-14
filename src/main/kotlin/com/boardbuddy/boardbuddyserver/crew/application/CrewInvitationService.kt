@@ -9,6 +9,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.*
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
+import com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
@@ -27,7 +28,8 @@ class CrewInvitationService(
     private val accounts: AccountRepository,
     private val memberships: CrewMembershipRepository,
     private val applications: MembershipApplicationRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val initialPasses: InitialSeasonPassService
 ) {
     @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
     private var schoolVerificationEnforced = false
@@ -104,13 +106,15 @@ class CrewInvitationService(
         application.requiresOperatorApproval = !autoJoin
         if (autoJoin) {
             application.approveAutomatically(now)
-            memberships.save(CrewMembership(
+            val joinedMembership = CrewMembership(
                 account = account,
                 crew = crew,
                 role = CrewRole.CREW_MEMBER,
                 status = CrewMembershipStatus.ACTIVE,
                 joinedAt = now
-            ))
+            )
+            memberships.save(joinedMembership)
+            initialPasses.assign(joinedMembership, accountId)
         }
         redemptions.save(CrewInvitationRedemption(invitation = invitation, account = account, application = applications.save(application), createdAt = now))
         invitation.useCount += 1

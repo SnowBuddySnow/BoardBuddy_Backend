@@ -41,8 +41,13 @@ class UserAdminServiceTest {
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
     @Mock lateinit var schoolRepository: SchoolRepository
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
+    @Mock lateinit var crews: com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
     @Mock lateinit var clock: Clock
+    @Mock lateinit var initialPasses: com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
     @InjectMocks lateinit var service: UserAdminService
+
+    @org.junit.jupiter.api.BeforeEach
+    fun roleMutex() { org.mockito.Mockito.lenient().`when`(crews.findForInvitation(org.mockito.kotlin.any())).thenReturn(Optional.of(testCrew(id = 5L, name = "Crew"))) }
 
     @Test
     fun developerSearchReturnsDisplayNameAlongsideIdentifiers() {

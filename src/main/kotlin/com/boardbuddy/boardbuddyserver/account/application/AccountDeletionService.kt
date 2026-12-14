@@ -109,7 +109,7 @@ class AccountDeletionService(
     }
 
     private fun requireAccount(accountId: Long): Account {
-        return accountRepository.findById(accountId)
+        return accountRepository.findForCrewJoin(accountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
     }
 }

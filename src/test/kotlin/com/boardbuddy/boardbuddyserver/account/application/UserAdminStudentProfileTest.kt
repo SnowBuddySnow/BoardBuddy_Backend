@@ -45,6 +45,8 @@ class UserAdminStudentProfileTest {
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
     @Mock lateinit var applicationRepository: MembershipApplicationRepository
     @Mock lateinit var clock: Clock
+    @Mock lateinit var crews: com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
+    @Mock lateinit var initialPasses: com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
     @InjectMocks lateinit var service: UserAdminService
 
     @ParameterizedTest

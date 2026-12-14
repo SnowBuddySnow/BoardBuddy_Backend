@@ -43,6 +43,7 @@ class CrewAdminServiceTest {
     @Mock lateinit var crewRepository: CoreCrewRepository
     @Mock lateinit var membershipRepository: CrewMembershipRepository
     @Mock lateinit var schoolManagementDeveloperAccess: SchoolManagementDeveloperAccess
+    @Mock lateinit var initialPasses: com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
     @InjectMocks lateinit var service: CrewAdminService
 
     @Test

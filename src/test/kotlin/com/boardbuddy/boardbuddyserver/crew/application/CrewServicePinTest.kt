@@ -41,6 +41,7 @@ class CrewServicePinTest {
     @Mock lateinit var seasonHouseCrewRepository: SeasonHouseCrewRepository
     @Mock lateinit var clock: Clock
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
+    @Mock lateinit var initialPasses: com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
     @InjectMocks lateinit var service: CrewService
 
     @Test

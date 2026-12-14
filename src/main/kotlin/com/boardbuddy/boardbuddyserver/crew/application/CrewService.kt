@@ -30,6 +30,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.event.EventListener
 import org.springframework.context.ApplicationEventPublisher
+import com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -49,7 +50,8 @@ class CrewService(
     private val bookingRepository: ReservationBookingRepository,
     private val seasonHouseCrewRepository: SeasonHouseCrewRepository,
     private val clock: Clock,
-    private val events: ApplicationEventPublisher
+    private val events: ApplicationEventPublisher,
+    private val initialPasses: InitialSeasonPassService
 ) {
 
     @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
@@ -166,15 +168,15 @@ class CrewService(
         val pending = applicationRepository.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)
         if ((crew.inviteLinkAutoJoinEnabled || canAutomaticallyJoin(account, crew)) && pending.none { it.requiresOperatorApproval }) {
             val now = LocalDateTime.now(clock)
-            membershipRepository.save(
-                CrewMembership(
-                    account = account,
-                    crew = crew,
-                    role = CrewRole.CREW_MEMBER,
-                    status = CrewMembershipStatus.ACTIVE,
-                    joinedAt = now
-                )
+            val joinedMembership = CrewMembership(
+                account = account,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = now
             )
+            membershipRepository.save(joinedMembership)
+            initialPasses.assign(joinedMembership, accountId)
             if (pending.isEmpty()) {
                 applicationRepository.save(
                     MembershipApplication(account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
@@ -218,15 +220,15 @@ class CrewService(
                 canAutomaticallyJoin(account, it.crew)
         } ?: return
         val now = LocalDateTime.now(clock)
-        membershipRepository.save(
-            CrewMembership(
-                account = account,
-                crew = target.crew,
-                role = CrewRole.CREW_MEMBER,
-                status = CrewMembershipStatus.ACTIVE,
-                joinedAt = now
-            )
+        val joinedMembership = CrewMembership(
+            account = account,
+            crew = target.crew,
+            role = CrewRole.CREW_MEMBER,
+            status = CrewMembershipStatus.ACTIVE,
+            joinedAt = now
         )
+        membershipRepository.save(joinedMembership)
+        initialPasses.assign(joinedMembership, event.accountId)
         pending.filter { it.crew.id == target.crew.id }.forEach { it.approveAutomatically(now) }
     }
 
@@ -281,15 +283,15 @@ class CrewService(
             ) {
                 throw IllegalStateException("Applicant already belongs to a crew")
             }
-            membershipRepository.save(
-                CrewMembership(
-                    account = application.account,
-                    crew = crew,
-                    role = CrewRole.CREW_MEMBER,
-                    status = CrewMembershipStatus.ACTIVE,
-                    joinedAt = now
-                )
+            val joinedMembership = CrewMembership(
+                account = application.account,
+                crew = crew,
+                role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = now
             )
+            membershipRepository.save(joinedMembership)
+            initialPasses.assign(joinedMembership, accountId)
             application.approve(processor, now)
         } else {
             application.reject(processor, now)
@@ -330,6 +332,7 @@ class CrewService(
     }
 
     private fun updateManagerRole(accountId: Long, crewId: Long, targetAccountId: Long, role: CrewRole) {
+        crewRepository.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         if (!requireAccount(accountId).isPlatformAdmin) {
             requireCaptain(accountId, crewId)
         }
