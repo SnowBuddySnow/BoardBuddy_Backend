@@ -1,7 +1,23 @@
 {
   "active": [
-    { "key": "sms-verification", "kind": "OPS", "clientVisible": false },
-    { "key": "event-consent-expiration", "kind": "OPS", "clientVisible": false }
+    {
+      "key": "sms-verification",
+      "kind": "OPS",
+      "clientVisible": false
+    },
+    {
+      "key": "event-consent-expiration",
+      "kind": "OPS",
+      "clientVisible": false
+    },
+    {
+      "key": "season-guest-self-booking",
+      "kind": "RELEASE",
+      "clientVisible": true,
+      "owner": "ijake-16",
+      "ticket": 130,
+      "removeBy": "2027-01-31"
+    }
   ],
   "retired": []
 }

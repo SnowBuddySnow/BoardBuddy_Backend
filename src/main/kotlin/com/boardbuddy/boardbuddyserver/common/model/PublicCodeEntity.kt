@@ -19,20 +19,20 @@ abstract class PublicCodeEntity {
         if (publicCode != null) {
             return
         }
-        val prefix = publicCodePrefix()
-        if (!prefix.matches(Regex("[A-Z]{2}"))) {
-            throw IllegalStateException("Public code prefix must contain exactly two uppercase letters")
-        }
-        val value = StringBuilder(prefix).append('-')
-        for (index in 0 until RANDOM_LENGTH) {
-            value.append(ALPHABET[RANDOM.nextInt(ALPHABET.size)])
-        }
-        publicCode = value.toString()
+        publicCode = generatePublicCode(publicCodePrefix())
     }
 
     companion object {
         private val RANDOM = SecureRandom()
         private val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ".toCharArray()
         private const val RANDOM_LENGTH = 8
+
+        fun generatePublicCode(prefix: String): String {
+            check(prefix.matches(Regex("[A-Z]{2}"))) { "Public code prefix must contain exactly two uppercase letters" }
+            return buildString {
+                append(prefix).append('-')
+                repeat(RANDOM_LENGTH) { append(ALPHABET[RANDOM.nextInt(ALPHABET.size)]) }
+            }
+        }
     }
 }

@@ -36,7 +36,8 @@ class PhoneVerificationService(
     private val authProperties: FoundationAuthProperties,
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
-    private val signupPolicyService: SignupPolicyService
+    private val signupPolicyService: SignupPolicyService,
+    private val clock: java.time.Clock
 ) {
 
     private val secureRandom = SecureRandom()
@@ -62,7 +63,8 @@ class PhoneVerificationService(
             requestedAccountId = accountId,
             normalizedPhoneNumber = normalized,
             codeHash = hash(id, code),
-            expiresAt = LocalDateTime.now().plusSeconds(ttl)
+            createdAt = LocalDateTime.now(clock),
+            expiresAt = LocalDateTime.now(clock).plusSeconds(ttl)
         )
         challengeRepository.save(challenge)
         sender.sendVerificationCode(normalized, code)
@@ -80,7 +82,7 @@ class PhoneVerificationService(
         if (challenge.requestedAccountId != accountId) {
             throw IllegalStateException("Phone verification challenge belongs to another account")
         }
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(clock)
         if (challenge.consumedAt != null || challenge.verifiedAt != null) {
             throw IllegalStateException("Phone verification challenge has already been used")
         }
@@ -142,6 +144,14 @@ class PhoneVerificationService(
 
     @Transactional
     fun startGuestVerification(phoneNumber: String, guestInvitationId: String? = null): ChallengeStarted {
+        val prepared = prepareGuestVerification(phoneNumber, guestInvitationId)
+        sender.sendVerificationCode(prepared.phoneNumber, prepared.code)
+        return prepared.challenge
+    }
+
+    /** Reserve quota before the caller contacts SMS; never expose this value through an API. */
+    @Transactional
+    fun prepareGuestVerification(phoneNumber: String, guestInvitationId: String?): PreparedGuestChallenge {
         val normalized = normalizeKoreanMobile(phoneNumber)
         signupPolicyService.requirePhoneAllowed(normalized)
         enforceGuestPhoneRequestLimits(normalized)
@@ -156,16 +166,16 @@ class PhoneVerificationService(
             guestInvitationId = guestInvitationId,
             normalizedPhoneNumber = normalized,
             codeHash = hash(id, code),
-            expiresAt = LocalDateTime.now().plusSeconds(ttl)
+            createdAt = LocalDateTime.now(clock),
+            expiresAt = LocalDateTime.now(clock).plusSeconds(ttl)
         )
         challengeRepository.save(challenge)
-        sender.sendVerificationCode(normalized, code)
-        return ChallengeStarted(
-            id,
-            ttl,
-            authProperties.phoneVerification.minRequestIntervalSeconds
-        )
+        return PreparedGuestChallenge(normalized, code, ChallengeStarted(
+            id, ttl, authProperties.phoneVerification.minRequestIntervalSeconds
+        ))
     }
+
+    data class PreparedGuestChallenge(val phoneNumber: String, val code: String, val challenge: ChallengeStarted)
 
     @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
     fun confirmGuestVerification(challengeId: String, code: String?): GuestPhoneVerified {
@@ -175,7 +185,7 @@ class PhoneVerificationService(
         require(challenge.purpose == PhoneVerificationPurpose.GUEST_SEASON_BOOKING) {
             "Guest verification challenge is required"
         }
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(clock)
         if (challenge.consumedAt != null || challenge.verifiedAt != null) {
             throw IllegalStateException("Phone verification challenge has already been used")
         }
@@ -205,7 +215,7 @@ class PhoneVerificationService(
 
     private fun enforceGuestPhoneRequestLimits(normalizedPhoneNumber: String) {
         val properties = authProperties.phoneVerification
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(clock)
         val dailyLimit = properties.maxRequestsPerDay
         if (challengeRepository.countByNormalizedPhoneNumberAndCreatedAtAfter(normalizedPhoneNumber, now.minusDays(1)) >= dailyLimit) {
             throw IllegalStateException("Phone verification is limited to $dailyLimit requests per day")
@@ -249,7 +259,7 @@ class PhoneVerificationService(
 
     private fun enforceRequestLimits(accountId: Long, normalizedPhoneNumber: String) {
         val properties = authProperties.phoneVerification
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(clock)
 
         val dailyLimit = properties.maxRequestsPerDay
         val oneDayAgo = now.minusDays(1)

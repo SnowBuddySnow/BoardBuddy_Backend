@@ -1,0 +1,30 @@
+meta {
+  name: Confirm season guest self verification
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-guests/phone/confirm
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "token": "replace-with-invitation-token",
+    "challengeId": "replace-with-challenge-id",
+    "code": "000000",
+    "name": "Guest",
+    "privacyConsent": true
+  }
+}
+
+docs {
+  Use a challenge for this exact invitation. Save bookingToken privately; it expires after at most 30 minutes. Same-phone verification rotates an earlier proof.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

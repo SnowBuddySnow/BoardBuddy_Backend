@@ -24,12 +24,11 @@ body:json {
 }
 
 docs {
-  Supply eligible dates and the current stay policy version. The current API requires stayPolicyVersion=1 to acknowledge the booking policy. Include guestId to book for a guest. Shared houses can put a booking on the waitlist when the house is full or the crew quota is exhausted.
+  Supply eligible dates and the current stay policy version. The current API requires stayPolicyVersion=1 to acknowledge the booking policy. This is the member self-booking route. guestId is rejected; guests use the Season Guests - Self-Service collection. Shared houses can put a booking on the waitlist when the house is full or the crew quota is exhausted.
 
   - Send a BoardBuddy access token.
   - Returns HTTP 201.
   - Path parameters are `crewId`.
   - Send a JSON body.
-  - Additional JSON fields include `guestId`.
   - This route requires the season-house reservation feature to be enabled.
 }
