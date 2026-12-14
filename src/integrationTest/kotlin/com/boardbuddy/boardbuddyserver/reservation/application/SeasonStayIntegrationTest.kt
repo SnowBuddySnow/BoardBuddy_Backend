@@ -49,9 +49,11 @@ class SeasonStayIntegrationTest {
     @Autowired lateinit var jwt: com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
     @Autowired lateinit var mvc: org.springframework.test.web.servlet.MockMvc
     @Autowired lateinit var matrix: SeasonHouseMatrixService
-    @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
     @Autowired lateinit var retention: com.boardbuddy.boardbuddyserver.account.application.PrivacyRetentionService
     @Autowired lateinit var notes: CrewMemberManagerNoteRepository
+    @Autowired lateinit var houses: SeasonHouseService
+    @Autowired lateinit var charges: StayChargeRepository
+    @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
     private val today = LocalDate.of(2026,11,15)
 
     private fun crew(capacity: Int = 2) = crews.saveAndFlush(CoreCrew(name = "Stay ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
@@ -90,6 +92,53 @@ class SeasonStayIntegrationTest {
         edit("three", null)
         org.assertj.core.api.Assertions.assertThat(revisionCount()).isZero()
         org.assertj.core.api.Assertions.assertThat(history(manager)).isEmpty()
+    }
+
+    @Test fun crewPricedPaygHasNoPrepaidQuotaAndSnapshotsEachBookingFee() {
+        val crew = crew(); val manager = member(crew, true); val alice = member(crew); val bob = member(crew)
+        val house = houses.requireActiveLinkForCrew(crew.id!!).seasonHouse
+        fun rate(value: Int) = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/season-houses/${house.id}/crews/${crew.id}")
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(manager.id)}").contentType("application/json").content("""{"paygPerNightFeeKrw":$value}"""))
+        rate(-1).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest)
+        rate(15000).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/crews/${crew.id}/season-stays/passes/payg")
+            .header("Authorization", "Bearer ${jwt.generateAccessToken(manager.id)}").contentType("application/json")
+            .content("""{"memberIds":[${alice.id},${bob.id}],"name":"방문형 이용권","totalNights":null}"""))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.updated").value(2))
+        val summary = passes.summary(alice.id!!, crew.id!!, alice.id!!)
+        assertThat(summary.passType).isEqualTo(SeasonPassType.PAYG)
+        assertThat(summary.totalNights).isNull(); assertThat(summary.remainingNights).isNull()
+        assertThat(summary.perNightFeeKrw).isEqualTo(15000)
+        val booked = (1L..12L).map { reserve(alice, crew, today.plusDays(it)) }
+        assertThat(booked.map { it.status }).containsOnly(ReservationStatus.CONFIRMED)
+        assertThat(booked.map { charges.findByReservationId(it.reservationId!!).orElseThrow().amountKrw }).containsOnly(15000)
+        assertThat(reserve(alice, crew).reservationId).isEqualTo(booked.first().reservationId)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM stay_charges c JOIN reservations r ON r.id=c.reservation_id WHERE r.participant_account_id=?", Long::class.java, alice.id)).isEqualTo(12)
+        rate(22000).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+        assertThat(charges.findByReservationId(booked.first().reservationId!!).orElseThrow().amountKrw).isEqualTo(15000)
+        val next = reserve(alice, crew, today.plusDays(13))
+        assertThat(charges.findByReservationId(next.reservationId!!).orElseThrow().amountKrw).isEqualTo(22000)
+        assertThat(management.list(manager.id!!, crew.id!!, "", 0, 30).paygPerNightFeeKrw).isEqualTo(22000)
+        assertThat(passes.summary(alice.id!!, crew.id!!, alice.id!!).reservedNights).isEqualTo(13)
+    }
+
+    @Test fun paygZeroRateAndLegacyEditsPreserveRecordedFeesAndPassType() {
+        val crew = crew(); val manager = member(crew, true); val alice = member(crew)
+        val house = houses.requireActiveLinkForCrew(crew.id!!).seasonHouse
+        passes.update(manager.id!!, crew.id!!, alice.id!!, SeasonPassService.PassCommand("방문형", totalNights = null, passType = SeasonPassType.PAYG))
+        val first = reserve(alice, crew)
+        assertThat(charges.findByReservationId(first.reservationId!!).orElseThrow().amountKrw).isZero()
+        houses.updateCrewLink(manager.id!!, house.id!!, crew.id!!, SeasonHouseService.UpdateHouseCrewLinkCommand(paygPerNightFeeKrw = 20000))
+        passes.update(manager.id!!, crew.id!!, alice.id!!, SeasonPassService.PassCommand("이름만 수정", totalNights = null))
+        assertThat(passes.summary(alice.id!!, crew.id!!, alice.id!!).passType).isEqualTo(SeasonPassType.PAYG)
+        assertThat(reserve(alice, crew).reservationId).isEqualTo(first.reservationId)
+        assertThat(charges.findByReservationId(first.reservationId!!).orElseThrow().amountKrw).isZero()
+        assertThatThrownBy { passes.update(manager.id!!, crew.id!!, alice.id!!, SeasonPassService.PassCommand("잘못된 유형", totalNights = 5)) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { passes.update(alice.id!!, crew.id!!, alice.id!!, SeasonPassService.PassCommand("방문형", totalNights = null, passType = SeasonPassType.PAYG)) }.isInstanceOf(com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException::class.java)
+        val switched = passes.update(manager.id!!, crew.id!!, alice.id!!, SeasonPassService.PassCommand("5박권", totalNights = 5, passType = SeasonPassType.ALLOWANCE))
+        assertThat(switched.passType).isEqualTo(SeasonPassType.ALLOWANCE)
+        assertThat(switched.remainingNights).isEqualTo(4)
     }
 
     @Test fun managerNoteEditingPreservesLedgerAndAuthorAndRejectsStaleOrUnauthorizedWrites() {

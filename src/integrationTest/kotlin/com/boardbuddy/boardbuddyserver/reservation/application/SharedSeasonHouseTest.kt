@@ -557,6 +557,21 @@ class SharedSeasonHouseTest {
 
     @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun paygPricingIsPrivateToTheCrewAndRejectsStaleOrPartnerWrites() {
+        val fx = pairSharedHouse(capacity = 10, guaranteedA = 4, guaranteedB = 4)
+        val before = seasonHouseService.getHouse(fx.managerA.id!!, fx.houseId)
+        seasonHouseService.updateCrewLink(fx.managerA.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(expectedVersion = before.version, paygPerNightFeeKrw = 17000))
+        assertThat(seasonHouseService.getHouse(fx.managerA.id!!, fx.houseId).crews.single { it.crewId == fx.crewA.id }.paygPerNightFeeKrw).isEqualTo(17000)
+        assertThat(seasonHouseService.getHouse(fx.managerB.id!!, fx.houseId).crews.single { it.crewId == fx.crewA.id }.paygPerNightFeeKrw).isNull()
+        assertThatThrownBy { seasonHouseService.updateCrewLink(fx.managerB.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(paygPerNightFeeKrw = 1)) }.isInstanceOf(ForbiddenException::class.java)
+        assertThatThrownBy { seasonHouseService.updateCrewLink(fx.managerA.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(expectedVersion = before.version, paygPerNightFeeKrw = 1)) }.isInstanceOf(SeasonHouseConflictException::class.java)
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun partnerCrewPrivateDataIsStrictlyIsolatedAcrossPassNotesChargesAndUsage() {
         val fx = pairSharedHouse(capacity = 10, guaranteedA = 4, guaranteedB = 4)
         val memberA = saveMember(fx.crewA, "에이부원")

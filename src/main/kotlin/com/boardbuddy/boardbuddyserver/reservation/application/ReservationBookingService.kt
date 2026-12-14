@@ -745,7 +745,7 @@ class ReservationBookingService(
         }
 
         val autoFee = defaultUsageFeeForBooking(persistedBooking, link)
-        if (autoFee > 0 && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
+        if ((autoFee > 0 || persistedBooking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) && stayChargeRepository.findByReservationId(persistedBooking.id!!).isEmpty) {
             stayChargeRepository.save(
                 StayCharge(
                     chargeKind = StayChargeKind.STAY_USAGE_FEE,
@@ -819,7 +819,10 @@ class ReservationBookingService(
             val crewLink = link ?: booking.bookingCrew.id?.let { seasonHouseService.findActiveLinkForCrew(it) }
             crewLink?.guestPerNightFeeKrw ?: 0
         } else {
-            booking.memberSeasonPass?.perNightFeeKrw ?: 0
+            if (booking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) {
+                booking.id?.let { id -> stayChargeRepository.findByReservationId(id).orElse(null)?.let { return it.amountKrw } }
+                (link ?: seasonHouseService.findActiveLinkForCrew(booking.bookingCrew.id!!))?.paygPerNightFeeKrw ?: 0
+            } else booking.memberSeasonPass?.perNightFeeKrw ?: 0
         }
     }
 

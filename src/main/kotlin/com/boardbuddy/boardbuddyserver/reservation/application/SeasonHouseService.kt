@@ -324,11 +324,12 @@ class SeasonHouseService(
         val touchesCrewPrivateOptions = command.teachingEnabled != null ||
             command.guestEnabled != null ||
             command.guestApprovalMode != null ||
-            command.guestPerNightFeeKrw != null
+            command.guestPerNightFeeKrw != null || command.paygPerNightFeeKrw != null
         if (touchesCrewPrivateOptions && !isOwnCrew) {
             throw ForbiddenException("강습·게스트 예약 및 요금 설정은 해당 크루 운영진만 변경할 수 있습니다.")
         }
 
+        val oldPaygFee = target.paygPerNightFeeKrw
         val oldLabel = target.displayLabel
         val oldColor = target.badgeColor
         val oldGuaranteed = target.guaranteedCapacity
@@ -356,6 +357,10 @@ class SeasonHouseService(
             target.guestPerNightFeeKrw = fee
         }
 
+        command.paygPerNightFeeKrw?.let { fee ->
+            require(fee >= 0) { "방문형 1박 요금은 0원 이상이어야 합니다." }
+            target.paygPerNightFeeKrw = fee
+        }
         seasonHouseCrewRepository.saveAndFlush(target)
         touchHouse(house, managerId)
         val savedHouse = seasonHouseRepository.saveAndFlush(house)
@@ -365,7 +370,7 @@ class SeasonHouseService(
                 managerAccount = ctx.account,
                 seasonHouseId = savedHouse.id,
                 actionType = "SEASON_HOUSE_CREW_LINK_UPDATED",
-                reason = "house=${savedHouse.id} targetCrew=$targetCrewId guaranteed=$oldGuaranteed->${target.guaranteedCapacity} label=${target.displayLabel} color=${target.badgeColor}"
+                reason = "house=${savedHouse.id} targetCrew=$targetCrewId guaranteed=$oldGuaranteed->${target.guaranteedCapacity} label=${target.displayLabel} color=${target.badgeColor} paygNightFee=$oldPaygFee->${target.paygPerNightFeeKrw}"
             )
         )
         if (oldGuaranteed != target.guaranteedCapacity || oldLabel != target.displayLabel || oldColor != target.badgeColor) {
@@ -573,6 +578,7 @@ class SeasonHouseService(
                     guestEnabled = link.guestEnabled.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     guestApprovalMode = link.guestApprovalMode.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     guestPerNightFeeKrw = link.guestPerNightFeeKrw.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
+                    paygPerNightFeeKrw = link.paygPerNightFeeKrw.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     joinedAt = link.joinedAt
                 )
             }
@@ -631,7 +637,8 @@ class SeasonHouseService(
         val teachingEnabled: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
-        val guestPerNightFeeKrw: Int? = null
+        val guestPerNightFeeKrw: Int? = null,
+        val paygPerNightFeeKrw: Int? = null
     )
 
     data class ConnectedCrewView(
@@ -648,7 +655,8 @@ class SeasonHouseService(
         val guestEnabled: Boolean?,
         val guestApprovalMode: GuestApprovalMode?,
         val guestPerNightFeeKrw: Int?,
-        val joinedAt: LocalDateTime
+        val joinedAt: LocalDateTime,
+        val paygPerNightFeeKrw: Int? = null
     )
 
     data class SeasonHouseDetailView(

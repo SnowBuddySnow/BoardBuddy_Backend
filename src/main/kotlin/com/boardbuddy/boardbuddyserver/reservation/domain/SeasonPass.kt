@@ -49,6 +49,10 @@ class SeasonPass(
     @Column(name = "total_nights")
     var totalNights: Int? = null,
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pass_type", nullable = false, length = 20)
+    var passType: SeasonPassType = SeasonPassType.ALLOWANCE,
+
     @Column(name = "per_night_fee_krw", nullable = false)
     var perNightFeeKrw: Int = 0,
 

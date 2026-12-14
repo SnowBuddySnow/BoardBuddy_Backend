@@ -156,6 +156,7 @@ CREATE TABLE `season_house_crews` (
   `guest_enabled` tinyint(1) NOT NULL DEFAULT '1',
   `guest_approval_mode` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'INVITE_REQUIRED',
   `guest_per_night_fee_krw` int NOT NULL DEFAULT '0',
+  `payg_per_night_fee_krw` int NOT NULL DEFAULT '0',
   `joined_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `left_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -172,7 +173,8 @@ CREATE TABLE `season_house_crews` (
   CONSTRAINT `chk_shc_guaranteed` CHECK (`guaranteed_capacity` >= 0),
   CONSTRAINT `chk_shc_badge_color` CHECK (`badge_color` IN ('BLUE','EMERALD','AMBER','VIOLET','ROSE','SLATE')),
   CONSTRAINT `chk_shc_guest_mode` CHECK (`guest_approval_mode` IN ('INVITE_REQUIRED','INVITE_WITH_MANAGER_APPROVAL','OPEN_LINK')),
-  CONSTRAINT `chk_shc_guest_fee` CHECK (`guest_per_night_fee_krw` >= 0)
+  CONSTRAINT `chk_shc_guest_fee` CHECK (`guest_per_night_fee_krw` >= 0),
+  CONSTRAINT `chk_shc_payg_fee` CHECK (`payg_per_night_fee_krw` >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `season_house_invitations` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
