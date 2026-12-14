@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit
 @SpringBootTest
 @AutoConfigureMockMvc
 class CrewCreationIntegrationTest {
+    @Autowired lateinit var passes: com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var jwt: FoundationJwtService
     @Autowired lateinit var accounts: AccountRepository
@@ -53,6 +54,9 @@ class CrewCreationIntegrationTest {
         val membership = memberships.findByAccountAndStatus(account, CrewMembershipStatus.ACTIVE).orElseThrow()
         assertThat(membership.role).isEqualTo(CrewRole.CREW_CAPTAIN)
         assertThat(membership.managerAccess).isTrue()
+        val pass = passes.findAllByMembershipIdOrderByStartsOnDesc(membership.id!!).single()
+        assertThat(pass.name).isEqualTo("풀상주권")
+        assertThat(pass.totalNights).isNull()
         val crew = crews.findById(membership.crew.id!!).orElseThrow()
         assertThat(crew.name).isEqualTo(name)
         assertThat(crew.isSeasonHouseActive()).isFalse()

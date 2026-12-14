@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit
 @SpringBootTest(properties = ["boardbuddy.features.crew-school-verification-enforced=true"])
 @AutoConfigureMockMvc
 class UserAdminCrewApplicationIntegrationTest {
+    @Autowired lateinit var passes: com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var jwt: FoundationJwtService
     @Autowired lateinit var accounts: AccountRepository
@@ -63,6 +64,10 @@ class UserAdminCrewApplicationIntegrationTest {
             .andExpect(jsonPath("$.data.universityVerificationStatus").value("NOT_VERIFIED"))
         mvc.perform(patch(url).header("Authorization", bearer(developer))).andExpect(status().isBadRequest)
         assertThat(memberships.findAllByAccountIdAndStatus(user.id!!, CrewMembershipStatus.ACTIVE)).hasSize(1)
+        val admitted = memberships.findAllByAccountIdAndStatus(user.id!!, CrewMembershipStatus.ACTIVE).single()
+        val pass = passes.findAllByMembershipIdOrderByStartsOnDesc(admitted.id!!).single()
+        assertThat(pass.name).isEqualTo("풀상주권")
+        assertThat(pass.totalNights).isNull()
         val saved = applications.findById(application.id!!).orElseThrow()
         assertThat(saved.status).isEqualTo(MembershipApplicationStatus.APPROVED)
         assertThat(saved.processedByMembership).isNull()
