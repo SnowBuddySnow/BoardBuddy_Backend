@@ -70,6 +70,7 @@ class SeasonHouseMatrixServiceTest {
     @Mock lateinit var chargeRepository: StayChargeRepository
     @Mock lateinit var noteRepository: CrewMemberManagerNoteRepository
     @Mock lateinit var eventRepository: EventRepository
+    @Mock lateinit var history: MemoHistory
     @Mock lateinit var auditRepository: ManagerActionLogRepository
 
     // 2026-12-12 05:00 KST (after default 04:00 KST same-day cutoff!)
@@ -81,7 +82,7 @@ class SeasonHouseMatrixServiceTest {
         service = SeasonHouseMatrixService(
             access, seasonHouseService, crewRepository, membershipRepository, profileRepository, accountRepository,
             dayRepository, bookingRepository, passPlanRepository, passRepository, chargeRepository,
-            noteRepository, eventRepository, auditRepository, fixedClock
+            noteRepository, eventRepository, history, auditRepository, fixedClock
         )
     }
 

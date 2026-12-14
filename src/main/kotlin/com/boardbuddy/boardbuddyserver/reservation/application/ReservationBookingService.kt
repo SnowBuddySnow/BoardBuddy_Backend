@@ -53,6 +53,7 @@ class ReservationBookingService(
     private val reservationDayRepository: ReservationDayRepository,
     private val reservationGuestRepository: ReservationGuestRepository,
     private val stayChargeRepository: StayChargeRepository,
+    private val history: MemoHistory,
     private val managerActionLogRepository: ManagerActionLogRepository,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
@@ -503,13 +504,24 @@ class ReservationBookingService(
         if (booking.participantAccount?.id == accountId) booking.phoneShared = true
     }
 
+    @Transactional(readOnly = true)
+    fun reservationMemoHistory(accountId: Long, crewId: Long, reservationId: Long): List<RevisionView> {
+        if (!canManageCrewReservations(findAccount(accountId), findCrew(crewId)))
+            throw com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException("운영진만 조회할 수 있습니다.")
+        val booking = reservationBookingRepository.findById(reservationId).orElse(null)
+        if (booking == null || booking.bookingCrew.id != crewId)
+            throw com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException("Reservation not found")
+        return if (booking.managerMemo == null) emptyList() else history.list(reservation = reservationId)
+    }
+
     @Transactional
     fun updateReservationManagementDetails(
         accountId: Long,
         crewId: Long,
         reservationId: Long,
         paymentStatus: PaymentStatus?,
-        managerMemo: String?
+        managerMemo: String?,
+        expectedManagerMemo: String? = null
     ): Pair<ReservationBooking, PaymentStatus?> {
         val requester = findAccount(accountId)
         val crew = findCrew(crewId)
@@ -521,7 +533,19 @@ class ReservationBookingService(
         if (booking.bookingCrew.id != crewId) {
             throw IllegalArgumentException("Reservation does not belong to this crew")
         }
+        val before = booking.managerMemo
+        // Older clients omit this field. The editor sends an empty string for an initially empty memo.
+        if (expectedManagerMemo != null && before.orEmpty() != expectedManagerMemo)
+            throw org.springframework.dao.OptimisticLockingFailureException("Memo changed")
         booking.updateManagerMemo(managerMemo)
+        val after = booking.managerMemo
+        if (before != after) {
+            if (after == null) history.removeReservation(reservationId)
+            else history.record(accountId, before, after, reservation = reservationId)
+            managerActionLogRepository.save(ManagerActionLog(managerAccount = requester, targetAccount = booking.participantAccount,
+                actionType = if (after == null) "RESERVATION_MEMO_CLEARED" else "RESERVATION_MEMO_UPDATED",
+                reason = "crew=$crewId reservation=$reservationId"))
+        }
         val savedBooking = reservationBookingRepository.save(booking)
 
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)

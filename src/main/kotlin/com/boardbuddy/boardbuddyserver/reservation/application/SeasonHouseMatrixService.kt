@@ -54,6 +54,7 @@ class SeasonHouseMatrixService(
     private val chargeRepository: StayChargeRepository,
     private val noteRepository: CrewMemberManagerNoteRepository,
     private val eventRepository: EventRepository,
+    private val history: MemoHistory,
     private val auditRepository: ManagerActionLogRepository,
     private val clock: Clock
 ) {
@@ -482,6 +483,15 @@ class SeasonHouseMatrixService(
         return ManagerNoteView.from(saved, authorName)
     }
 
+    @Transactional(readOnly = true)
+    fun memberNoteHistory(managerId: Long, crewId: Long, membershipId: Long, noteId: Long): List<RevisionView> {
+        access.requireManager(managerId, crewId)
+        val note = noteRepository.findById(noteId).orElse(null)
+        if (note == null || note.deletedAt != null || note.membership.id != membershipId || note.membership.crew.id != crewId)
+            throw ResourceNotFoundException("Note not found")
+        return history.list(note = noteId)
+    }
+
     @Transactional
     fun updateMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long, content: String, expectedContent: String): ManagerNoteView {
         access.requireManager(managerId, crewId)
@@ -490,6 +500,9 @@ class SeasonHouseMatrixService(
         require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
         if (note.deletedAt != null) throw ResourceNotFoundException("Note not found")
         if (note.content != expectedContent) throw org.springframework.dao.OptimisticLockingFailureException("Note changed")
+        if (note.content != content.trim()) {
+            history.record(managerId, note.content, content.trim(), note = noteId)
+        }
         note.content = content.trim()
         noteRepository.saveAndFlush(note)
         auditRepository.save(ManagerActionLog(managerAccount = accountRepository.getReferenceById(managerId), targetAccount = note.membership.account,
@@ -503,6 +516,7 @@ class SeasonHouseMatrixService(
         access.requireManager(managerId, crewId)
         val note = noteRepository.findForUpdate(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
         require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
+        history.removeNote(noteId)
         note.softDelete(LocalDateTime.now(clock))
         noteRepository.save(note)
     }

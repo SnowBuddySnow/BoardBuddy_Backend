@@ -194,3 +194,22 @@ CREATE TABLE `stay_notification_jobs` (
   KEY `idx_stay_jobs_due` (`processed_at`,`due_at`,`id`),
   CONSTRAINT `fk_stay_job_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `manager_memo_revisions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `note_id` bigint DEFAULT NULL,
+  `reservation_id` bigint DEFAULT NULL,
+  `editor_id` bigint DEFAULT NULL,
+  `previous_content` varchar(1000) DEFAULT NULL,
+  `new_content` varchar(1000) NOT NULL,
+  `edited_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_memo_note` (`note_id`,`id`),
+  KEY `ix_memo_reservation` (`reservation_id`,`id`),
+  KEY `ix_memo_expiry` (`edited_at`),
+  KEY `ix_memo_editor` (`editor_id`),
+  CONSTRAINT `fk_memo_note` FOREIGN KEY (`note_id`) REFERENCES `crew_member_manager_notes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_editor` FOREIGN KEY (`editor_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_memo_source` CHECK ((`note_id` IS NULL) <> (`reservation_id` IS NULL))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

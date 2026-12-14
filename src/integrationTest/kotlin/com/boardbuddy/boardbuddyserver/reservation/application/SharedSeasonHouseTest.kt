@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(
+    MemoHistory::class,
     ReservationBookingService::class,
     SeasonHouseService::class,
     ReservationCancellationService::class,

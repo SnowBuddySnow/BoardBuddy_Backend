@@ -55,6 +55,7 @@ import java.util.concurrent.atomic.AtomicInteger
     ]
 )
 @Import(
+    MemoHistory::class,
     ReservationBookingService::class,
     SeasonHouseService::class,
     ReservationCancellationService::class,

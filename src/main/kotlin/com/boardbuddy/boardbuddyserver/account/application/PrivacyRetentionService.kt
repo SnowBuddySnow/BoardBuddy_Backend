@@ -58,6 +58,13 @@ class PrivacyRetentionService(
             Timestamp.valueOf(now.minusYears(GUEST_RETENTION_YEARS))
         )
 
+        jdbcTemplate.update("""
+            DELETE h FROM manager_memo_revisions h
+            LEFT JOIN crew_member_manager_notes n ON n.id=h.note_id
+            LEFT JOIN reservations r ON r.id=h.reservation_id
+            WHERE h.edited_at <= ? OR n.deleted_at IS NOT NULL
+                OR (h.reservation_id IS NOT NULL AND r.manager_memo IS NULL)
+        """.trimIndent(), thirtyDaysAgo)
         return RetentionSummary(
             purgedVerificationChallenges = purgedChallenges,
             purgedExpiredTokens = purgedTokens,
