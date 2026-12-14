@@ -1,4 +1,5 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
+import org.springframework.web.bind.annotation.PatchMapping
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -38,6 +39,11 @@ class SeasonHouseMatrixController(
     private val policyService: SeasonHousePolicyService,
     private val usageService: com.boardbuddy.boardbuddyserver.reservation.application.SeasonUsageService
 ) {
+    @GetMapping("/members/{membershipId}/notes/{noteId}/history")
+    fun memoHistory(@PathVariable crewId: Long, @PathVariable membershipId: Long, @PathVariable noteId: Long, @CurrentAccount accountId: Long) =
+        org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(200, "Memo history", matrixService.memberNoteHistory(accountId, crewId, membershipId, noteId)))
+
     @GetMapping("/policy")
     fun getPolicy(@CurrentAccount accountId: Long, @PathVariable crewId: Long) =
         ApiResponse.success(200, "Season house policy", policyService.get(accountId, crewId))
@@ -179,6 +185,17 @@ class SeasonHouseMatrixController(
                 content = request.content
             )
         )
+    )
+
+    @PatchMapping("/members/{membershipId}/notes/{noteId}")
+    fun updateMemberNote(
+        @CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable membershipId: Long,
+        @PathVariable noteId: Long, @Valid @RequestBody request: UpdateMemberNoteRequest
+    ) = ApiResponse.success(200, "Member note updated", matrixService.updateMemberNote(accountId, crewId, membershipId, noteId, request.content, request.expectedContent))
+
+    data class UpdateMemberNoteRequest(
+        @field:jakarta.validation.constraints.NotBlank @field:jakarta.validation.constraints.Size(max = 1000) val content: String,
+        @field:jakarta.validation.constraints.Size(max = 1000) val expectedContent: String
     )
 
     @DeleteMapping("/members/{membershipId}/notes/{noteId}")

@@ -182,6 +182,26 @@ CREATE TABLE `stay_charges` (
   CONSTRAINT `chk_stay_charges_status` CHECK (`payment_status` IN ('UNPAID','PAID','WAIVED','REFUNDED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `cleaning_draws` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `crew_id` bigint NOT NULL,
+  `stay_date` date NOT NULL,
+  `request_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `candidate_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `winner_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_by_account_id` bigint NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `previous_draw_id` bigint DEFAULT NULL,
+  `confirmed_at` datetime(6) DEFAULT NULL,
+  `redraw_reason` varchar(300) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cleaning_draw_request` (`crew_id`,`request_key`),
+  KEY `idx_cleaning_draw_day` (`crew_id`,`stay_date`,`confirmed_at`,`id`),
+  CONSTRAINT `fk_cleaning_draw_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),
+  CONSTRAINT `fk_cleaning_draw_creator` FOREIGN KEY (`created_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_cleaning_draw_previous` FOREIGN KEY (`previous_draw_id`) REFERENCES `cleaning_draws` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `stay_notification_jobs` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `reservation_id` bigint NOT NULL,
@@ -193,4 +213,23 @@ CREATE TABLE `stay_notification_jobs` (
   UNIQUE KEY `uq_stay_job_reservation_type` (`reservation_id`,`type`),
   KEY `idx_stay_jobs_due` (`processed_at`,`due_at`,`id`),
   CONSTRAINT `fk_stay_job_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `manager_memo_revisions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `note_id` bigint DEFAULT NULL,
+  `reservation_id` bigint DEFAULT NULL,
+  `editor_id` bigint DEFAULT NULL,
+  `previous_content` varchar(1000) DEFAULT NULL,
+  `new_content` varchar(1000) NOT NULL,
+  `edited_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_memo_note` (`note_id`,`id`),
+  KEY `ix_memo_reservation` (`reservation_id`,`id`),
+  KEY `ix_memo_expiry` (`edited_at`),
+  KEY `ix_memo_editor` (`editor_id`),
+  CONSTRAINT `fk_memo_note` FOREIGN KEY (`note_id`) REFERENCES `crew_member_manager_notes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_editor` FOREIGN KEY (`editor_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_memo_source` CHECK ((`note_id` IS NULL) <> (`reservation_id` IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

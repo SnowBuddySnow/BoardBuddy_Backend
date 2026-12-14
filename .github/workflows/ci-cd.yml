@@ -25,8 +25,8 @@ on:
       - 'LICENSE'
       - 'README.md'
       - 'docs/**'
+  # Stacked PRs target their parent feature branch and still need validation.
   pull_request:
-    branches: [ develop, main ]
 
 permissions:
   contents: read

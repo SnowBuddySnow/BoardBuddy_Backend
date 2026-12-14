@@ -85,7 +85,7 @@ class ReservationApiController(
             crewId,
             reservationId,
             request.paymentStatus,
-            request.managerMemo
+            request.managerMemo, request.expectedManagerMemo
         )
         return ResponseEntity.ok(
             ApiResponse.success(
@@ -115,6 +115,11 @@ class ReservationApiController(
         reservationBookingService.updateTeachingRequest(accountId, crewId, reservationId, false)
         return ResponseEntity.ok(ApiResponse.success(200, "Teaching request withdrawn", null))
     }
+
+    @GetMapping("/{reservationId}/memo-history")
+    fun memoHistory(@PathVariable crewId: Long, @PathVariable reservationId: Long, @CurrentAccount accountId: Long) =
+        org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(200, "Memo history", reservationBookingService.reservationMemoHistory(accountId, crewId, reservationId)))
 
     @GetMapping("/days")
     fun listDays(
@@ -202,7 +207,8 @@ class ReservationApiController(
     data class UpdateReservationManagementRequest(
         val paymentStatus: PaymentStatus? = null,
         @field:Size(max = 1000)
-        val managerMemo: String? = null
+        val managerMemo: String? = null,
+        val expectedManagerMemo: String? = null
     )
 
     data class ReservationManagementResponse(
