@@ -15,6 +15,16 @@ import java.util.Optional
 
 interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long> {
     fun findAllByGuestInvitationIdOrderByReservationDayReservationDateAsc(invitationId: String): List<ReservationBooking>
+
+    @Query("""select distinct b.participantAccount.id from ReservationBooking b, CrewMembership m
+        where b.bookingCrew.id = :crewId and b.reservationDay.reservationDate = :date
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        and m.account.id = b.participantAccount.id and m.crew.id = :crewId
+        and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
+        and m.account.status = com.boardbuddy.boardbuddyserver.account.domain.AccountStatus.ACTIVE
+        order by b.participantAccount.id""")
+    fun cleaningEligibleAccountIds(crewId: Long, date: LocalDate): List<Long>
+
     @Query(
         """select count(b) from ReservationBooking b where b.bookingCrew.id = :crewId
         and b.reservationDay.reservationDate = :date and b.status = :status"""
