@@ -62,7 +62,7 @@ CREATE TABLE `social_identities` (
   UNIQUE KEY `uq_social_identities_account_provider` (`account_id`,`provider`),
   KEY `idx_social_identities_account` (`account_id`),
   CONSTRAINT `fk_social_identities_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
-  CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER')))
+  CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER',_utf8mb4'APPLE')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE verified_phone_identities (
     id BIGINT NOT NULL AUTO_INCREMENT,

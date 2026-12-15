@@ -18,6 +18,7 @@ class WebClientOAuthProviderClient(
     private val authProperties: FoundationAuthProperties
 ) : OAuthProviderClient {
     private val log = LoggerFactory.getLogger(javaClass)
+    private val appleVerifier = AppleIdentityTokenVerifier(webClientBuilder, authProperties.apple)
 
     override fun exchangeAuthorizationCode(
         provider: SocialLoginProvider,
@@ -27,7 +28,7 @@ class WebClientOAuthProviderClient(
     ): String {
         return when (provider) {
             SocialLoginProvider.NAVER -> exchangeNaverAuthorizationCode(code, state)
-            SocialLoginProvider.KAKAO -> throw IllegalArgumentException(
+            SocialLoginProvider.KAKAO, SocialLoginProvider.APPLE -> throw IllegalArgumentException(
                 "Authorization code exchange is not supported for provider: $provider"
             )
         }
@@ -37,6 +38,8 @@ class WebClientOAuthProviderClient(
         return when (provider) {
             SocialLoginProvider.KAKAO -> fetchKakaoUserInfo(accessToken)
             SocialLoginProvider.NAVER -> fetchNaverUserInfo(accessToken)
+            // The native app sends Apple's identity token in place of an access token.
+            SocialLoginProvider.APPLE -> appleVerifier.verify(accessToken)
         }
     }
 

@@ -72,6 +72,33 @@ class NaverOAuthApiMockMvcTest {
             .andExpect(jsonPath("$.data.provider").value("KAKAO"))
             .andExpect(jsonPath("$.data.enabled").value(false))
             .andExpect(jsonPath("$.data.clientId").doesNotExist())
+
+        mockMvc.perform(get("/api/auth/social/apple/config"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.provider").value("APPLE"))
+            .andExpect(jsonPath("$.data.enabled").value(false))
+            .andExpect(jsonPath("$.data.clientId").doesNotExist())
+    }
+
+    @Test
+    fun appleIdentityTokenLoginPersistsAnAppleSocialIdentity() {
+        whenever(oauthProviderClient.fetchUserInfo(SocialLoginProvider.APPLE, "synthetic-apple-identity-token"))
+            .thenReturn(
+                OAuthProviderUserInfo(
+                    provider = SocialLoginProvider.APPLE,
+                    providerUserId = "001234.apple-subject.0987",
+                    email = "relay@privaterelay.appleid.com",
+                    profileImageUrl = null
+                )
+            )
+
+        mockMvc.perform(
+            post("/api/auth/social/apple").header("Authorization", "Bearer synthetic-apple-identity-token")
+        )
+            .andExpect(status().isCreated)
+            .andExpect(jsonPath("$.data.provider").value("APPLE"))
+            .andExpect(jsonPath("$.data.accountId").isNumber)
+            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
     }
 
     @Test

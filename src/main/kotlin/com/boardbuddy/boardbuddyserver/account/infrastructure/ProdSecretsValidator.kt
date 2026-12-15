@@ -18,7 +18,8 @@ class ProdSecretsValidator(private val authProperties: FoundationAuthProperties)
             "SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER",
             authProperties.schoolEmailVerification.proofPepper
         )
-        for (provider in SocialLoginProvider.entries) {
+        // Apple is verified against Apple's public keys and has no client secret; it is optional.
+        for (provider in SocialLoginProvider.entries.filter { it != SocialLoginProvider.APPLE }) {
             val oauth = authProperties.requireProvider(provider)
             requireSecret(provider.name + "_CLIENT_ID", oauth.clientId)
             if (provider == SocialLoginProvider.NAVER) {

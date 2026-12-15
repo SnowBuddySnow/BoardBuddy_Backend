@@ -131,6 +131,10 @@ boardbuddy:
         redirect-uri: ${NAVER_REDIRECT_URI:http://localhost:8080/api/auth/naver/callback}
         token-uri: ${NAVER_TOKEN_URI:https://nid.naver.com/oauth2.0/token}
         user-info-uri: ${NAVER_USER_INFO_URI:https://openapi.naver.com/v1/nid/me}
+    # Sign in with Apple stays disabled until APPLE_SIGN_IN_AUDIENCES lists the iOS bundle ID
+    # (and the web Services ID, if any), comma separated.
+    apple:
+      audiences: ${APPLE_SIGN_IN_AUDIENCES:}
 
 management:
   endpoints:

@@ -9,7 +9,8 @@ class FoundationAuthProperties(
     var jwt: Jwt = Jwt(),
     var phoneVerification: PhoneVerification = PhoneVerification(),
     var schoolEmailVerification: SchoolEmailVerification = SchoolEmailVerification(),
-    var oauth: MutableMap<SocialLoginProvider, OAuthProvider> = EnumMap(SocialLoginProvider::class.java)
+    var oauth: MutableMap<SocialLoginProvider, OAuthProvider> = EnumMap(SocialLoginProvider::class.java),
+    var apple: Apple = Apple()
 ) {
 
     fun requireProvider(provider: SocialLoginProvider): OAuthProvider {
@@ -30,6 +31,16 @@ class FoundationAuthProperties(
         var tokenUri: String? = null,
         var userInfoUri: String? = null
     )
+
+    /** Sign in with Apple. Disabled while [audiences] is empty. */
+    class Apple(
+        /** Accepted `aud` values: the iOS bundle ID and, for web, the Services ID. */
+        var audiences: List<String> = emptyList(),
+        var issuer: String = "https://appleid.apple.com",
+        var jwksUri: String = "https://appleid.apple.com/auth/keys"
+    ) {
+        val isEnabled: Boolean get() = audiences.any { it.isNotBlank() }
+    }
 
     class PhoneVerification(
         var isRequired: Boolean = true,

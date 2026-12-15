@@ -37,6 +37,15 @@ class AuthApiController(
         @PathVariable provider: String
     ): ResponseEntity<ApiResponse<OAuthProviderConfigResponse>> {
         val parsedProvider = parseProvider(provider)
+        if (parsedProvider == SocialLoginProvider.APPLE) {
+            return ResponseEntity.ok().header("Cache-Control", "no-store").body(
+                ApiResponse.success(
+                    200,
+                    "OAuth provider config",
+                    OAuthProviderConfigResponse(SocialLoginProvider.APPLE, authProperties.apple.isEnabled, null)
+                )
+            )
+        }
         val clientId = authProperties.oauth[parsedProvider]?.clientId?.trim()?.takeIf(::isConfiguredClientId)
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(
             ApiResponse.success(
