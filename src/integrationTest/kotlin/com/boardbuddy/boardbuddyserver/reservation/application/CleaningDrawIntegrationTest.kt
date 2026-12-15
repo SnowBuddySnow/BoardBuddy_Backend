@@ -9,6 +9,9 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.*
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.*
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -28,7 +31,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+// Staging makes RELEASE flags default ON, so the cleaning-draw routes are reachable unless a test turns them off.
+@SpringBootTest(properties = ["boardbuddy.feature-flags.environment=staging", "boardbuddy.background-jobs.enabled=false"])
 @AutoConfigureMockMvc
 class CleaningDrawIntegrationTest {
     companion object {
@@ -46,6 +50,11 @@ class CleaningDrawIntegrationTest {
     @Autowired lateinit var mvc: MockMvc
     @Autowired lateinit var jdbc: JdbcTemplate
     @Autowired lateinit var clock: Clock
+    @Autowired lateinit var flags: FeatureFlags
+    @AfterEach fun resetFlag() {
+        jdbc.update("DELETE FROM feature_flags WHERE flag_key=?", ReleaseFlags.CLEANING_DRAW)
+        flags.cache.expire()
+    }
     private val date = LocalDate.of(2026, 12, 20)
 
     private fun crew() = crews.saveAndFlush(CoreCrew(name = "Cleaning ${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
@@ -124,6 +133,28 @@ class CleaningDrawIntegrationTest {
         val preview = service.preview(manager.id!!, crew.id!!, command(listOf(alice.id!!)))
         booking.status = ReservationStatus.CANCELED; bookings.saveAndFlush(booking)
         assertThatThrownBy { service.confirm(manager.id!!, crew.id!!, preview.id, null) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(service.day(manager.id!!, crew.id!!, date).draws).isEmpty()
+    }
+
+    @Test fun `every cleaning draw route is hidden and writes nothing while the release flag is off`() {
+        val crew = crew(); val manager = member(crew, true); val alice = member(crew); stay(crew, alice)
+        val draft = service.preview(manager.id!!, crew.id!!, command(listOf(alice.id!!)))
+        jdbc.update("INSERT INTO feature_flags (flag_key,enabled) VALUES (?,false)", ReleaseFlags.CLEANING_DRAW)
+        flags.cache.expire()
+        val before = jdbc.queryForObject("SELECT COUNT(*) FROM cleaning_draws", Long::class.java)
+        val path = "/api/crews/${crew.id}/season-house/cleaning-draws"
+        val auth = "Bearer ${jwt.generateAccessToken(manager.id)}"
+        val body = """{"date":"$date","requestKey":"${UUID.randomUUID()}","candidateAccountIds":[${alice.id}],"winnerCount":1}"""
+        listOf(
+            get(path).param("date", date.toString()),
+            post("$path/preview").contentType(MediaType.APPLICATION_JSON).content(body),
+            post("$path/${draft.id}/confirm").contentType(MediaType.APPLICATION_JSON).content("{}"),
+        ).forEach { request ->
+            mvc.perform(request.header("Authorization", auth))
+                .andExpect(status().isNotFound).andExpect(jsonPath("$.message").value("FEATURE_NOT_AVAILABLE"))
+        }
+        mvc.perform(get(path).param("date", date.toString())).andExpect(status().isUnauthorized)
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cleaning_draws", Long::class.java)).isEqualTo(before)
         assertThat(service.day(manager.id!!, crew.id!!, date).draws).isEmpty()
     }
 }

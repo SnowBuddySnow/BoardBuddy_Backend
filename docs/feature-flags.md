@@ -27,7 +27,8 @@ most 64 ASCII characters. Never reuse a key or change its kind.
 ```
 
 The example is not registered in the application. Add a RELEASE only with a concrete feature
-and a removal ticket. The `season-guest-self-booking` RELEASE flag controls the guest booking transition (removal #130). The initial OPS
+and a removal ticket. The `season-guest-self-booking` RELEASE flag controls the guest booking transition (removal #130). The `cleaning-draw` RELEASE flag keeps the crew cleaning draw dark in
+production while its redesign is pending (removal #135). The initial OPS
 keys are `sms-verification` and `event-consent-expiration`.
 
 | Kind | Missing DB row | Required metadata | Public |
