@@ -77,3 +77,25 @@ CREATE INDEX idx_notifications_context ON notification_messages (context_crew_id
 CREATE INDEX idx_notifications_context_house ON notification_messages (context_season_house_id, context_date, id DESC);
 CREATE INDEX idx_notification_account_targets_account ON notification_account_targets (account_id, notification_id);
 CREATE INDEX idx_notification_receipts_account_created ON notification_receipts (account_id, created_at, notification_id);
+
+-- Native app installations that can receive MOBILE_PUSH. One row per app installation; a push
+-- token belongs to at most one installation. Rows are deleted on unregister and account erasure.
+CREATE TABLE notification_devices (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    account_id BIGINT NOT NULL,
+    installation_id VARCHAR(64) NOT NULL,
+    platform VARCHAR(10) NOT NULL,
+    provider VARCHAR(10) NOT NULL,
+    push_token VARCHAR(255) NOT NULL,
+    app_version VARCHAR(20) NULL,
+    registered_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    PRIMARY KEY (id),
+    CONSTRAINT uq_notification_devices_installation UNIQUE (installation_id),
+    CONSTRAINT uq_notification_devices_token UNIQUE (provider, push_token),
+    CONSTRAINT fk_notification_devices_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE,
+    CONSTRAINT chk_notification_devices_platform CHECK (platform IN ('IOS', 'ANDROID')),
+    CONSTRAINT chk_notification_devices_provider CHECK (provider IN ('EXPO', 'FCM', 'APNS'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE INDEX idx_notification_devices_account ON notification_devices (account_id);
