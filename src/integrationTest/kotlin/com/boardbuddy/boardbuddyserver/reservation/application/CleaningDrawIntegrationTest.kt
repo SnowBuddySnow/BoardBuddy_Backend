@@ -136,6 +136,24 @@ class CleaningDrawIntegrationTest {
         assertThat(service.day(manager.id!!, crew.id!!, date).draws).isEmpty()
     }
 
+    @Test fun `preview confirm and history all work over HTTP while the release flag is on`() {
+        val crew = crew(); val manager = member(crew, true); val alice = member(crew); val bob = member(crew); stay(crew, alice); stay(crew, bob)
+        val path = "/api/crews/${crew.id}/season-house/cleaning-draws"
+        val auth = "Bearer ${jwt.generateAccessToken(manager.id)}"
+        val body = """{"date":"$date","requestKey":"${UUID.randomUUID()}","candidateAccountIds":[${alice.id},${bob.id}],"winnerCount":1}"""
+        val previewJson = mvc.perform(post("$path/preview").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.winners.length()").value(1))
+            .andReturn().response.contentAsString
+        val drawId = com.jayway.jsonpath.JsonPath.read<Number>(previewJson, "$.data.id").toLong()
+        mvc.perform(get(path).param("date", date.toString()).header("Authorization", auth))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.draws.length()").value(0))
+        mvc.perform(post("$path/$drawId/confirm").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.id").value(drawId))
+        mvc.perform(get(path).param("date", date.toString()).header("Authorization", auth))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.draws.length()").value(1))
+            .andExpect(jsonPath("$.data.draws[0].id").value(drawId))
+    }
+
     @Test fun `every cleaning draw route is hidden and writes nothing while the release flag is off`() {
         val crew = crew(); val manager = member(crew, true); val alice = member(crew); stay(crew, alice)
         val draft = service.preview(manager.id!!, crew.id!!, command(listOf(alice.id!!)))
