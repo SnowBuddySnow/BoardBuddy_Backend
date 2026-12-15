@@ -43,7 +43,9 @@ class FlagApiIntegrationTest {
             listOf(
                 FlagDefinition("test-release", FlagKind.RELEASE, true, "test-owner", 1, "2027-01-01"),
                 FlagDefinition(OpsFlags.SMS_VERIFICATION, FlagKind.OPS),
-                FlagDefinition(OpsFlags.EVENT_CONSENT_EXPIRATION, FlagKind.OPS)
+                FlagDefinition(OpsFlags.EVENT_CONSENT_EXPIRATION, FlagKind.OPS),
+                // Real routes guard this key; startup validation needs it registered. Private so public-output assertions stay focused.
+                FlagDefinition(ReleaseFlags.CLEANING_DRAW, FlagKind.RELEASE, false, "test-owner", 135, "2027-03-31")
             ), listOf(RetiredFlag("old-public", true, true), RetiredFlag("old-private", false))
         ), false)
     }
