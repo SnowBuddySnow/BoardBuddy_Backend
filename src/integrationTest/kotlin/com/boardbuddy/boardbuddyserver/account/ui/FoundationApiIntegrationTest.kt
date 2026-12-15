@@ -134,6 +134,16 @@ class FoundationApiIntegrationTest {
     }
 
     @Test
+    fun appConfigIsPublicAndImposesNoUpdateUntilVersionsAreConfigured() {
+        mockMvc.perform(get("/api/app-config"))
+            .andExpect(status().isOk)
+            .andExpect(header().string("Cache-Control", "max-age=60, public"))
+            .andExpect(jsonPath("$.data.ios.minimumVersion").doesNotExist())
+            .andExpect(jsonPath("$.data.android.minimumVersion").doesNotExist())
+            .andExpect(jsonPath("$.data.maintenance.active").value(false))
+    }
+
+    @Test
     fun actuatorInfoExposesTheDeployedRevision() {
         mockMvc.perform(get("/actuator/info"))
             .andExpect(status().isOk)
