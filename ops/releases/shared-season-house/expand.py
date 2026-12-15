@@ -67,6 +67,17 @@ def generate(legacy, target, output):
             sql, count = re.subn(r'    CONSTRAINT chk_notification_context_pair CHECK \(.*?\n    \)', lambda _: prior.group(), sql, flags=re.S)
             if count != 1:
                 raise ValueError('Unexpected notification context constraint')
+        if source.name == '10_identity.sql':
+            # Retain the deployed provider constraint until contract. Widening it (APPLE) is a
+            # drop-and-add in Atlas; Sign in with Apple stays disabled until it is configured.
+            old = (legacy / source.name).read_text()
+            expression = r"  CONSTRAINT `chk_social_identities_provider` CHECK [^\n]+"
+            prior = re.search(expression, old)
+            if not prior:
+                raise ValueError('Missing legacy social identity provider constraint')
+            sql, count = re.subn(expression, lambda _: prior.group(), sql)
+            if count != 1:
+                raise ValueError('Unexpected social identity provider constraint')
         (output / source.name).write_text(sql)
     if '60_stay_announcements.sql' in legacy_only:
         retained = table((legacy / '60_stay_announcements.sql').read_text(), 'stay_announcements')
