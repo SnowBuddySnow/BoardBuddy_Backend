@@ -35,4 +35,26 @@ class AppConfigControllerTest {
         assertThat(config.android).isEqualTo(AppConfigController.PlatformPolicy(null, null, null))
         assertThat(config.maintenance).isEqualTo(AppConfigController.Maintenance(false, null))
     }
+
+    @Test
+    fun inconsistentPolicyNeverForcesAnUnreachableUpdate() {
+        val properties = MobileAppProperties(
+            // Minimum above latest: the forced update is dropped, the soft update stays.
+            ios = MobileAppProperties.Platform("2.0", "1.9.9", "https://apps.apple.com/app/id1"),
+            // No usable store URL: there is nowhere to send the user, so nothing is forced.
+            android = MobileAppProperties.Platform("1.0", "1.1", "https://")
+        )
+
+        val config = AppConfigController(properties).get().body!!.data!!
+
+        assertThat(config.ios).isEqualTo(AppConfigController.PlatformPolicy(null, "1.9.9", "https://apps.apple.com/app/id1"))
+        assertThat(config.android).isEqualTo(AppConfigController.PlatformPolicy(null, "1.1", null))
+    }
+
+    @Test
+    fun versionsCompareNumerically() {
+        assertThat(AppConfigController.PlatformPolicy.compare("1.10", "1.9")).isPositive()
+        assertThat(AppConfigController.PlatformPolicy.compare("2", "2.0.0")).isZero()
+        assertThat(AppConfigController.PlatformPolicy.compare("1.2.3", "1.3")).isNegative()
+    }
 }
