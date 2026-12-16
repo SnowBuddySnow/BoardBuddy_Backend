@@ -45,6 +45,9 @@ The Web settings path is **시즌방 설정 → 취소 마감 → 신청 기간�
 Select **전주 금요일** and the desired time. The opening policy for this example is Sunday,
 eight days before the first overnight, with seven overnight dates.
 
+Post-deadline applications for remaining seats do not reopen cancellation; see
+[season-late-application.md](season-late-application.md).
+
 ## Release
 
 Deploy the backend before the Web UI. Atlas declaratively adds `cancel_cutoff_mode` (default

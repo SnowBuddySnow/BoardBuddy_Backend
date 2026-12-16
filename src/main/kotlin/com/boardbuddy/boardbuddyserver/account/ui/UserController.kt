@@ -59,9 +59,9 @@ class UserController(
     fun myReservations(@CurrentAccount accountId: Long): ApiResponse<List<MyReservationResponse>> {
         requireAccount(accountId)
         val reservations = bookingRepository
-            .findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
+            .findAllByParticipantAccountIdAndStatusNotInOrderByReservationDayReservationDateAsc(
                 accountId,
-                ReservationStatus.CANCELED
+                ReservationStatus.INACTIVE
             )
             .map { MyReservationResponse.from(it) }
         return ApiResponse.success(200, "Current reservations", reservations)

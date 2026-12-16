@@ -39,13 +39,17 @@
             "additionalProperties": false,
             "required": [
               "cleaning-draw",
-              "season-guest-self-booking"
+              "season-guest-self-booking",
+              "season-late-application"
             ],
             "properties": {
               "cleaning-draw": {
                 "type": "boolean"
               },
               "season-guest-self-booking": {
+                "type": "boolean"
+              },
+              "season-late-application": {
                 "type": "boolean"
               }
             }

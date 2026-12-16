@@ -50,6 +50,62 @@ object ReservationSchedule {
         return if (range.contains(date)) Triple(false, candidate, "NOT_OPEN_YET") else Triple(false, null, "OUTSIDE_WINDOW")
     }
 
+    enum class BookingPhase { REGULAR, LATE }
+
+    /** Result of [booking]: [phase] is set only when [bookable]. */
+    data class BookingDecision(
+        val bookable: Boolean,
+        val phase: BookingPhase?,
+        val opensAt: LocalDateTime?,
+        val reason: String?
+    )
+
+    /**
+     * Booking availability including post-deadline applications for remaining seats.
+     * [lateApplicationActive] is the house setting combined with its release flag. Seats are
+     * checked by the caller under the day lock; this only decides the schedule.
+     * Cancellation never uses this: see [cancellationAllowed].
+     */
+    fun booking(house: SeasonHouse, date: LocalDate, now: LocalDateTime, lateApplicationActive: Boolean): BookingDecision {
+        val (bookable, opensAt, reason) = availability(house, date, now)
+        if (bookable) return BookingDecision(true, BookingPhase.REGULAR, null, null)
+        val regular = BookingDecision(false, null, opensAt, reason ?: "OUTSIDE_WINDOW")
+        if (!lateApplicationActive || reason == "CREW_CLOSED" || reason == "PAST_DATE") return regular
+        if (!deadlinePassed(house, date, now) || !hasOpened(house, date, now)) return regular
+        if (house.lateApplicationSameDayBlocked && date == now.toLocalDate()) {
+            return BookingDecision(false, null, null, "SAME_DAY_BOOKING_CLOSED")
+        }
+        return BookingDecision(true, BookingPhase.LATE, null, null)
+    }
+
+    /** The regular booking period for [date] has ended before the stay. */
+    private fun deadlinePassed(house: SeasonHouse, date: LocalDate, now: LocalDateTime): Boolean {
+        if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD &&
+            !now.isBefore(house.cancelCutoffDateTimeKst(date))) return true
+        // A weekly schedule has moved on to a later stay week.
+        return house.openDayOfWeek != null && house.openTimeKst != null && date < window(house, now).startsOn
+    }
+
+    /** [date] belonged to a booking cycle that has already opened, so it was offered once. */
+    private fun hasOpened(house: SeasonHouse, date: LocalDate, now: LocalDateTime): Boolean {
+        val days = house.effectiveBookingWindowDays()
+        if (days <= 0) return true // An unlimited window offers every date once it first opens.
+        val day = house.openDayOfWeek
+        val time = house.openTimeKst
+        if (day == null || time == null) {
+            return !date.minusDays((days - 1).toLong()).isAfter(now.toLocalDate())
+        }
+        val span = (days - 1).coerceAtLeast(0).toLong()
+        val offset = house.openOffsetDays.toLong()
+        var open = date.minusDays(offset + span).with(java.time.temporal.TemporalAdjusters.nextOrSame(day)).atTime(time)
+        while (!open.toLocalDate().plusDays(offset).isAfter(date)) {
+            if (open > now) return false
+            if (cycle(house, open, open.toLocalDate().plusDays(offset)).contains(date)) return true
+            open = open.plusWeeks(1)
+        }
+        return false
+    }
+
     /** In BOOKING_PERIOD mode, opening, closing and date bounds are shared by both actions. */
     fun cancellationAllowed(house: SeasonHouse, date: LocalDate, now: LocalDateTime): Boolean =
         if (house.cancelCutoffMode == CancelCutoffMode.BOOKING_PERIOD) availability(house, date, now).first

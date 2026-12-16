@@ -77,4 +77,5 @@ object OpsFlags {
 object ReleaseFlags {
     const val SEASON_GUEST_SELF_BOOKING = "season-guest-self-booking"
     const val CLEANING_DRAW = "cleaning-draw"
+    const val SEASON_LATE_APPLICATION = "season-late-application"
 }
