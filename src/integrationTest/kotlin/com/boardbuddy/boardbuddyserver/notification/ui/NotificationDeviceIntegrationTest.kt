@@ -89,6 +89,12 @@ class NotificationDeviceIntegrationTest {
             .andExpect(status().isOk)
         assertThat(devices.findAllByAccountId(second.id!!)).isEmpty()
 
+        // Tokens and installation IDs are case-sensitive: values that differ only in case are distinct devices.
+        register(first, "install-0003-cccc", "ExponentPushToken[Token-D]").andExpect(status().isOk)
+        register(first, "INSTALL-0003-CCCC", "ExponentPushToken[token-d]").andExpect(status().isOk)
+        assertThat(devices.findAllByAccountId(first.id!!).map { it.pushToken })
+            .containsExactlyInAnyOrder("ExponentPushToken[Token-D]", "ExponentPushToken[token-d]")
+
         register(second, installation, "ExponentPushToken[token-c]").andExpect(status().isOk)
         accountDeletion.deleteForFreshSignup(second.id!!)
         assertThat(devices.findAllByAccountId(second.id!!)).isEmpty()

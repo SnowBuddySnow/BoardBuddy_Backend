@@ -83,10 +83,10 @@ CREATE INDEX idx_notification_receipts_account_created ON notification_receipts 
 CREATE TABLE notification_devices (
     id BIGINT NOT NULL AUTO_INCREMENT,
     account_id BIGINT NOT NULL,
-    installation_id VARCHAR(64) NOT NULL,
+    installation_id VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     platform VARCHAR(10) NOT NULL,
     provider VARCHAR(10) NOT NULL,
-    push_token VARCHAR(255) NOT NULL,
+    push_token VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
     app_version VARCHAR(20) NULL,
     registered_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
