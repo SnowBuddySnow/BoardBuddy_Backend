@@ -16,10 +16,16 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
+/** Apple's signing keys could not be fetched. Mapped to 503 so clients retry instead of treating it as bad input. */
+class AppleSignInUnavailableException(message: String) : IllegalStateException(message)
+
 /**
  * Verifies a Sign in with Apple identity token (RS256 JWT) against Apple's published JWKS:
- * signature, issuer, audience (the app's bundle ID or web Services ID) and expiry.
- * Keys are cached and refreshed when an unknown `kid` appears.
+ * signature, algorithm, issuer, audience (the app's bundle ID or web Services ID) and expiry.
+ *
+ * Keys are cached for [KEY_MAX_AGE] and refreshed when they expire or an unknown `kid` appears.
+ * Refreshes are single-flight, rate limited, and back off after a failure so an Apple outage
+ * fails fast instead of making every sign-in wait on the network.
  */
 class AppleIdentityTokenVerifier(
     private val webClientBuilder: WebClient.Builder,
@@ -28,8 +34,10 @@ class AppleIdentityTokenVerifier(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Volatile private var keys: Map<String, Key> = emptyMap()
-    @Volatile private var keysFetchedAt: Instant = Instant.EPOCH
+    private class KeySet(val keys: Map<String, Key>, val fetchedAt: Instant)
+
+    @Volatile private var keySet = KeySet(emptyMap(), Instant.EPOCH)
+    @Volatile private var lastFailureAt: Instant? = null
 
     fun verify(identityToken: String): OAuthProviderUserInfo {
         val audiences = properties.audiences.map(String::trim).filter(String::isNotEmpty).toSet()
@@ -42,7 +50,10 @@ class AppleIdentityTokenVerifier(
         val claims = try {
             Jwts.parser()
                 .keyLocator(object : LocatorAdapter<Key>() {
-                    override fun locate(header: ProtectedHeader): Key = key(header.keyId)
+                    override fun locate(header: ProtectedHeader): Key {
+                        if (header.algorithm != "RS256") throw IllegalArgumentException("Apple identity token algorithm is not allowed")
+                        return key(header.keyId)
+                    }
                 })
                 .clock { Date.from(clock.instant()) }
                 .clockSkewSeconds(60)
@@ -56,6 +67,7 @@ class AppleIdentityTokenVerifier(
             throw IllegalArgumentException("Invalid Apple identity token", ex)
         }
 
+        if (claims.expiration == null) throw IllegalArgumentException("Apple identity token has no expiry")
         if (claims.audience.orEmpty().none(audiences::contains)) {
             throw IllegalArgumentException("Apple identity token audience is not allowed")
         }
@@ -82,33 +94,52 @@ class AppleIdentityTokenVerifier(
 
     private fun key(keyId: String?): Key {
         if (keyId.isNullOrBlank()) throw IllegalArgumentException("Apple identity token has no key ID")
-        keys[keyId]?.let { return it }
-        // Unknown kid: Apple rotated keys. Refetch at most once per minimum interval.
-        if (Duration.between(keysFetchedAt, clock.instant()) >= MIN_REFRESH_INTERVAL || keys.isEmpty()) {
-            refreshKeys()
-        }
-        return keys[keyId] ?: throw IllegalArgumentException("Apple identity token key is unknown")
+        val current = keySet
+        if (!isExpired(current)) current.keys[keyId]?.let { return it }
+        return refreshFor(keyId)[keyId] ?: throw IllegalArgumentException("Apple identity token key is unknown")
     }
 
-    @Synchronized
-    private fun refreshKeys() {
-        val json = try {
-            webClientBuilder.build().get().uri(properties.jwksUri)
-                .retrieve().bodyToMono(String::class.java)
-                .block(Duration.ofSeconds(5))
-        } catch (ex: RuntimeException) {
-            log.warn("Apple JWKS fetch failed: {}", ex.javaClass.simpleName)
-            throw IllegalStateException("Apple sign-in keys are temporarily unavailable")
-        } ?: throw IllegalStateException("Apple sign-in keys are temporarily unavailable")
+    private fun isExpired(set: KeySet) = Duration.between(set.fetchedAt, clock.instant()) >= KEY_MAX_AGE
 
-        val parsed = Jwks.setParser().build().parse(json).getKeys()
-            .mapNotNull { jwk -> jwk.id?.let { it to jwk.toKey() as Key } }
-            .toMap()
-        keys = parsed
-        keysFetchedAt = clock.instant()
+    /** Single-flight refresh. Callers that waited on the lock reuse the result of the refresh they waited for. */
+    @Synchronized
+    private fun refreshFor(keyId: String): Map<String, Key> {
+        val now = clock.instant()
+        val current = keySet
+        if (!isExpired(current)) {
+            // Another request refreshed while we waited, or the kid is simply unknown and we refreshed recently.
+            if (current.keys.containsKey(keyId) || Duration.between(current.fetchedAt, now) < MIN_REFRESH_INTERVAL) {
+                return current.keys
+            }
+        }
+        lastFailureAt?.let {
+            if (Duration.between(it, now) < FAILURE_BACKOFF) throw AppleSignInUnavailableException(UNAVAILABLE)
+        }
+
+        val parsed = try {
+            val json = webClientBuilder.build().get().uri(properties.jwksUri)
+                .retrieve().bodyToMono(String::class.java)
+                .block(FETCH_TIMEOUT)
+                ?: throw IllegalStateException("empty JWKS response")
+            Jwks.setParser().build().parse(json).getKeys()
+                .mapNotNull { jwk -> jwk.id?.let { it to jwk.toKey() as Key } }
+                .toMap()
+                .ifEmpty { throw IllegalStateException("JWKS has no keys") }
+        } catch (ex: RuntimeException) {
+            lastFailureAt = now
+            log.warn("Apple JWKS fetch failed: {}", ex.javaClass.simpleName)
+            throw AppleSignInUnavailableException(UNAVAILABLE)
+        }
+        lastFailureAt = null
+        keySet = KeySet(parsed, now)
+        return parsed
     }
 
     private companion object {
+        const val UNAVAILABLE = "Apple sign-in keys are temporarily unavailable"
+        val KEY_MAX_AGE: Duration = Duration.ofHours(24)
         val MIN_REFRESH_INTERVAL: Duration = Duration.ofMinutes(5)
+        val FAILURE_BACKOFF: Duration = Duration.ofSeconds(30)
+        val FETCH_TIMEOUT: Duration = Duration.ofSeconds(5)
     }
 }
