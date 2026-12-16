@@ -38,19 +38,21 @@ class LateApplicationNotifications(
 
     fun reviewed(booking: ReservationBooking, approved: Boolean) {
         val recipient = booking.participantAccount ?: booking.requestedByAccount
+        // A sponsor's personal calendar does not list guest stays, so guest notices carry no link.
+        val subject = booking.guest?.let { "게스트 ${it.name}님의 " } ?: ""
         send(
             if (approved) "RESERVATION_APPROVED" else "RESERVATION_REJECTED", listOf(recipient),
             if (approved) "추가 신청이 승인됐어요" else "추가 신청이 반려됐어요",
-            if (approved) "${day(booking)} 시즌방 예약이 확정됐어요."
-            else "${day(booking)} 시즌방 추가 신청이 반려됐어요. 자세한 내용은 운영진에게 문의해 주세요.",
-            "?view=my_reservations&date=${booking.reservationDay.reservationDate}"
+            if (approved) "$subject${day(booking)} 시즌방 예약이 확정됐어요."
+            else "$subject${day(booking)} 시즌방 추가 신청이 반려됐어요. 자세한 내용은 운영진에게 문의해 주세요.",
+            if (booking.guest == null) "?view=my_reservations&date=${booking.reservationDay.reservationDate}" else null
         )
     }
 
     private fun day(booking: ReservationBooking) =
         booking.reservationDay.reservationDate.format(DateTimeFormatter.ofPattern("M월 d일"))
 
-    private fun send(type: String, recipients: List<Account>, title: String, body: String, actionUrl: String) {
+    private fun send(type: String, recipients: List<Account>, title: String, body: String, actionUrl: String?) {
         if (recipients.isEmpty()) return
         val message = messages.save(
             NotificationMessage(

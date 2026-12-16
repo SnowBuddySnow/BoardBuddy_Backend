@@ -27,7 +27,10 @@ regular rules, so confirmed stays stay non-cancellable for members after the dea
 - Seats are house-wide: per-crew `guaranteed_capacity` does not reserve seats after the deadline.
   The guest daily capacity still applies. `capacityLimited = false` always has a seat.
 - Eligible waiters are promoted first (also without guarantees). If no seat remains, the
-  application is refused with 409 `LATE_CAPACITY_FULL`; no `WAITING` row is created.
+  application is refused with `LATE_CAPACITY_FULL` (409 on single-date paths; batch booking endpoints
+  report it per date as `success: false` with the message); no `WAITING` row is created. If waiters
+  are promoted into the last seats during that attempt, the promotions are committed before the
+  refusal is returned.
 - **First come** (`AUTO_APPROVE`) confirms immediately.
 - **Manager review** (`MANAGER_APPROVAL`) creates `PENDING_APPROVAL`, which holds no seat and
   creates no usage charge. A guest whose crew uses `INVITE_WITH_MANAGER_APPROVAL` is always

@@ -112,6 +112,20 @@ class LateApplicationIntegrationTest {
         assertThrows<IllegalArgumentException> { bookings.cancelReservation(f.members[0], f.crew, confirmed[0].reservationId!!) }
     }
 
+    @Test fun `a waiter promoted into the last seat stays confirmed when the late applicant is refused`() {
+        val f = fixture(capacity = 2, mode = LateApplicationApprovalMode.AUTO_APPROVE, members = 3)
+        bookings.reserveMember(f.members[0], f.crew, date, 1)
+        val waiter = bookings.reserveMember(f.members[1], f.crew, date, 1).reservationId!!
+        // A member left on the waitlist from the regular period, with one seat still free.
+        jdbc.update("UPDATE reservations SET status='WAITING', waitlist_position=1, waiting_at=NOW(6), confirmed_at=NULL WHERE id=?", waiter)
+
+        val full = assertThrows<SeasonHouseConflictException> { bookings.reserveMember(f.members[2], f.crew, date, 1) }
+        assertThat(full.code).isEqualTo("LATE_CAPACITY_FULL")
+        assertThat(rows.findById(waiter).get().status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(rows.findAllPersonalBookings(f.members[2])).isEmpty()
+        assertThat(bookings.listDayAvailability(f.members[2], f.crew, date, date).single().unavailableReason).isEqualTo("LATE_CAPACITY_FULL")
+    }
+
     @Test fun `review applications hold no seat, need an override when full, notify, and can be withdrawn`() {
         val f = fixture(capacity = 1, mode = LateApplicationApprovalMode.MANAGER_APPROVAL, members = 4)
         assertThat(bookings.listDayAvailability(f.members[0], f.crew, date, date).single().bookingMode).isEqualTo("LATE_REVIEW")
@@ -141,7 +155,9 @@ class LateApplicationIntegrationTest {
         val member = f.members.single()
         val first = bookings.reserveMember(member, f.crew, date, 1)
         val second = bookings.reserveMember(member, f.crew, date.plusDays(1), 1)
+        assertThat(bookings.listReservationDays(member, f.crew, date, date).single().bookingMode).isEqualTo("LATE_REVIEW")
         assertThat(bookings.reviewReservation(f.manager, f.crew, first.reservationId!!, true).status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(rows.findById(first.reservationId!!).get().memberSeasonPass).isNotNull()
         assertThrows<IllegalStateException> { bookings.reviewReservation(f.manager, f.crew, second.reservationId!!, true) }
         assertThat(rows.findById(second.reservationId!!).get().status).isEqualTo(ReservationStatus.PENDING_APPROVAL)
     }

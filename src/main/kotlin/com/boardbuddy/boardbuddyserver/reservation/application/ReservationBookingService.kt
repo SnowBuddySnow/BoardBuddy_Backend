@@ -322,7 +322,13 @@ class ReservationBookingService(
         }
         reservationDayRepository.saveAndFlush(reservationDay)
         if (updated.isConfirmed()) {
-            ensureUsageCharge(updated, houseLink)
+            // Charge with the booking crew's own fees and the pass valid now, not the one at application time.
+            if (participantId != null && updated.lateApplication) {
+                updated.memberSeasonPass = passes.findActivePassForDate(bookingCrewId, participantId, reservationDay.reservationDate)
+                reservationDayRepository.saveAndFlush(reservationDay)
+            }
+            val bookingLink = if (bookingCrewId == crewId) houseLink else seasonHouseService.requireActiveLinkForCrew(bookingCrewId)
+            ensureUsageCharge(updated, bookingLink)
             stayNotifications.enqueue(updated)
         } else if (!approve) {
             // A rejected booking owes nothing; keep settled payments for the refund flow.
@@ -515,11 +521,12 @@ class ReservationBookingService(
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
         val now = nowKst()
         return days.map { day ->
-            val available = ReservationSchedule.availability(house, day.reservationDate, now)
+            val available = dayAvailability(house, day.reservationDate, now, day)
             val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements, now.toLocalDate())
             val phones = sharedPhones(view.reservations, crewId, canManage, participantProfiles)
             view.copy(
-                bookable = available.first, opensAt = available.second, unavailableReason = available.third,
+                bookable = available.bookable, opensAt = available.opensAt, unavailableReason = available.unavailableReason,
+                bookingMode = available.bookingMode,
                 cancellable = ReservationSchedule.cancellationAllowed(house, day.reservationDate, now),
                 reservations = view.reservations.map { item ->
                     item.copy(
@@ -691,7 +698,10 @@ class ReservationBookingService(
         var lastFailure: RuntimeException? = null
         for (attempt in 1..MAX_CONTENTION_RETRIES) {
             try {
-                return bookingTransactions.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt, bookingToken) }!!
+                val outcome = bookingTransactions.execute { reserveOnce(accountId, crewId, reservationDate, guestId, attempt, bookingToken) }!!
+                // Refusals that follow waiter promotions are thrown only after those promotions commit.
+                outcome.refusal?.let { throw it }
+                return outcome.result!!
             } catch (ex: ObjectOptimisticLockingFailureException) {
                 lastFailure = ex
             } catch (ex: DataIntegrityViolationException) {
@@ -722,7 +732,7 @@ class ReservationBookingService(
         guestId: Long?,
         attempt: Int,
         bookingToken: String? = null
-    ): ReservationBookingResult {
+    ): ReserveOutcome {
         val invitation = bookingToken?.let { checkNotNull(guestAccess).session(it, lock = true) }
         if (invitation != null && (invitation.createdBy.id != accountId || invitation.crew?.id != crewId || invitation.verifiedGuest?.id != guestId)) {
             throw ForbiddenException("게스트 예약 인증 정보를 확인해 주세요.")
@@ -755,7 +765,7 @@ class ReservationBookingService(
                 if (guest == null) "Participant already has a reservation for this day"
                 else "Guest already has a reservation for this day"
             }
-            return ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt)
+            return ReserveOutcome(ReservationBookingResult(existing.id, existing.publicCode, existing.status, existing.waitlistPosition, attempt))
         }
 
         val activePass = if (guest == null) passes.findActivePassForDate(crewId, accountId, reservationDate) else null
@@ -768,13 +778,20 @@ class ReservationBookingService(
                 passes.canConfirm(candidate.bookingCrew.id!!, it.id!!, reservationDate)
             } ?: true
         }
-        if (late && !reservationDay.hasLateApplicationSeat(isGuest = guest != null)) {
-            throw SeasonHouseConflictException("남은 자리가 없어 추가 신청을 받을 수 없어요.", code = "LATE_CAPACITY_FULL")
+        val refusal = when {
+            late && !reservationDay.hasLateApplicationSeat(isGuest = guest != null) ->
+                SeasonHouseConflictException("남은 자리가 없어 추가 신청을 받을 수 없어요.", code = "LATE_CAPACITY_FULL")
+            guest == null && (late || reservationDay.canAutoConfirmForCrew(crewId, guaranteedByCrew))
+                && !passes.canConfirm(crewId, accountId, reservationDate) ->
+                IllegalStateException("이용권 잔여 박수 또는 이용 기간을 확인해 주세요.")
+            else -> null
         }
-        if (guest == null && (late || reservationDay.canAutoConfirmForCrew(crewId, guaranteedByCrew))
-            && !passes.canConfirm(crewId, accountId, reservationDate)
-        ) {
-            throw IllegalStateException("이용권 잔여 박수 또는 이용 기간을 확인해 주세요.")
+        if (refusal != null) {
+            // Waiters promoted above took the seat fairly; keep them confirmed instead of rolling back.
+            if (earlierPromotions.isEmpty()) throw refusal
+            reservationDayRepository.saveAndFlush(reservationDay)
+            earlierPromotions.forEach { stayNotifications.enqueue(it, true) }
+            return ReserveOutcome(refusal = refusal)
         }
         val requireGuestApproval = guest != null && link.guestApprovalMode == GuestApprovalMode.INVITE_WITH_MANAGER_APPROVAL
         val requireLateApproval = late && house.lateApplicationApprovalMode == LateApplicationApprovalMode.MANAGER_APPROVAL
@@ -809,14 +826,17 @@ class ReservationBookingService(
         earlierPromotions.forEach { stayNotifications.enqueue(it, true) }
         if (persistedBooking.isConfirmed()) stayNotifications.enqueue(persistedBooking)
         if (persistedBooking.lateApplication && persistedBooking.isPendingApproval()) reviewNotifications?.requested(persistedBooking)
-        return ReservationBookingResult(
+        return ReserveOutcome(ReservationBookingResult(
             persistedBooking.id,
             persistedBooking.publicCode,
             persistedBooking.status,
             persistedBooking.waitlistPosition,
             attempt
-        )
+        ))
     }
+
+    /** Either a booking result or a refusal to throw once the transaction has committed. */
+    private class ReserveOutcome(val result: ReservationBookingResult? = null, val refusal: RuntimeException? = null)
 
     private fun cancelOnce(
         accountId: Long,
