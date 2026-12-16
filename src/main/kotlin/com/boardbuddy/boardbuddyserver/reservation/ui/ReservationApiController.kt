@@ -153,7 +153,7 @@ class ReservationApiController(
         @RequestParam to: LocalDate
     ): ResponseEntity<ApiResponse<List<ReservationDayAvailabilityResponse>>> {
         val response = reservationBookingService.listDayAvailability(accountId, crewId, from, to)
-            .map { ReservationDayAvailabilityResponse(it.date, it.bookable, it.opensAt, it.unavailableReason) }
+            .map { ReservationDayAvailabilityResponse(it.date, it.bookable, it.opensAt, it.unavailableReason, it.bookingMode) }
         return ResponseEntity.ok(ApiResponse.success(200, "Reservation day availability found", response))
     }
 
@@ -327,7 +327,8 @@ class ReservationApiController(
         val bookable: Boolean,
         val cancellable: Boolean? = null,
         val opensAt: java.time.LocalDateTime?,
-        val unavailableReason: String?
+        val unavailableReason: String?,
+        val bookingMode: String? = null
     ) {
         companion object {
             fun from(view: ReservationDayView): ReservationDayResponse {
@@ -345,7 +346,8 @@ class ReservationApiController(
                     canManageReservations = view.canManageReservations,
                     crewSummaries = view.crewSummaries.map { CrewDaySummaryResponse.from(it) },
                     reservations = view.reservations.map { ReservationBookingResponse.from(it) },
-                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
+                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason,
+                    bookingMode = view.bookingMode
                 )
             }
         }
@@ -355,7 +357,8 @@ class ReservationApiController(
         val date: LocalDate,
         val bookable: Boolean,
         val opensAt: java.time.LocalDateTime?,
-        val unavailableReason: String?
+        val unavailableReason: String?,
+        val bookingMode: String? = null
     )
 
     data class ReservationBookingResponse(
@@ -372,6 +375,7 @@ class ReservationApiController(
         val waitlistPosition: Int?,
         val waitlistReason: com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason? = null,
         val quotaOverridden: Boolean = false,
+        val lateApplication: Boolean = false,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
@@ -402,6 +406,7 @@ class ReservationApiController(
                     waitlistPosition = view.waitlistPosition,
                     waitlistReason = view.waitlistReason,
                     quotaOverridden = view.quotaOverridden,
+                    lateApplication = view.lateApplication,
                     paymentStatus = view.paymentStatus,
                     managerMemo = view.managerMemo,
                     memberRole = view.memberRole,

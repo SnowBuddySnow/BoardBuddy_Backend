@@ -56,7 +56,7 @@ class SeasonHouseAdmissionIntegrationTest {
         assertThat(active.status).isEqualTo(ReservationStatus.PENDING_APPROVAL)
         repeat(2) {
             val rejectedId = active.reservationId!!
-            bookings.reviewGuestReservation(manager, crewId, rejectedId, false)
+            bookings.reviewReservation(manager, crewId, rejectedId, false)
             active = bookings.reserveGuest(manager, crewId, date, guestId, 1)
             assertThat(active.status).isEqualTo(ReservationStatus.PENDING_APPROVAL)
             assertThat(active.reservationId).isNotEqualTo(rejectedId)

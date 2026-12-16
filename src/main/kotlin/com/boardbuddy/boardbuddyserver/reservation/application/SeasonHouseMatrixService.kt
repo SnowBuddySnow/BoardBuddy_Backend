@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMemberManagerNote
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
@@ -341,6 +342,9 @@ class SeasonHouseMatrixService(
                 cancelCutoffDayOfWeek = command.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = command.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = command.cancelCutoffTimeKst,
+                lateApplicationEnabled = command.lateApplicationEnabled,
+                lateApplicationApprovalMode = command.lateApplicationApprovalMode,
+                lateApplicationSameDayBlocked = command.lateApplicationSameDayBlocked,
                 guestDailyCapacity = command.guestDailyCapacity,
                 clearGuestDailyCapacity = command.clearGuestDailyCapacity == true
             )
@@ -532,6 +536,7 @@ class SeasonHouseMatrixService(
             waitlistPosition = booking.waitlistPosition,
             waitlistReason = booking.waitlistReason,
             quotaOverridden = booking.quotaOverridden,
+            lateApplication = booking.lateApplication,
             teachingRequested = booking.teachingRequested,
             managerMemo = if (includePrivateDetails) booking.managerMemo else null,
             usageCharge = if (includePrivateDetails) charge?.let { ChargeView.from(it) } else null
@@ -561,6 +566,9 @@ class SeasonHouseMatrixService(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
         val guestDailyCapacity: Int? = null,
@@ -611,6 +619,9 @@ class SeasonHouseMatrixService(
         val cancelCutoffDayOfWeek: DayOfWeek = DayOfWeek.FRIDAY,
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
+        val lateApplicationEnabled: Boolean = false,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode = LateApplicationApprovalMode.AUTO_APPROVE,
+        val lateApplicationSameDayBlocked: Boolean = false,
         val guestEnabled: Boolean,
         val guestApprovalMode: GuestApprovalMode,
         val guestDailyCapacity: Int?,
@@ -631,6 +642,9 @@ class SeasonHouseMatrixService(
                 cancelCutoffDayOfWeek = h.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = h.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = h.cancelCutoffTimeKst,
+                lateApplicationEnabled = h.lateApplicationEnabled,
+                lateApplicationApprovalMode = h.lateApplicationApprovalMode,
+                lateApplicationSameDayBlocked = h.lateApplicationSameDayBlocked,
                 guestEnabled = link.guestEnabled,
                 guestApprovalMode = link.guestApprovalMode,
                 guestDailyCapacity = h.guestDailyCapacity,
@@ -738,6 +752,7 @@ class SeasonHouseMatrixService(
         val waitlistPosition: Int?,
         val waitlistReason: WaitlistReason? = null,
         val quotaOverridden: Boolean = false,
+        val lateApplication: Boolean = false,
         val teachingRequested: Boolean,
         val managerMemo: String?,
         val usageCharge: ChargeView?,

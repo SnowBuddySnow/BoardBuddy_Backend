@@ -1,6 +1,9 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.FlagException
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
@@ -8,6 +11,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseBadgeColor
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
@@ -46,7 +50,8 @@ class SeasonHouseService(
     private val notificationMessages: NotificationMessageRepository,
     private val notificationTargets: NotificationAccountTargetRepository,
     private val clock: Clock,
-    private val cancellations: ReservationCancellationService
+    private val cancellations: ReservationCancellationService,
+    private val flags: FeatureFlags? = null
 ) {
 
     fun touchHouse(house: SeasonHouse, accountId: Long, now: LocalDateTime = LocalDateTime.now(clock)) {
@@ -265,6 +270,12 @@ class SeasonHouseService(
         command.cancelCutoffDayOfWeek?.let { house.cancelCutoffDayOfWeek = it }
         command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; house.cancelCutoffDayOffset = it }
         command.cancelCutoffTimeKst?.let { house.cancelCutoffTimeKst = it }
+        if (command.lateApplicationEnabled == true && !house.lateApplicationEnabled) {
+            if (flags?.isEnabled(ReleaseFlags.SEASON_LATE_APPLICATION) != true) throw FlagException(404, "FEATURE_NOT_AVAILABLE")
+        }
+        command.lateApplicationEnabled?.let { house.lateApplicationEnabled = it }
+        command.lateApplicationApprovalMode?.let { house.lateApplicationApprovalMode = it }
+        command.lateApplicationSameDayBlocked?.let { house.lateApplicationSameDayBlocked = it }
 
         if (command.clearGuestDailyCapacity) {
             house.guestDailyCapacity = null
@@ -284,7 +295,7 @@ class SeasonHouseService(
                 managerAccount = ctx.account,
                 seasonHouseId = saved.id,
                 actionType = "SEASON_HOUSE_POLICY_UPDATED",
-                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffMode}/${saved.cancelCutoffDayOfWeek}/${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst}"
+                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffMode}/${saved.cancelCutoffDayOfWeek}/${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst} late=${saved.lateApplicationEnabled}/${saved.lateApplicationApprovalMode}/sameDayBlocked=${saved.lateApplicationSameDayBlocked}"
             )
         )
         notifyPartnerCrewManagers(
@@ -563,6 +574,9 @@ class SeasonHouseService(
             cancelCutoffDayOffset = house.cancelCutoffDayOffset,
             cancelCutoffTimeKst = house.cancelCutoffTimeKst,
             guestDailyCapacity = house.guestDailyCapacity,
+            lateApplicationEnabled = house.lateApplicationEnabled,
+            lateApplicationApprovalMode = house.lateApplicationApprovalMode,
+            lateApplicationSameDayBlocked = house.lateApplicationSameDayBlocked,
             crews = links.map { link ->
                 ConnectedCrewView(
                     linkId = link.id!!,
@@ -624,6 +638,9 @@ class SeasonHouseService(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         val guestDailyCapacity: Int? = null,
         val clearGuestDailyCapacity: Boolean = false
     )
@@ -682,6 +699,9 @@ class SeasonHouseService(
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
         val guestDailyCapacity: Int?,
-        val crews: List<ConnectedCrewView>
+        val crews: List<ConnectedCrewView>,
+        val lateApplicationEnabled: Boolean = false,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode = LateApplicationApprovalMode.AUTO_APPROVE,
+        val lateApplicationSameDayBlocked: Boolean = false
     )
 }

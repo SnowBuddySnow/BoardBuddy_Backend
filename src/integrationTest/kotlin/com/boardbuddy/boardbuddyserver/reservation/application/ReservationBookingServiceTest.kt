@@ -169,8 +169,8 @@ class ReservationBookingServiceTest {
         val counts = reservationBookingRepository.countCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CONFIRMED)
         assertThat(counts).hasSize(1)
         assertThat(counts.single().confirmedCount).isEqualTo(1)
-        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, account.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).hasSize(1)
-        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, otherAccount.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.CANCELED)).isEmpty()
+        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, account.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.INACTIVE)).hasSize(1)
+        assertThat(reservationBookingRepository.findOwnCalendarBookingsBySeasonHouse(crew.requireActiveSeasonHouse().id!!, otherAccount.id!!, LocalDate.of(2026, 6, 1), LocalDate.of(2026, 7, 1), ReservationStatus.INACTIVE)).isEmpty()
     }
 
     @Test

@@ -25,6 +25,14 @@
       "owner": "ijake-16",
       "ticket": 135,
       "removeBy": "2027-03-31"
+    },
+    {
+      "key": "season-late-application",
+      "kind": "RELEASE",
+      "clientVisible": true,
+      "owner": "ijake-16",
+      "ticket": 142,
+      "removeBy": "2027-03-31"
     }
   ],
   "retired": []

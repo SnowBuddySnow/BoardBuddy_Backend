@@ -106,6 +106,10 @@ class ReservationBooking(
     @Column(name = "quota_overridden", nullable = false)
     var quotaOverridden: Boolean = false,
 
+    /** Created after the house's booking deadline for a remaining seat. */
+    @Column(name = "late_application", nullable = false)
+    var lateApplication: Boolean = false,
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "approved_by_account_id")
     var approvedByAccount: Account? = null,

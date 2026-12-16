@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseBadgeColor
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
 import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseInvitationService
@@ -100,6 +101,9 @@ class SeasonHouseController(
                     cancelCutoffDayOfWeek = request.cancelCutoffDayOfWeek,
                     cancelCutoffDayOffset = request.cancelCutoffDayOffset,
                     cancelCutoffTimeKst = request.cancelCutoffTimeKst,
+                    lateApplicationEnabled = request.lateApplicationEnabled,
+                    lateApplicationApprovalMode = request.lateApplicationApprovalMode,
+                    lateApplicationSameDayBlocked = request.lateApplicationSameDayBlocked,
                     guestDailyCapacity = request.guestDailyCapacity,
                     clearGuestDailyCapacity = request.clearGuestDailyCapacity == true
                 )
@@ -276,6 +280,9 @@ class SeasonHouseController(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         @field:Min(-7) @field:Max(1) val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         @field:Min(0) val guestDailyCapacity: Int? = null,
         val clearGuestDailyCapacity: Boolean? = null
     )
