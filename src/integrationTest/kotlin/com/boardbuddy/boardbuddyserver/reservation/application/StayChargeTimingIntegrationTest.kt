@@ -208,4 +208,25 @@ class StayChargeTimingIntegrationTest {
         // A memo alone is still fine on a waiting booking.
         service.updateReservationManagementDetails(f.manager.id!!, f.crew.id!!, waiting.reservationId!!, null, "대기 메모")
     }
+
+    @Test
+    fun anUnpaidRowLeftOnAWaiterCannotBeMarkedPaidBeforeConfirmation() {
+        val f = fixture()
+        reserve(f, f.first)
+        val waiting = reserve(f, f.second)
+        oldDebt(waiting.reservationId!!, 9100)
+        assertThatThrownBy {
+            service.updateReservationManagementDetails(f.manager.id!!, f.crew.id!!, waiting.reservationId!!, PaymentStatus.PAID, null)
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessage(ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE)
+        assertThatThrownBy {
+            matrix.upsertCharge(
+                f.manager.id!!, f.crew.id!!,
+                SeasonHouseMatrixService.UpsertChargeCommand(
+                    chargeKind = StayChargeKind.STAY_USAGE_FEE, reservationId = waiting.reservationId,
+                    amountKrw = 9100, paymentStatus = StayChargeStatus.PAID
+                )
+            )
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessage(ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE)
+        assertThat(chargeOf(waiting.reservationId!!)!!.paymentStatus).isEqualTo(StayChargeStatus.UNPAID)
+    }
 }

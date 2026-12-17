@@ -423,8 +423,9 @@ class SeasonHouseMatrixService(
                 require(booking.bookingCrew.id == crewId) { "해당 크루의 예약이 아닙니다." }
                 val crewLink = seasonHouseService.findActiveLinkForCrew(crewId)
                 val existing = chargeRepository.findByReservationId(resId).orElse(null)
-                // Waiting and pending bookings owe nothing; only settled history on them may be corrected.
-                require(booking.isConfirmed() || (existing != null && command.paymentStatus != StayChargeStatus.UNPAID)) {
+                // Waiting and pending bookings owe nothing; only already settled history on them may be corrected.
+                require(booking.isConfirmed() || (existing != null && existing.paymentStatus != StayChargeStatus.UNPAID &&
+                        command.paymentStatus != StayChargeStatus.UNPAID)) {
                     ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE
                 }
                 (existing ?: run {
