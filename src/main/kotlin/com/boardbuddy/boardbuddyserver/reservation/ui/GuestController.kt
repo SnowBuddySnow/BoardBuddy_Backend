@@ -3,7 +3,14 @@ package com.boardbuddy.boardbuddyserver.reservation.ui
 import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
+import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
+import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
+import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
 import jakarta.validation.Valid
@@ -20,23 +27,42 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 import java.time.LocalDateTime
 
+/**
+ * Legacy member-side guest registration, used only by the member proxy booking flow.
+ * When season-guest-self-booking is on, guests verify themselves through an invitation link,
+ * so this API is closed. While it stays open it is limited to active crew members, never
+ * renames an existing guest and charges SMS against the caller's own daily budget.
+ */
 @RestController
 @RequestMapping("/api/guests")
 class GuestController(
     private val guestRepository: ReservationGuestRepository,
     private val phoneVerificationService: PhoneVerificationService,
     private val authProperties: FoundationAuthProperties,
-    private val signupPolicyService: SignupPolicyService
+    private val signupPolicyService: SignupPolicyService,
+    private val flags: FeatureFlags,
+    private val memberships: CrewMembershipRepository
 ) {
+
+    private fun requireLegacyAccess(accountId: Long) {
+        if (flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) throw ResourceNotFoundException("Not found")
+        if (!memberships.existsByAccountIdAndStatus(accountId, CrewMembershipStatus.ACTIVE)) {
+            throw ForbiddenException("크루 멤버만 게스트를 등록할 수 있어요.")
+        }
+    }
 
     @PostMapping("/phone-verifications")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun startPhoneVerification(
+        @CurrentAccount accountId: Long,
         @Valid @RequestBody request: GuestPhoneVerificationStartRequest
     ): ApiResponse<PhoneVerificationService.ChallengeStarted> {
+        requireLegacyAccess(accountId)
+        // Invitation-bound challenges are issued only by the invitation flow.
         val started = phoneVerificationService.startGuestVerification(
             request.phoneNumber,
-            request.guestInvitationId
+            guestInvitationId = null,
+            requestedAccountId = accountId
         )
         return ApiResponse.success(202, "Guest phone verification started", started)
     }
@@ -44,10 +70,12 @@ class GuestController(
     @PostMapping("/phone-verifications/{challengeId}/confirm")
     @Transactional
     fun confirmPhoneVerification(
+        @CurrentAccount accountId: Long,
         @PathVariable challengeId: String,
         @Valid @RequestBody request: GuestPhoneVerificationConfirmRequest
     ): ApiResponse<GuestResponse> {
-        val verified = phoneVerificationService.confirmGuestVerification(challengeId, request.code)
+        requireLegacyAccess(accountId)
+        val verified = phoneVerificationService.confirmGuestVerification(challengeId, request.code, requestedAccountId = accountId)
         val guest = upsertVerifiedGuest(request.name.trim(), verified.normalizedPhoneNumber, verified.verifiedAt)
         return ApiResponse.success(200, "Guest phone verified", GuestResponse.from(guest))
     }
@@ -55,24 +83,30 @@ class GuestController(
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional
-    fun register(@Valid @RequestBody request: GuestRequest): ApiResponse<GuestResponse> {
+    fun register(
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: GuestRequest
+    ): ApiResponse<GuestResponse> {
+        requireLegacyAccess(accountId)
         val name = request.name.trim()
         val normalizedPhone = normalizeGuestPhone(request.phoneNumber)
 
         val verifiedAt = if (!request.challengeId.isNullOrBlank()) {
-            val verified = phoneVerificationService.confirmGuestVerification(request.challengeId, request.verificationCode)
+            val verified = phoneVerificationService.confirmGuestVerification(
+                request.challengeId, request.verificationCode, requestedAccountId = accountId
+            )
             require(verified.normalizedPhoneNumber == normalizedPhone) {
                 "인증된 전화번호와 입력한 전화번호가 일치하지 않습니다."
             }
             verified.verifiedAt
         } else {
-            val existing = guestRepository.findByNormalizedPhoneNumber(normalizedPhone).orElse(null)
-            if (existing != null) {
-                existing.name = name
-                return ApiResponse.success(201, "Guest registered", GuestResponse.from(guestRepository.save(existing)))
-            }
+            // Without a fresh OTP the caller must not learn whether a number is registered or rename
+            // its guest, so an unverified request is rejected whenever verification is required.
             if (authProperties.phoneVerification.isRequired) {
                 throw IllegalStateException("게스트 등록을 위해 전화번호 OTP 인증이 필요합니다.")
+            }
+            guestRepository.findByNormalizedPhoneNumber(normalizedPhone).orElse(null)?.let {
+                return ApiResponse.success(201, "Guest registered", GuestResponse.from(it))
             }
             LocalDateTime.now()
         }
@@ -84,7 +118,7 @@ class GuestController(
     private fun upsertVerifiedGuest(name: String, normalizedPhone: String, verifiedAt: LocalDateTime): ReservationGuest {
         val existing = guestRepository.findByNormalizedPhoneNumber(normalizedPhone).orElse(null)
         if (existing != null) {
-            existing.name = name
+            // The same number keeps its first name; a member cannot rename someone else's guest.
             existing.phoneVerifiedAt = verifiedAt
             return guestRepository.save(existing)
         }
