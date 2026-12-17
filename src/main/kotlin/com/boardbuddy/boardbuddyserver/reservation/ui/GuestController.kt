@@ -13,7 +13,7 @@ import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
 import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
-import jakarta.validation.Valid
+import jakarta.validation.Validator
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -41,23 +41,31 @@ class GuestController(
     private val authProperties: FoundationAuthProperties,
     private val signupPolicyService: SignupPolicyService,
     private val flags: FeatureFlags,
-    private val memberships: CrewMembershipRepository
+    private val memberships: CrewMembershipRepository,
+    private val validator: Validator
 ) {
 
     private fun requireLegacyAccess(accountId: Long) {
-        if (flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) throw ResourceNotFoundException("Not found")
+        if (flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) throw ResourceNotFoundException("사용할 수 없는 기능이에요.")
         if (!memberships.existsByAccountIdAndStatus(accountId, CrewMembershipStatus.ACTIVE)) {
             throw ForbiddenException("크루 멤버만 게스트를 등록할 수 있어요.")
         }
+    }
+
+    /** Validates the body only after access is decided, so a closed endpoint reveals nothing about its input. */
+    private fun <T : Any> valid(request: T): T {
+        if (validator.validate(request).isNotEmpty()) throw IllegalArgumentException("입력한 정보를 다시 확인해 주세요.")
+        return request
     }
 
     @PostMapping("/phone-verifications")
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun startPhoneVerification(
         @CurrentAccount accountId: Long,
-        @Valid @RequestBody request: GuestPhoneVerificationStartRequest
+        @RequestBody body: GuestPhoneVerificationStartRequest
     ): ApiResponse<PhoneVerificationService.ChallengeStarted> {
         requireLegacyAccess(accountId)
+        val request = valid(body)
         // Invitation-bound challenges are issued only by the invitation flow.
         val started = phoneVerificationService.startGuestVerification(
             request.phoneNumber,
@@ -72,9 +80,10 @@ class GuestController(
     fun confirmPhoneVerification(
         @CurrentAccount accountId: Long,
         @PathVariable challengeId: String,
-        @Valid @RequestBody request: GuestPhoneVerificationConfirmRequest
+        @RequestBody body: GuestPhoneVerificationConfirmRequest
     ): ApiResponse<GuestResponse> {
         requireLegacyAccess(accountId)
+        val request = valid(body)
         val verified = phoneVerificationService.confirmGuestVerification(challengeId, request.code, requestedAccountId = accountId)
         val guest = upsertVerifiedGuest(request.name.trim(), verified.normalizedPhoneNumber, verified.verifiedAt)
         return ApiResponse.success(200, "Guest phone verified", GuestResponse.from(guest))
@@ -85,9 +94,10 @@ class GuestController(
     @Transactional
     fun register(
         @CurrentAccount accountId: Long,
-        @Valid @RequestBody request: GuestRequest
+        @RequestBody body: GuestRequest
     ): ApiResponse<GuestResponse> {
         requireLegacyAccess(accountId)
+        val request = valid(body)
         val name = request.name.trim()
         val normalizedPhone = normalizeGuestPhone(request.phoneNumber)
 
@@ -103,7 +113,7 @@ class GuestController(
             // Without a fresh OTP the caller must not learn whether a number is registered or rename
             // its guest, so an unverified request is rejected whenever verification is required.
             if (authProperties.phoneVerification.isRequired) {
-                throw IllegalStateException("게스트 등록을 위해 전화번호 OTP 인증이 필요합니다.")
+                throw IllegalStateException("게스트 등록을 위해 전화번호 인증이 필요해요.")
             }
             guestRepository.findByNormalizedPhoneNumber(normalizedPhone).orElse(null)?.let {
                 return ApiResponse.success(201, "Guest registered", GuestResponse.from(it))

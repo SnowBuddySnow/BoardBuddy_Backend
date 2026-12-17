@@ -80,7 +80,7 @@ class PhoneVerificationService(
         val challenge = challengeRepository.findById(challengeId)
             .orElseThrow { IllegalArgumentException("인증 요청을 찾을 수 없어요. 인증번호를 다시 받아 주세요.") }
         if (challenge.requestedAccountId != accountId || challenge.purpose != PhoneVerificationPurpose.ACCOUNT_SIGNUP) {
-            throw IllegalStateException("Phone verification challenge belongs to another account")
+            throw IllegalStateException("인증 요청을 확인할 수 없어요. 인증번호를 다시 받아 주세요.")
         }
         val now = LocalDateTime.now(clock)
         if (challenge.consumedAt != null || challenge.verifiedAt != null) {

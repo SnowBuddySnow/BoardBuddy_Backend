@@ -145,6 +145,18 @@ class LegacyGuestApiIntegrationTest {
         start(host, "010-2100-0001").andExpect(status().isNotFound)
         confirm(host, "missing", "123456", "Guest").andExpect(status().isNotFound)
         json("/api/guests", host, """{"name":"Guest","phoneNumber":"010-2100-0001"}""").andExpect(status().isNotFound)
+        // A closed endpoint answers the same way whatever the body holds.
+        for (path in listOf("/api/guests", "/api/guests/phone-verifications", "/api/guests/phone-verifications/x/confirm")) {
+            json(path, host, "{}").andExpect(status().isNotFound)
+        }
+    }
+
+    @Test
+    fun anInvalidBodyGetsAPlainKoreanMessage() {
+        val host = member("Typo Host")
+        json("/api/guests/phone-verifications", host, "{}")
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.message").value("입력한 정보를 다시 확인해 주세요."))
     }
 
     @Test

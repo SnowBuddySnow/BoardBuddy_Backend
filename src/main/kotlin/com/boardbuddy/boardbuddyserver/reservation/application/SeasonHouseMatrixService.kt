@@ -422,7 +422,12 @@ class SeasonHouseMatrixService(
                 val booking = bookingRepository.lockForCompletion(resId).orElseThrow { ResourceNotFoundException("Reservation not found") }
                 require(booking.bookingCrew.id == crewId) { "해당 크루의 예약이 아닙니다." }
                 val crewLink = seasonHouseService.findActiveLinkForCrew(crewId)
-                chargeRepository.findByReservationId(resId).orElseGet {
+                val existing = chargeRepository.findByReservationId(resId).orElse(null)
+                // Waiting and pending bookings owe nothing; only settled history on them may be corrected.
+                require(booking.isConfirmed() || (existing != null && command.paymentStatus != StayChargeStatus.UNPAID)) {
+                    ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE
+                }
+                (existing ?: run {
                     StayCharge(
                         chargeKind = StayChargeKind.STAY_USAGE_FEE,
                         reservation = booking,
@@ -431,7 +436,7 @@ class SeasonHouseMatrixService(
                             else if (booking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) crewLink?.paygPerNightFeeKrw ?: 0
                             else booking.memberSeasonPass?.perNightFeeKrw ?: 0
                     )
-                }
+                })
             }
         }
 
@@ -539,7 +544,9 @@ class SeasonHouseMatrixService(
             lateApplication = booking.lateApplication,
             teachingRequested = booking.teachingRequested,
             managerMemo = if (includePrivateDetails) booking.managerMemo else null,
-            usageCharge = if (includePrivateDetails) charge?.let { ChargeView.from(it) } else null
+            // An unpaid row on a booking that never got a seat is not a debt; keep only settled history.
+            usageCharge = if (includePrivateDetails && (booking.isConfirmed() || charge?.paymentStatus != StayChargeStatus.UNPAID))
+                charge?.let { ChargeView.from(it) } else null
         )
     }
 

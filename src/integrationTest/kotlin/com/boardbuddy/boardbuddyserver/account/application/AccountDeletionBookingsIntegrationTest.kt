@@ -52,6 +52,7 @@ class AccountDeletionBookingsIntegrationTest {
     @Autowired lateinit var bookings: ReservationBookingRepository
     @Autowired lateinit var guests: ReservationGuestRepository
     @Autowired lateinit var charges: StayChargeRepository
+    @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
 
     private fun today() = LocalDate.now(ZoneId.of("Asia/Seoul"))
 
@@ -124,7 +125,21 @@ class AccountDeletionBookingsIntegrationTest {
             )
         )
 
+        // Tonight's stay after its cancellation cutoff (the cutoff is the day before each stay).
+        jdbc.update("UPDATE season_houses SET cancel_cutoff_day_offset = -1 WHERE id = ?", house.id)
+        val tonightDay = days.saveAndFlush(ReservationDay(seasonHouse = house, reservationDate = today()))
+        val tonight = bookings.saveAndFlush(
+            ReservationBooking(
+                reservationDay = tonightDay, bookingCrew = crew, participantAccount = leaver,
+                requestedByAccount = leaver, status = ReservationStatus.CONFIRMED
+            )
+        )
+        val tonightCharge = charge(tonight)
+
         deletion.deleteForFreshSignup(leaver.id!!)
+
+        assertThat(bookings.findById(tonight.id!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(charges.findById(tonightCharge.id!!)).isPresent
 
         assertThat(bookings.findById(past.id!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
         assertThat(charges.findById(pastCharge.id!!)).isPresent

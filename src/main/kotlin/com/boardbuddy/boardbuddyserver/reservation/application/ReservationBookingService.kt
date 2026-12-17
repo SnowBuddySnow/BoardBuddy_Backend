@@ -332,7 +332,7 @@ class ReservationBookingService(
                 reservationDayRepository.saveAndFlush(reservationDay)
             }
             val bookingLink = if (bookingCrewId == crewId) houseLink else seasonHouseService.requireActiveLinkForCrew(bookingCrewId)
-            ensureUsageCharge(updated, bookingLink)
+            usageCharges.settleOnConfirmation(updated, bookingLink)
             stayNotifications.enqueue(updated)
         } else if (!approve) {
             // A rejected booking owes nothing; keep settled payments for the refund flow.
@@ -623,6 +623,9 @@ class ReservationBookingService(
         val savedBooking = reservationBookingRepository.save(booking)
 
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)
+        if (paymentStatus != null && !savedBooking.isConfirmed() && (existingCharge == null || paymentStatus == PaymentStatus.UNPAID)) {
+            throw IllegalArgumentException(UNCONFIRMED_CHARGE_MESSAGE)
+        }
         if (paymentStatus != null && existingCharge?.paymentStatus in setOf(StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED)) {
             throw jakarta.persistence.OptimisticLockException("면제·환불은 전체 정산 상태를 확인한 뒤 변경해 주세요.")
         }
@@ -907,7 +910,9 @@ class ReservationBookingService(
     private fun loadReservationSettlements(bookings: Collection<ReservationBooking>): Map<Long, StayCharge> {
         val ids = bookings.mapNotNull { it.id }
         // A stay with nothing to collect has no settlement to show or count.
-        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids).filter { it.isBillable() }.associateBy { it.reservation!!.id!! }
+        return if (ids.isEmpty()) emptyMap() else stayChargeRepository.findAllByReservationIdIn(ids)
+            .filter { it.isBillable() && (it.reservation!!.isConfirmed() || it.paymentStatus != StayChargeStatus.UNPAID) }
+            .associateBy { it.reservation!!.id!! }
     }
 
     private fun StayChargeStatus.toLegacyPaymentStatus(): PaymentStatus? = when (this) {
@@ -1026,5 +1031,6 @@ class ReservationBookingService(
         /** Two calendar months, so a month view with its leading and trailing weeks fits in one call. */
         private const val MAX_AVAILABILITY_RANGE_DAYS = 62L
         val KST: ZoneId = ZoneId.of("Asia/Seoul")
+        const val UNCONFIRMED_CHARGE_MESSAGE = "확정된 숙박에만 이용금을 입력할 수 있어요."
     }
 }
