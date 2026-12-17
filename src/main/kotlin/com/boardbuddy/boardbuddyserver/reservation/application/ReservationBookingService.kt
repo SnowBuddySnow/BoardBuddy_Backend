@@ -70,7 +70,8 @@ class ReservationBookingService(
     private val guestAccess: SeasonGuestAccessService? = null,
     private val flags: FeatureFlags,
     private val reviewNotifications: LateApplicationNotifications? = null,
-    private val bookingAvailability: SeasonBookingAvailability? = null
+    private val bookingAvailability: SeasonBookingAvailability? = null,
+    private val usageCharges: StayUsageCharges
 ) {
     private val bookingTransactions = TransactionTemplate(transactionTemplate.transactionManager!!).apply {
         isolationLevel = org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED
@@ -203,6 +204,7 @@ class ReservationBookingService(
             }
             val targetBooking = reservationDay.findBooking(reservationId)
                 .orElseThrow { IllegalArgumentException("Reservation not found: $reservationId") }
+            requireNotPast(reservationDay.reservationDate)
             if (targetBooking.participantAccount != null) {
                 val targetCrewId = targetBooking.bookingCrew.id!!
                 val participantId = targetBooking.participantAccount!!.id!!
@@ -221,6 +223,7 @@ class ReservationBookingService(
                 allowCapacityOverride = allowCapacityOverride
             )
             reservationDayRepository.saveAndFlush(reservationDay)
+            usageCharges.onPromoted(outcome.booking)
             stayNotifications.enqueue(outcome.booking, promoted = true)
 
             val actionType = if (outcome.exceededHouseCapacity || outcome.exceededGuestCapacity) {
@@ -304,6 +307,7 @@ class ReservationBookingService(
             throw ForbiddenException("다른 크루의 예약은 심사할 수 없습니다.")
         }
         require(targetBooking.isPendingApproval()) { "승인 대기 상태의 예약만 심사할 수 있습니다." }
+        if (approve) requireNotPast(reservationDay.reservationDate)
         val now = nowKst()
         var overridden = false
         val updated = if (!approve) {
@@ -368,7 +372,7 @@ class ReservationBookingService(
             }
             if (promoted.isNotEmpty()) {
                 reservationDayRepository.saveAndFlush(day)
-                promoted.forEach { stayNotifications.enqueue(it, true) }
+                promoted.forEach { usageCharges.onPromoted(it); stayNotifications.enqueue(it, true) }
             }
         }
     }
@@ -790,7 +794,7 @@ class ReservationBookingService(
             // Waiters promoted above took the seat fairly; keep them confirmed instead of rolling back.
             if (earlierPromotions.isEmpty()) throw refusal
             reservationDayRepository.saveAndFlush(reservationDay)
-            earlierPromotions.forEach { stayNotifications.enqueue(it, true) }
+            earlierPromotions.forEach { usageCharges.onPromoted(it); stayNotifications.enqueue(it, true) }
             return ReserveOutcome(refusal = refusal)
         }
         val requireGuestApproval = guest != null && link.guestApprovalMode == GuestApprovalMode.INVITE_WITH_MANAGER_APPROVAL
@@ -818,12 +822,10 @@ class ReservationBookingService(
             else candidate.guest?.id == guest.id
         }
 
-        // A late application under review owes nothing until a manager approves it.
-        if (!(persistedBooking.lateApplication && persistedBooking.isPendingApproval())) {
-            ensureUsageCharge(persistedBooking, link)
-        }
+        // Only a confirmed stay owes a fee; waiting and pending bookings are charged on confirmation.
+        ensureUsageCharge(persistedBooking, link)
 
-        earlierPromotions.forEach { stayNotifications.enqueue(it, true) }
+        earlierPromotions.forEach { usageCharges.onPromoted(it); stayNotifications.enqueue(it, true) }
         if (persistedBooking.isConfirmed()) stayNotifications.enqueue(persistedBooking)
         if (persistedBooking.lateApplication && persistedBooking.isPendingApproval()) reviewNotifications?.requested(persistedBooking)
         return ReserveOutcome(ReservationBookingResult(
@@ -862,8 +864,8 @@ class ReservationBookingService(
         if (!requester.isPlatformAdmin && targetBooking.bookingCrew.id != crew.id) {
             throw ForbiddenException("다른 크루의 예약은 취소할 수 없습니다.")
         }
-        // Withdrawing a late application that is still under review is always allowed.
-        val withdrawingReview = targetBooking.lateApplication && targetBooking.isPendingApproval()
+        // A booking that never got a seat (waiting or under review) can always be withdrawn.
+        val withdrawingReview = !targetBooking.isConfirmed()
         if (!allowManagerOverride && !withdrawingReview) {
             val nowKst = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
             val cutoffKst = house.cancelCutoffDateTimeKst(reservationDay.reservationDate)
@@ -887,19 +889,8 @@ class ReservationBookingService(
         )
     }
 
-    private fun ensureUsageCharge(booking: ReservationBooking, link: SeasonHouseCrew) {
-        val autoFee = defaultUsageFeeForBooking(booking, link)
-        if ((autoFee > 0 || booking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) && stayChargeRepository.findByReservationId(booking.id!!).isEmpty) {
-            stayChargeRepository.save(
-                StayCharge(
-                    chargeKind = StayChargeKind.STAY_USAGE_FEE,
-                    reservation = booking,
-                    amountKrw = autoFee,
-                    paymentStatus = StayChargeStatus.UNPAID
-                )
-            )
-        }
-    }
+    private fun ensureUsageCharge(booking: ReservationBooking, link: SeasonHouseCrew) =
+        usageCharges.ensureForConfirmed(booking, link)
 
     private fun defaultUsageFeeForBooking(booking: ReservationBooking, link: SeasonHouseCrew? = null): Int {
         return if (booking.guest != null) {
@@ -1013,6 +1004,11 @@ class ReservationBookingService(
     }
 
     private fun nowKst(): LocalDateTime = ZonedDateTime.now(clock).withZoneSameInstant(KST).toLocalDateTime()
+
+    /** A night that has already passed in KST can no longer be confirmed; correct it through settlement instead. */
+    private fun requireNotPast(date: LocalDate) {
+        require(!date.isBefore(nowKst().toLocalDate())) { "지난 날짜의 신청은 승인할 수 없어요." }
+    }
 
     private data class ReservationWindow(
         val earliestReservationDate: LocalDate,
