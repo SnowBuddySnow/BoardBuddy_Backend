@@ -149,4 +149,37 @@ class AccountDeletionBookingsIntegrationTest {
         assertThat(bookings.findById(guestStay.id!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
         assertThat(accounts.findById(leaver.id!!).orElseThrow().status).isEqualTo(AccountStatus.DELETED)
     }
+
+    @Test
+    fun deletionAfterTonightsCutoffStillWithdrawsAWaitingBookingForTonight() {
+        val crew = crews.saveAndFlush(
+            CoreCrew(
+                name = "Deletion-${UUID.randomUUID()}", status = CrewStatus.ACTIVE, seasonHouseActive = true,
+                dailyCapacity = 1, capacityLimited = true, reservationPeriodLimitDays = 30,
+                crewPin = "1234", crewPinHash = "h"
+            )
+        )
+        val stayer = member(crew)
+        val leaver = member(crew)
+        val house = crew.requireActiveSeasonHouse()
+        jdbc.update("UPDATE season_houses SET cancel_cutoff_day_offset = -1 WHERE id = ?", house.id)
+        val tonightDay = days.saveAndFlush(ReservationDay(seasonHouse = house, reservationDate = today()))
+        val confirmed = bookings.saveAndFlush(
+            ReservationBooking(
+                reservationDay = tonightDay, bookingCrew = crew, participantAccount = stayer,
+                requestedByAccount = stayer, status = ReservationStatus.CONFIRMED
+            )
+        )
+        val waiting = bookings.saveAndFlush(
+            ReservationBooking(
+                reservationDay = tonightDay, bookingCrew = crew, participantAccount = leaver,
+                requestedByAccount = leaver, status = ReservationStatus.WAITING, waitlistPosition = 1
+            )
+        )
+
+        deletion.deleteForFreshSignup(leaver.id!!)
+
+        assertThat(bookings.findById(waiting.id!!).orElseThrow().status).isEqualTo(ReservationStatus.CANCELED)
+        assertThat(bookings.findById(confirmed.id!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
+    }
 }

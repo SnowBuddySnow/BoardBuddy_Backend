@@ -623,7 +623,8 @@ class ReservationBookingService(
         val savedBooking = reservationBookingRepository.save(booking)
 
         val existingCharge = stayChargeRepository.findByReservationId(reservationId).orElse(null)
-        if (paymentStatus != null && !savedBooking.isConfirmed() && (existingCharge == null || paymentStatus == PaymentStatus.UNPAID)) {
+        if (paymentStatus != null && !savedBooking.isConfirmed() &&
+            (existingCharge == null || paymentStatus == PaymentStatus.UNPAID || existingCharge.paymentStatus == StayChargeStatus.UNPAID)) {
             throw IllegalArgumentException(UNCONFIRMED_CHARGE_MESSAGE)
         }
         if (paymentStatus != null && existingCharge?.paymentStatus in setOf(StayChargeStatus.WAIVED, StayChargeStatus.REFUNDED)) {

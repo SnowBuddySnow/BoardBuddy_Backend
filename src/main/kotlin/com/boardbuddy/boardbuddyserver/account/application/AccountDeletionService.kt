@@ -127,12 +127,13 @@ class AccountDeletionService(
         if (own.isEmpty()) return
         val nowKst = LocalDateTime.ofInstant(clock.instant(), KST)
         val today = nowKst.toLocalDate()
-        // Tonight's stay is released only while the member could still cancel it themselves; past the
-        // cutoff it has effectively started and stays on record like any other used night.
+        // Tonight's confirmed stay is released only while the member could still cancel it themselves;
+        // past the cutoff it has effectively started. A waiting or pending booking holds no seat and is
+        // always withdrawn, as the member could do themselves.
         val upcoming = own.filter {
             val date = it.reservationDay.reservationDate
-            date.isAfter(today) ||
-                (date == today && ReservationSchedule.cancellationAllowed(it.reservationDay.seasonHouse, date, nowKst))
+            date.isAfter(today) || (date == today && (!it.isConfirmed() ||
+                ReservationSchedule.cancellationAllowed(it.reservationDay.seasonHouse, date, nowKst)))
         }
         upcoming.groupBy { it.reservationDay.id!! }.toSortedMap().forEach { (dayId, bookings) ->
             val day = cancellations.lockDay(dayId)
