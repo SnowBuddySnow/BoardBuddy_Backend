@@ -11,8 +11,11 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdent
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.security.SecureRandom
 import java.time.LocalDateTime
 import java.util.UUID
@@ -33,10 +36,13 @@ class SignupAuditService(
     private val verifiedPhoneIdentityRepository: VerifiedPhoneIdentityRepository,
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
-    private val developerAccess: SchoolManagementDeveloperAccess
+    private val developerAccess: SchoolManagementDeveloperAccess,
+    private val accountDeletionService: AccountDeletionService,
+    transactionManager: PlatformTransactionManager
 ) {
 
     private val secureRandom = SecureRandom()
+    private val transactions = TransactionTemplate(transactionManager)
 
     @Transactional
     fun create(developerAccountId: Long): SignupAuditAccount {
@@ -69,31 +75,48 @@ class SignupAuditService(
         )
     }
 
-    @Transactional
+    /**
+     * Removes a disposable account. An account used only for signup checks is deleted outright.
+     * Once it has joined a crew, booked or received notifications, other rows still reference it,
+     * so it is withdrawn the same way as a member deleting their own account instead.
+     */
     fun delete(developerAccountId: Long, auditAccountId: Long) {
+        transactions.executeWithoutResult { requireDisposable(developerAccountId, auditAccountId) }
+        try {
+            transactions.executeWithoutResult { hardDelete(auditAccountId) }
+        } catch (_: DataIntegrityViolationException) {
+            accountDeletionService.deleteForFreshSignup(auditAccountId)
+        }
+    }
+
+    private fun requireDisposable(developerAccountId: Long, auditAccountId: Long) {
         requireDeveloper(developerAccountId)
         if (developerAccountId == auditAccountId) {
             throw IllegalArgumentException("The developer account cannot be deleted as a signup audit")
         }
-
-        val account = accountRepository.findById(auditAccountId)
+        accountRepository.findById(auditAccountId)
             .orElseThrow { ResourceNotFoundException("Signup audit account not found") }
         val identities = socialIdentityRepository.findAllByAccountId(auditAccountId)
         if (identities.isEmpty() || identities.any { !it.providerUserId.startsWith(AUDIT_IDENTITY_PREFIX) }) {
             throw ForbiddenException("Only disposable signup audit accounts can be deleted")
         }
+    }
 
+    private fun hardDelete(auditAccountId: Long) {
+        val account = accountRepository.findById(auditAccountId)
+            .orElseThrow { ResourceNotFoundException("Signup audit account not found") }
         if (accountProfileRepository.existsById(auditAccountId)) {
             accountProfileRepository.deleteById(auditAccountId)
             accountProfileRepository.flush()
         }
-        socialIdentityRepository.deleteAll(identities)
+        socialIdentityRepository.deleteAll(socialIdentityRepository.findAllByAccountId(auditAccountId))
         socialIdentityRepository.flush()
         verifiedPhoneIdentityRepository.findByAccountId(auditAccountId).ifPresent {
             verifiedPhoneIdentityRepository.delete(it)
             verifiedPhoneIdentityRepository.flush()
         }
         accountRepository.delete(account)
+        accountRepository.flush()
     }
 
     private fun requireDeveloper(accountId: Long) {
