@@ -11,13 +11,14 @@ interface StayChargeRepository : JpaRepository<StayCharge, Long> {
     fun findAllByMemberSeasonPassIdIn(passIds: Collection<Long>): List<StayCharge>
     fun findAllByReservationIdIn(reservationIds: Collection<Long>): List<StayCharge>
 
-    /** Unpaid stay fees of a crew's active bookings. A charge without an amount is nothing to collect. */
+    /**
+     * Unpaid stay fees of a crew's confirmed bookings. A charge without an amount is nothing to
+     * collect, and a waiting or pending booking owes nothing until it is confirmed.
+     */
     @Query(
         """select count(c) from StayCharge c where c.reservation.bookingCrew.id = :crewId
         and c.paymentStatus = com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus.UNPAID and c.amountKrw > 0
-        and c.reservation.status not in (
-            com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CANCELED,
-            com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.REJECTED)
+        and c.reservation.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
         and (:accountId is null or c.reservation.participantAccount.id = :accountId)"""
     )
     fun countUnpaidStayCharges(crewId: Long, accountId: Long?): Long
