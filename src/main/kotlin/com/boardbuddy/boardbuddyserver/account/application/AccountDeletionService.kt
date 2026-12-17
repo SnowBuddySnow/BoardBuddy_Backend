@@ -118,11 +118,12 @@ class AccountDeletionService(
      * waitlist and unpaid charges are cleared. Guests' own bookings are theirs and are left alone.
      */
     private fun cancelUpcomingOwnStays(account: Account, accountId: Long) {
-        val today = LocalDate.now(clock)
-        val upcoming = reservationBookingRepository.findAllPersonalBookings(accountId).filter {
-            it.participantAccount?.id == accountId && it.isActive() && !it.stayCompleted &&
-                !it.reservationDay.reservationDate.isBefore(today)
+        val own = reservationBookingRepository.findAllPersonalBookings(accountId).filter {
+            it.participantAccount?.id == accountId && it.isActive() && !it.stayCompleted
         }
+        if (own.isEmpty()) return
+        val today = LocalDate.now(clock)
+        val upcoming = own.filter { !it.reservationDay.reservationDate.isBefore(today) }
         upcoming.groupBy { it.reservationDay.id!! }.toSortedMap().forEach { (dayId, bookings) ->
             val day = cancellations.lockDay(dayId)
             val ids = bookings.mapNotNull { booking ->

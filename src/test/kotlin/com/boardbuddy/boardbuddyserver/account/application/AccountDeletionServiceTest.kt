@@ -20,6 +20,8 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupInviteLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationCancellationService
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseService
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -31,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import java.time.Clock
 import java.util.Optional
 
 @ExtendWith(MockitoExtension::class)
@@ -51,6 +54,9 @@ class AccountDeletionServiceTest {
     @Mock lateinit var organizerGroupInvitationRepository: EventOrganizerGroupInvitationRepository
     @Mock lateinit var organizerGroupInviteLinkRepository: EventOrganizerGroupInviteLinkRepository
     @Mock lateinit var accountErasureStore: AccountErasureStore
+    @Mock lateinit var cancellations: ReservationCancellationService
+    @Mock lateinit var seasonHouses: SeasonHouseService
+    @Mock lateinit var clock: Clock
 
     @InjectMocks lateinit var service: AccountDeletionService
 
