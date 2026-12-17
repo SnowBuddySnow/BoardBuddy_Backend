@@ -22,10 +22,17 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupInviteLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationCancellationService
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationSchedule
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseService
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneId
+
+private val KST: ZoneId = ZoneId.of("Asia/Seoul")
 
 @Service
 class AccountDeletionService(
@@ -43,7 +50,10 @@ class AccountDeletionService(
     private val organizerGroupMembershipRepository: EventOrganizerGroupMembershipRepository,
     private val organizerGroupInvitationRepository: EventOrganizerGroupInvitationRepository,
     private val organizerGroupInviteLinkRepository: EventOrganizerGroupInviteLinkRepository,
-    private val accountErasureStore: AccountErasureStore
+    private val accountErasureStore: AccountErasureStore,
+    private val cancellations: ReservationCancellationService,
+    private val seasonHouses: SeasonHouseService,
+    private val clock: Clock
 ) {
 
     @Transactional
@@ -78,9 +88,7 @@ class AccountDeletionService(
         membershipApplicationRepository.findAllByAccountOrderByCreatedAtDesc(account)
             .filter { it.status == MembershipApplicationStatus.PENDING }
             .forEach { it.cancel(now) }
-        reservationBookingRepository.findAllPersonalBookings(accountId)
-            .filter { it.isActive() }
-            .forEach { it.cancel(now) }
+        cancelUpcomingOwnStays(account, accountId)
         eventParticipantRepository.findAllByAccountIdOrderByJoinedAtAsc(accountId)
             .filter { it.status != ParticipantStatus.CANCELLED && it.status != ParticipantStatus.REMOVED }
             .forEach { it.cancel() }
@@ -105,6 +113,40 @@ class AccountDeletionService(
         }
 
         account.delete()
+    }
+
+    /**
+     * Past and completed stays, and tonight's stay once its cancellation cutoff has passed, stay on record (used nights, charges, rosters). Upcoming stays the
+     * member would have attended go through the shared cancel path, so the seat is offered to the
+     * waitlist and unpaid charges are cleared. Guests' own bookings are theirs and are left alone.
+     */
+    private fun cancelUpcomingOwnStays(account: Account, accountId: Long) {
+        val own = reservationBookingRepository.findAllPersonalBookings(accountId).filter {
+            it.participantAccount?.id == accountId && it.isActive() && !it.stayCompleted
+        }
+        if (own.isEmpty()) return
+        val nowKst = LocalDateTime.ofInstant(clock.instant(), KST)
+        val today = nowKst.toLocalDate()
+        // Tonight's confirmed stay is released only while the member could still cancel it themselves;
+        // past the cutoff it has effectively started. A waiting or pending booking holds no seat and is
+        // always withdrawn, as the member could do themselves.
+        val upcoming = own.filter {
+            val date = it.reservationDay.reservationDate
+            date.isAfter(today) || (date == today && (!it.isConfirmed() ||
+                ReservationSchedule.cancellationAllowed(it.reservationDay.seasonHouse, date, nowKst)))
+        }
+        upcoming.groupBy { it.reservationDay.id!! }.toSortedMap().forEach { (dayId, bookings) ->
+            val day = cancellations.lockDay(dayId)
+            val ids = bookings.mapNotNull { booking ->
+                day.findBooking(booking.id!!).orElse(null)?.takeIf { it.isActive() && !it.stayCompleted }?.id
+            }
+            if (ids.isNotEmpty()) {
+                cancellations.cancelLocked(
+                    day, ids, account, allowManagerOverride = true,
+                    guaranteedByCrew = seasonHouses.guaranteedCapacityMap(day.seasonHouse.id!!)
+                )
+            }
+        }
     }
 
     private fun requireAccount(accountId: Long): Account {

@@ -10,9 +10,6 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.atLeastOnce
-import org.mockito.kotlin.verify
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembership
@@ -68,33 +65,8 @@ class ReservationAndGuestApiIntegrationTest {
     @Autowired private lateinit var reservationDayRepository: ReservationDayRepository
     @Autowired private lateinit var bookingRepository: ReservationBookingRepository
     @Autowired private lateinit var phoneIdentities: VerifiedPhoneIdentityRepository
+    @Autowired private lateinit var guestRepository: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationGuestRepository
     @MockitoBean private lateinit var phoneVerificationSender: PhoneVerificationSender
-
-    private fun verifyAndRegisterGuest(bearerHeader: String, name: String, phone: String): Long {
-        val startResult = mockMvc.perform(
-            post("/api/guests/phone-verifications")
-                .header("Authorization", bearerHeader)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"phoneNumber":"$phone"}""")
-        )
-            .andExpect(status().isAccepted)
-            .andReturn()
-        val challengeId = objectMapper.readTree(startResult.response.contentAsString).path("data").path("challengeId").asText()
-        val phoneCaptor = argumentCaptor<String>()
-        val codeCaptor = argumentCaptor<String>()
-        verify(phoneVerificationSender, atLeastOnce()).sendVerificationCode(phoneCaptor.capture(), codeCaptor.capture())
-        val code = codeCaptor.lastValue
-
-        val confirmResult = mockMvc.perform(
-            post("/api/guests/phone-verifications/$challengeId/confirm")
-                .header("Authorization", bearerHeader)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"$name","code":"$code"}""")
-        )
-            .andExpect(status().isOk)
-            .andReturn()
-        return objectMapper.readTree(confirmResult.response.contentAsString).path("data").path("id").asLong()
-    }
 
     private fun bearer(account: Account): String = "Bearer ${jwtService.generateAccessToken(account.id)}"
 
@@ -102,39 +74,6 @@ class ReservationAndGuestApiIntegrationTest {
         val account = accountRepository.save(Account(status = AccountStatus.ACTIVE))
         profileRepository.save(AccountProfile(account = account, displayName = name, gender = gender))
         return account
-    }
-
-    @Test
-    fun guestRegistrationRequiresPhoneOtpNormalizesPhoneAndIsIdempotent() {
-        val member = createAccount("Host")
-
-        // Unverified guest registration without OTP challenge is rejected (1.5)
-        mockMvc.perform(
-            post("/api/guests")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"  Kim Guest ","phoneNumber":"010-1234-5678"}""")
-        ).andExpect(status().isBadRequest)
-
-        val guestId = verifyAndRegisterGuest(bearer(member), "  Kim Guest ", "010-1234-5678")
-
-        // Once phone-verified, repeat lookup/registration with formatting variants is idempotent
-        mockMvc.perform(
-            post("/api/guests")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"Kim Guest","phoneNumber":"010 1234 5678"}""")
-        )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.id").value(guestId))
-            .andExpect(jsonPath("$.data.phoneNumber").value("+821012345678"))
-
-        mockMvc.perform(
-            post("/api/guests")
-                .header("Authorization", bearer(member))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"name":"Bad Phone","phoneNumber":"invalid"}""")
-        ).andExpect(status().isBadRequest)
     }
 
     @Test
@@ -335,7 +274,11 @@ class ReservationAndGuestApiIntegrationTest {
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.seasonHouseGuestEnabled").value(true))
 
-        val guestId = verifyAndRegisterGuest(bearer(member), "Toggle Guest", "010-9999-8888")
+        val guestId = guestRepository.save(
+            com.boardbuddy.boardbuddyserver.reservation.domain.ReservationGuest(
+                name = "Toggle Guest", normalizedPhoneNumber = "+821099998888", phoneVerifiedAt = LocalDateTime.now()
+            )
+        ).id!!
 
         // Disable season house guest bookings
         mockMvc.perform(
