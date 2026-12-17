@@ -79,7 +79,7 @@ class PhoneVerificationService(
     fun confirm(accountId: Long, challengeId: String, code: String?): PhoneVerificationResult {
         val challenge = challengeRepository.findById(challengeId)
             .orElseThrow { IllegalArgumentException("인증 요청을 찾을 수 없어요. 인증번호를 다시 받아 주세요.") }
-        if (challenge.requestedAccountId != accountId) {
+        if (challenge.requestedAccountId != accountId || challenge.purpose != PhoneVerificationPurpose.ACCOUNT_SIGNUP) {
             throw IllegalStateException("Phone verification challenge belongs to another account")
         }
         val now = LocalDateTime.now(clock)
@@ -143,18 +143,29 @@ class PhoneVerificationService(
     }
 
     @Transactional
-    fun startGuestVerification(phoneNumber: String, guestInvitationId: String? = null): ChallengeStarted {
-        val prepared = prepareGuestVerification(phoneNumber, guestInvitationId)
+    fun startGuestVerification(
+        phoneNumber: String,
+        guestInvitationId: String? = null,
+        requestedAccountId: Long? = null
+    ): ChallengeStarted {
+        val prepared = prepareGuestVerification(phoneNumber, guestInvitationId, requestedAccountId)
         sender.sendVerificationCode(prepared.phoneNumber, prepared.code)
         return prepared.challenge
     }
 
     /** Reserve quota before the caller contacts SMS; never expose this value through an API. */
     @Transactional
-    fun prepareGuestVerification(phoneNumber: String, guestInvitationId: String?): PreparedGuestChallenge {
+    fun prepareGuestVerification(
+        phoneNumber: String,
+        guestInvitationId: String?,
+        requestedAccountId: Long? = null
+    ): PreparedGuestChallenge {
         val normalized = normalizeKoreanMobile(phoneNumber)
         signupPolicyService.requirePhoneAllowed(normalized)
-        enforceGuestPhoneRequestLimits(normalized)
+        // A member registering guests spends their own SMS budget, so one account cannot fan out
+        // across many numbers; anonymous invitation challenges are bounded by the invitation.
+        if (requestedAccountId != null) enforceRequestLimits(requestedAccountId, normalized)
+        else enforceGuestPhoneRequestLimits(normalized)
 
         val id = UUID.randomUUID().toString()
         val code = generateCode(secureRandom)
@@ -162,7 +173,7 @@ class PhoneVerificationService(
         val challenge = PhoneVerificationChallenge(
             id = id,
             purpose = PhoneVerificationPurpose.GUEST_SEASON_BOOKING,
-            requestedAccountId = null,
+            requestedAccountId = requestedAccountId,
             guestInvitationId = guestInvitationId,
             normalizedPhoneNumber = normalized,
             codeHash = hash(id, code),
@@ -178,9 +189,12 @@ class PhoneVerificationService(
     data class PreparedGuestChallenge(val phoneNumber: String, val code: String, val challenge: ChallengeStarted)
 
     @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
-    fun confirmGuestVerification(challengeId: String, code: String?): GuestPhoneVerified {
+    fun confirmGuestVerification(challengeId: String, code: String?, requestedAccountId: Long? = null): GuestPhoneVerified {
         val challenge = challengeRepository.findById(challengeId)
             .orElseThrow { IllegalArgumentException("인증 요청을 찾을 수 없어요. 인증번호를 다시 받아 주세요.") }
+        if (requestedAccountId != null && challenge.requestedAccountId != requestedAccountId) {
+            throw IllegalArgumentException("인증 요청을 찾을 수 없어요. 인증번호를 다시 받아 주세요.")
+        }
         signupPolicyService.requirePhoneAllowed(challenge.normalizedPhoneNumber)
         require(challenge.purpose == PhoneVerificationPurpose.GUEST_SEASON_BOOKING) {
             "게스트 예약용 인증번호를 다시 받아 주세요."
