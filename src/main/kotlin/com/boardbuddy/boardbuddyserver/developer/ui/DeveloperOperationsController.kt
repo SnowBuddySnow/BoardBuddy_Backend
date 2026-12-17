@@ -112,7 +112,7 @@ class DeveloperOperationsController(private val operations: DeveloperOperationsS
     data class UserTargetRequest(@field:NotBlank val expectedUserCode: String,
         @field:NotBlank @field:Size(min = 3, max = 500) val reason: String)
     data class InvitationRequest(@field:NotBlank val expectedCrewCode: String, @field:Positive val managerAccountId: Long,
-        @field:Min(1) @field:Max(168) val hours: Int = 72,
+        @field:Min(1) @field:Max(336) val hours: Int = 72,
         @field:Min(1) @field:Max(500) val maxUses: Int = 50,
         @field:NotBlank @field:Size(min = 3, max = 500) val reason: String)
     data class CrewTargetRequest(@field:NotBlank val expectedCrewCode: String,

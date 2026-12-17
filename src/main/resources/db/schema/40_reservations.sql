@@ -23,10 +23,15 @@ CREATE TABLE `guest_invitations` (
   `expires_at` datetime(6) NOT NULL,
   `used_at` datetime(6) DEFAULT NULL,
   `used_by_account_id` bigint DEFAULT NULL,
+  `verified_guest_id` bigint DEFAULT NULL,
+  `booking_token_hash` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `booking_token_expires_at` datetime(6) DEFAULT NULL,
   `revoked_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_guest_invitation_token` (`token_hash`),
+  UNIQUE KEY `uq_guest_invitation_booking_token` (`booking_token_hash`),
+  KEY `idx_guest_invitation_verified_guest` (`verified_guest_id`),
   KEY `idx_guest_invitation_creator_created` (`created_by_account_id`,`created_at`),
   KEY `idx_guest_invitation_crew_expiry` (`crew_id`,`expires_at`),
   KEY `idx_guest_invitation_event_expiry` (`event_id`,`expires_at`),
@@ -34,6 +39,7 @@ CREATE TABLE `guest_invitations` (
   CONSTRAINT `fk_guest_invitation_event` FOREIGN KEY (`event_id`) REFERENCES `events` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_guest_invitation_creator` FOREIGN KEY (`created_by_account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `fk_guest_invitation_used_by` FOREIGN KEY (`used_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_guest_invitation_verified_guest` FOREIGN KEY (`verified_guest_id`) REFERENCES `guests` (`id`),
   CONSTRAINT `chk_guest_invitation_target` CHECK ((((`target_type` = _utf8mb4'SEASON') and (`crew_id` is not null) and (`event_id` is null)) or ((`target_type` = _utf8mb4'EVENT') and (`event_id` is not null) and (`crew_id` is null))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -66,6 +72,7 @@ CREATE TABLE `member_season_passes` (
   `starts_on` date NOT NULL,
   `ends_on` date NOT NULL,
   `total_nights` int DEFAULT NULL,
+  `pass_type` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ALLOWANCE',
   `per_night_fee_krw` int NOT NULL DEFAULT '0',
   `status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',
   `updated_by_account_id` bigint NOT NULL,
@@ -77,6 +84,8 @@ CREATE TABLE `member_season_passes` (
   CONSTRAINT `fk_msp_membership` FOREIGN KEY (`membership_id`) REFERENCES `crew_memberships` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_msp_plan` FOREIGN KEY (`plan_id`) REFERENCES `season_pass_plans` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_msp_updated_by` FOREIGN KEY (`updated_by_account_id`) REFERENCES `accounts` (`id`) ON DELETE RESTRICT,
+  CONSTRAINT `chk_msp_type` CHECK (`pass_type` IN ('ALLOWANCE','PAYG')),
+  CONSTRAINT `chk_msp_payg` CHECK (`pass_type` <> 'PAYG' OR `total_nights` IS NULL),
   CONSTRAINT `chk_msp_nights` CHECK (`total_nights` IS NULL OR `total_nights` BETWEEN 1 AND 366),
   CONSTRAINT `chk_msp_dates` CHECK (`starts_on` <= `ends_on`),
   CONSTRAINT `chk_msp_night_fee` CHECK (`per_night_fee_krw` >= 0),
@@ -118,6 +127,7 @@ CREATE TABLE `reservations` (
   `waitlist_position` int DEFAULT NULL,
   `waitlist_reason` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `quota_overridden` tinyint(1) NOT NULL DEFAULT '0',
+  `late_application` tinyint(1) NOT NULL DEFAULT '0',
   `approved_by_account_id` bigint DEFAULT NULL,
   `approved_at` datetime(6) DEFAULT NULL,
   `confirmed_at` datetime(6) DEFAULT NULL,
@@ -182,6 +192,26 @@ CREATE TABLE `stay_charges` (
   CONSTRAINT `chk_stay_charges_status` CHECK (`payment_status` IN ('UNPAID','PAID','WAIVED','REFUNDED'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `cleaning_draws` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `crew_id` bigint NOT NULL,
+  `stay_date` date NOT NULL,
+  `request_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `candidate_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `winner_account_ids` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `created_by_account_id` bigint NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `previous_draw_id` bigint DEFAULT NULL,
+  `confirmed_at` datetime(6) DEFAULT NULL,
+  `redraw_reason` varchar(300) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cleaning_draw_request` (`crew_id`,`request_key`),
+  KEY `idx_cleaning_draw_day` (`crew_id`,`stay_date`,`confirmed_at`,`id`),
+  CONSTRAINT `fk_cleaning_draw_crew` FOREIGN KEY (`crew_id`) REFERENCES `crews` (`id`),
+  CONSTRAINT `fk_cleaning_draw_creator` FOREIGN KEY (`created_by_account_id`) REFERENCES `accounts` (`id`),
+  CONSTRAINT `fk_cleaning_draw_previous` FOREIGN KEY (`previous_draw_id`) REFERENCES `cleaning_draws` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `stay_notification_jobs` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `reservation_id` bigint NOT NULL,
@@ -193,4 +223,23 @@ CREATE TABLE `stay_notification_jobs` (
   UNIQUE KEY `uq_stay_job_reservation_type` (`reservation_id`,`type`),
   KEY `idx_stay_jobs_due` (`processed_at`,`due_at`,`id`),
   CONSTRAINT `fk_stay_job_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `manager_memo_revisions` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `note_id` bigint DEFAULT NULL,
+  `reservation_id` bigint DEFAULT NULL,
+  `editor_id` bigint DEFAULT NULL,
+  `previous_content` varchar(1000) DEFAULT NULL,
+  `new_content` varchar(1000) NOT NULL,
+  `edited_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_memo_note` (`note_id`,`id`),
+  KEY `ix_memo_reservation` (`reservation_id`,`id`),
+  KEY `ix_memo_expiry` (`edited_at`),
+  KEY `ix_memo_editor` (`editor_id`),
+  CONSTRAINT `fk_memo_note` FOREIGN KEY (`note_id`) REFERENCES `crew_member_manager_notes` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_reservation` FOREIGN KEY (`reservation_id`) REFERENCES `reservations` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_memo_editor` FOREIGN KEY (`editor_id`) REFERENCES `accounts` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_memo_source` CHECK ((`note_id` IS NULL) <> (`reservation_id` IS NULL))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

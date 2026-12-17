@@ -1,9 +1,11 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
+import org.springframework.web.bind.annotation.PatchMapping
 
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationBookingService
 import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseMatrixService
@@ -38,6 +40,11 @@ class SeasonHouseMatrixController(
     private val policyService: SeasonHousePolicyService,
     private val usageService: com.boardbuddy.boardbuddyserver.reservation.application.SeasonUsageService
 ) {
+    @GetMapping("/members/{membershipId}/notes/{noteId}/history")
+    fun memoHistory(@PathVariable crewId: Long, @PathVariable membershipId: Long, @PathVariable noteId: Long, @CurrentAccount accountId: Long) =
+        org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(200, "Memo history", matrixService.memberNoteHistory(accountId, crewId, membershipId, noteId)))
+
     @GetMapping("/policy")
     fun getPolicy(@CurrentAccount accountId: Long, @PathVariable crewId: Long) =
         ApiResponse.success(200, "Season house policy", policyService.get(accountId, crewId))
@@ -88,6 +95,9 @@ class SeasonHouseMatrixController(
                 cancelCutoffDayOfWeek = request.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = request.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = request.cancelCutoffTimeKst,
+                lateApplicationEnabled = request.lateApplicationEnabled,
+                lateApplicationApprovalMode = request.lateApplicationApprovalMode,
+                lateApplicationSameDayBlocked = request.lateApplicationSameDayBlocked,
                 guestEnabled = request.guestEnabled,
                 guestApprovalMode = request.guestApprovalMode,
                 guestDailyCapacity = request.guestDailyCapacity,
@@ -181,6 +191,17 @@ class SeasonHouseMatrixController(
         )
     )
 
+    @PatchMapping("/members/{membershipId}/notes/{noteId}")
+    fun updateMemberNote(
+        @CurrentAccount accountId: Long, @PathVariable crewId: Long, @PathVariable membershipId: Long,
+        @PathVariable noteId: Long, @Valid @RequestBody request: UpdateMemberNoteRequest
+    ) = ApiResponse.success(200, "Member note updated", matrixService.updateMemberNote(accountId, crewId, membershipId, noteId, request.content, request.expectedContent))
+
+    data class UpdateMemberNoteRequest(
+        @field:jakarta.validation.constraints.NotBlank @field:jakarta.validation.constraints.Size(max = 1000) val content: String,
+        @field:jakarta.validation.constraints.Size(max = 1000) val expectedContent: String
+    )
+
     @DeleteMapping("/members/{membershipId}/notes/{noteId}")
     fun deleteMemberNote(
         @CurrentAccount accountId: Long,
@@ -193,17 +214,17 @@ class SeasonHouseMatrixController(
     }
 
     @PostMapping("/reservations/{reservationId}/approval")
-    fun reviewGuestReservation(
+    fun reviewReservation(
         @CurrentAccount accountId: Long,
         @PathVariable crewId: Long,
         @PathVariable reservationId: Long,
-        @RequestBody request: ReviewGuestReservationRequest
+        @RequestBody request: ReviewReservationRequest
     ) = ApiResponse.success(
         200,
-        if (request.approve) "Guest reservation approved" else "Guest reservation rejected",
+        if (request.approve) "Reservation approved" else "Reservation rejected",
         ReservationApiController.ReservationResultResponse.from(
             null,
-            bookingService.reviewGuestReservation(accountId, crewId, reservationId, request.approve)
+            bookingService.reviewReservation(accountId, crewId, reservationId, request.approve, request.allowCapacityOverride == true)
         )
     )
 
@@ -257,6 +278,9 @@ class SeasonHouseMatrixController(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
         val guestDailyCapacity: Int? = null,
@@ -294,5 +318,5 @@ class SeasonHouseMatrixController(
         @field:NotBlank @field:Size(max = 1000) val content: String
     )
 
-    data class ReviewGuestReservationRequest(val approve: Boolean)
+    data class ReviewReservationRequest(val approve: Boolean, val allowCapacityOverride: Boolean? = null)
 }

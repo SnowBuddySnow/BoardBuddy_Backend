@@ -1,0 +1,28 @@
+meta {
+  name: List season guest available dates
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-guests/availability
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "bookingToken": "replace-with-booking-token",
+    "from": "2026-12-14",
+    "to": "2026-12-31"
+  }
+}
+
+docs {
+  Returns only date availability. No roster or crew membership is exposed. Range must be shorter than 62 days.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

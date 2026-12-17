@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPass
+import com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
@@ -21,7 +22,8 @@ class SeasonPassService(
     private val audit: com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository,
     private val accounts: com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository,
     private val clock: Clock,
-    private val days: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
+    private val days: com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository,
+    private val houseCrews: com.boardbuddy.boardbuddyserver.crew.infrastructure.SeasonHouseCrewRepository
 ) {
     companion object {
         const val STAY_POLICY_VERSION = 1
@@ -63,12 +65,16 @@ class SeasonPassService(
         val today = LocalDate.now(clock)
         val pass = registered.firstOrNull { today >= it.startsOn && today <= it.endsOn }
             ?: registered.filter { it.startsOn > today }.minByOrNull { it.startsOn }
-            ?: registered.firstOrNull() ?: return Summary(false)
+            ?: registered.firstOrNull() ?: return Summary(false, paygPerNightFeeKrw = paygNightFee(crewId))
         val committed = bookings.countPassCommitted(crewId, accountId, pass.startsOn, pass.endsOn)
         val used = bookings.countPassCompleted(crewId, accountId, pass.startsOn, pass.endsOn, today)
         return Summary(true, pass.name, pass.startsOn, pass.endsOn, pass.totalNights,
-            used, committed - used, pass.totalNights?.let { maxOf(0, it.toLong() - committed) })
+            used, committed - used, pass.totalNights?.let { maxOf(0, it.toLong() - committed) },
+            pass.passType, if (pass.passType == SeasonPassType.PAYG) paygNightFee(crewId) else pass.perNightFeeKrw, paygNightFee(crewId))
     }
+
+    fun paygNightFee(crewId: Long): Int = houseCrews.findByCrewIdAndStatus(crewId,
+        com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrewStatus.ACTIVE).map { it.paygPerNightFeeKrw }.orElse(0)
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     fun update(managerId: Long, crewId: Long, accountId: Long, command: PassCommand): Summary {
@@ -87,6 +93,8 @@ class SeasonPassService(
             registered.firstOrNull { today >= it.startsOn && today <= it.endsOn }
                 ?: registered.filter { it.startsOn > today }.minByOrNull { it.startsOn }
         }
+        val passType = command.passType ?: existing?.passType ?: SeasonPassType.ALLOWANCE
+        require(passType != SeasonPassType.PAYG || command.totalNights == null) { "방문형 이용권에는 선불 박수를 설정할 수 없습니다." }
         // Reservation season: October 1 – March 31. January–March belong to the season that began the
         // previous October; from April a new pass targets the coming season.
         val seasonYear = if (today.monthValue <= SEASON_END_MONTH) today.year - 1 else today.year
@@ -102,12 +110,12 @@ class SeasonPassService(
         }
         val pass = existing ?: SeasonPass(membership = membership, name = command.name.trim(), startsOn = startsOn,
             endsOn = endsOn, totalNights = command.totalNights, updatedBy = managerId, updatedAt = LocalDateTime.now(clock))
-        pass.name = command.name.trim(); pass.totalNights = command.totalNights
+        pass.name = command.name.trim(); pass.totalNights = command.totalNights; pass.passType = passType
         pass.updatedBy = managerId; pass.updatedAt = LocalDateTime.now(clock)
         passes.saveAndFlush(pass)
         audit.save(com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog(managerAccount = accounts.getReferenceById(managerId),
             targetAccount = membership.account, actionType = "SEASON_PASS_UPDATED",
-            reason = "crew=$crewId pass=${pass.id} ${pass.startsOn}~${pass.endsOn} allowance=${pass.totalNights ?: "unlimited"} name=${pass.name}"))
+            reason = "crew=$crewId pass=${pass.id} ${pass.startsOn}~${pass.endsOn} allowance=${pass.totalNights ?: "unlimited"} name=${pass.name} type=${pass.passType}"))
         return summary(managerId, crewId, accountId)
     }
 
@@ -134,8 +142,10 @@ class SeasonPassService(
         booking.stayCompletedAt = LocalDateTime.now(clock)
     }
 
-    data class PassCommand(val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, val totalNights: Int?)
+    data class PassCommand(val name: String, val startsOn: LocalDate? = null, val endsOn: LocalDate? = null, val totalNights: Int?, val passType: SeasonPassType? = null)
     data class Summary(val registered: Boolean, val name: String? = null, val startsOn: LocalDate? = null,
         val endsOn: LocalDate? = null, val totalNights: Int? = null, val usedNights: Long = 0,
-        val reservedNights: Long = 0, val remainingNights: Long? = null)
+        val reservedNights: Long = 0, val remainingNights: Long? = null,
+        val passType: SeasonPassType = SeasonPassType.ALLOWANCE, val perNightFeeKrw: Int = 0,
+        val paygPerNightFeeKrw: Int = 0)
 }

@@ -1,6 +1,9 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.FlagException
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
@@ -8,6 +11,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CoreCrew
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseBadgeColor
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
@@ -46,7 +50,8 @@ class SeasonHouseService(
     private val notificationMessages: NotificationMessageRepository,
     private val notificationTargets: NotificationAccountTargetRepository,
     private val clock: Clock,
-    private val cancellations: ReservationCancellationService
+    private val cancellations: ReservationCancellationService,
+    private val flags: FeatureFlags? = null
 ) {
 
     fun touchHouse(house: SeasonHouse, accountId: Long, now: LocalDateTime = LocalDateTime.now(clock)) {
@@ -265,6 +270,12 @@ class SeasonHouseService(
         command.cancelCutoffDayOfWeek?.let { house.cancelCutoffDayOfWeek = it }
         command.cancelCutoffDayOffset?.let { require(it in -7..1) { "취소 마감 기준일 오프셋은 -7~1일 사이여야 합니다." }; house.cancelCutoffDayOffset = it }
         command.cancelCutoffTimeKst?.let { house.cancelCutoffTimeKst = it }
+        if (command.lateApplicationEnabled == true && !house.lateApplicationEnabled) {
+            if (flags?.isEnabled(ReleaseFlags.SEASON_LATE_APPLICATION) != true) throw FlagException(404, "FEATURE_NOT_AVAILABLE")
+        }
+        command.lateApplicationEnabled?.let { house.lateApplicationEnabled = it }
+        command.lateApplicationApprovalMode?.let { house.lateApplicationApprovalMode = it }
+        command.lateApplicationSameDayBlocked?.let { house.lateApplicationSameDayBlocked = it }
 
         if (command.clearGuestDailyCapacity) {
             house.guestDailyCapacity = null
@@ -284,7 +295,7 @@ class SeasonHouseService(
                 managerAccount = ctx.account,
                 seasonHouseId = saved.id,
                 actionType = "SEASON_HOUSE_POLICY_UPDATED",
-                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffMode}/${saved.cancelCutoffDayOfWeek}/${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst}"
+                reason = "house=${saved.id} crew=${ctx.actingLink?.crew?.id} cap=${saved.dailyCapacity} open=${saved.openDayOfWeek}@${saved.openTimeKst} cutoff=${saved.cancelCutoffMode}/${saved.cancelCutoffDayOfWeek}/${saved.cancelCutoffDayOffset}d/${saved.cancelCutoffTimeKst} late=${saved.lateApplicationEnabled}/${saved.lateApplicationApprovalMode}/sameDayBlocked=${saved.lateApplicationSameDayBlocked}"
             )
         )
         notifyPartnerCrewManagers(
@@ -324,11 +335,12 @@ class SeasonHouseService(
         val touchesCrewPrivateOptions = command.teachingEnabled != null ||
             command.guestEnabled != null ||
             command.guestApprovalMode != null ||
-            command.guestPerNightFeeKrw != null
+            command.guestPerNightFeeKrw != null || command.paygPerNightFeeKrw != null
         if (touchesCrewPrivateOptions && !isOwnCrew) {
             throw ForbiddenException("강습·게스트 예약 및 요금 설정은 해당 크루 운영진만 변경할 수 있습니다.")
         }
 
+        val oldPaygFee = target.paygPerNightFeeKrw
         val oldLabel = target.displayLabel
         val oldColor = target.badgeColor
         val oldGuaranteed = target.guaranteedCapacity
@@ -356,6 +368,10 @@ class SeasonHouseService(
             target.guestPerNightFeeKrw = fee
         }
 
+        command.paygPerNightFeeKrw?.let { fee ->
+            require(fee >= 0) { "방문형 1박 요금은 0원 이상이어야 합니다." }
+            target.paygPerNightFeeKrw = fee
+        }
         seasonHouseCrewRepository.saveAndFlush(target)
         touchHouse(house, managerId)
         val savedHouse = seasonHouseRepository.saveAndFlush(house)
@@ -365,7 +381,7 @@ class SeasonHouseService(
                 managerAccount = ctx.account,
                 seasonHouseId = savedHouse.id,
                 actionType = "SEASON_HOUSE_CREW_LINK_UPDATED",
-                reason = "house=${savedHouse.id} targetCrew=$targetCrewId guaranteed=$oldGuaranteed->${target.guaranteedCapacity} label=${target.displayLabel} color=${target.badgeColor}"
+                reason = "house=${savedHouse.id} targetCrew=$targetCrewId guaranteed=$oldGuaranteed->${target.guaranteedCapacity} label=${target.displayLabel} color=${target.badgeColor} paygNightFee=$oldPaygFee->${target.paygPerNightFeeKrw}"
             )
         )
         if (oldGuaranteed != target.guaranteedCapacity || oldLabel != target.displayLabel || oldColor != target.badgeColor) {
@@ -558,6 +574,9 @@ class SeasonHouseService(
             cancelCutoffDayOffset = house.cancelCutoffDayOffset,
             cancelCutoffTimeKst = house.cancelCutoffTimeKst,
             guestDailyCapacity = house.guestDailyCapacity,
+            lateApplicationEnabled = house.lateApplicationEnabled,
+            lateApplicationApprovalMode = house.lateApplicationApprovalMode,
+            lateApplicationSameDayBlocked = house.lateApplicationSameDayBlocked,
             crews = links.map { link ->
                 ConnectedCrewView(
                     linkId = link.id!!,
@@ -573,6 +592,7 @@ class SeasonHouseService(
                     guestEnabled = link.guestEnabled.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     guestApprovalMode = link.guestApprovalMode.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     guestPerNightFeeKrw = link.guestPerNightFeeKrw.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
+                    paygPerNightFeeKrw = link.paygPerNightFeeKrw.takeIf { platformAdmin || link.crew.id == actingLink?.crew?.id },
                     joinedAt = link.joinedAt
                 )
             }
@@ -618,6 +638,9 @@ class SeasonHouseService(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         val guestDailyCapacity: Int? = null,
         val clearGuestDailyCapacity: Boolean = false
     )
@@ -631,7 +654,8 @@ class SeasonHouseService(
         val teachingEnabled: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
-        val guestPerNightFeeKrw: Int? = null
+        val guestPerNightFeeKrw: Int? = null,
+        val paygPerNightFeeKrw: Int? = null
     )
 
     data class ConnectedCrewView(
@@ -648,7 +672,8 @@ class SeasonHouseService(
         val guestEnabled: Boolean?,
         val guestApprovalMode: GuestApprovalMode?,
         val guestPerNightFeeKrw: Int?,
-        val joinedAt: LocalDateTime
+        val joinedAt: LocalDateTime,
+        val paygPerNightFeeKrw: Int? = null
     )
 
     data class SeasonHouseDetailView(
@@ -674,6 +699,9 @@ class SeasonHouseService(
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
         val guestDailyCapacity: Int?,
-        val crews: List<ConnectedCrewView>
+        val crews: List<ConnectedCrewView>,
+        val lateApplicationEnabled: Boolean = false,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode = LateApplicationApprovalMode.AUTO_APPROVE,
+        val lateApplicationSameDayBlocked: Boolean = false
     )
 }

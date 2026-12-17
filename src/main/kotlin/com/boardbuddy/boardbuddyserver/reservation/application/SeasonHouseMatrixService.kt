@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CancelCutoffMode
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMemberManagerNote
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.GuestApprovalMode
+import com.boardbuddy.boardbuddyserver.crew.domain.LateApplicationApprovalMode
 import com.boardbuddy.boardbuddyserver.crew.domain.ManagerNoteCategory
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouse
 import com.boardbuddy.boardbuddyserver.crew.domain.SeasonHouseCrew
@@ -28,6 +29,7 @@ import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassPlan
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
 import org.springframework.stereotype.Service
+import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
 import org.springframework.transaction.annotation.Transactional
 import java.text.Collator
 import java.time.Clock
@@ -53,6 +55,7 @@ class SeasonHouseMatrixService(
     private val chargeRepository: StayChargeRepository,
     private val noteRepository: CrewMemberManagerNoteRepository,
     private val eventRepository: EventRepository,
+    private val history: MemoHistory,
     private val auditRepository: ManagerActionLogRepository,
     private val clock: Clock
 ) {
@@ -161,7 +164,8 @@ class SeasonHouseMatrixService(
                         usedNights = completed,
                         reservedNights = (committed - completed).coerceAtLeast(0),
                         remainingNights = it.totalNights?.let { total -> (total.toLong() - committed).coerceAtLeast(0) },
-                        perNightFeeKrw = it.perNightFeeKrw,
+                        perNightFeeKrw = if (it.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) actingLink.paygPerNightFeeKrw else it.perNightFeeKrw,
+                        passType = it.passType,
                         passCharge = passCharge?.let { c -> ChargeView.from(c) }
                     )
                 },
@@ -338,6 +342,9 @@ class SeasonHouseMatrixService(
                 cancelCutoffDayOfWeek = command.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = command.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = command.cancelCutoffTimeKst,
+                lateApplicationEnabled = command.lateApplicationEnabled,
+                lateApplicationApprovalMode = command.lateApplicationApprovalMode,
+                lateApplicationSameDayBlocked = command.lateApplicationSameDayBlocked,
                 guestDailyCapacity = command.guestDailyCapacity,
                 clearGuestDailyCapacity = command.clearGuestDailyCapacity == true
             )
@@ -421,6 +428,7 @@ class SeasonHouseMatrixService(
                         reservation = booking,
                         amountKrw = command.amountKrw
                             ?: if (booking.guest != null) (crewLink?.guestPerNightFeeKrw ?: 0)
+                            else if (booking.memberSeasonPass?.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) crewLink?.paygPerNightFeeKrw ?: 0
                             else booking.memberSeasonPass?.perNightFeeKrw ?: 0
                     )
                 }
@@ -481,11 +489,40 @@ class SeasonHouseMatrixService(
         return ManagerNoteView.from(saved, authorName)
     }
 
+    @Transactional(readOnly = true)
+    fun memberNoteHistory(managerId: Long, crewId: Long, membershipId: Long, noteId: Long): List<RevisionView> {
+        access.requireManager(managerId, crewId)
+        val note = noteRepository.findById(noteId).orElse(null)
+        if (note == null || note.deletedAt != null || note.membership.id != membershipId || note.membership.crew.id != crewId)
+            throw ResourceNotFoundException("Note not found")
+        return history.list(note = noteId)
+    }
+
+    @Transactional
+    fun updateMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long, content: String, expectedContent: String): ManagerNoteView {
+        access.requireManager(managerId, crewId)
+        require(content.isNotBlank() && content.length <= 1000) { "메모 내용을 1~1000자 이내로 입력해 주세요." }
+        val note = noteRepository.findForUpdate(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
+        require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
+        if (note.deletedAt != null) throw ResourceNotFoundException("Note not found")
+        if (note.content != expectedContent) throw org.springframework.dao.OptimisticLockingFailureException("Note changed")
+        if (note.content != content.trim()) {
+            history.record(managerId, note.content, content.trim(), note = noteId)
+        }
+        note.content = content.trim()
+        noteRepository.saveAndFlush(note)
+        auditRepository.save(ManagerActionLog(managerAccount = accountRepository.getReferenceById(managerId), targetAccount = note.membership.account,
+            actionType = "MEMBER_NOTE_UPDATED", reason = "crew=$crewId membership=$membershipId note=$noteId"))
+        val authorName = profileRepository.findByAccount(note.author).orElse(null)?.displayName ?: "운영진"
+        return ManagerNoteView.from(note, authorName)
+    }
+
     @Transactional
     fun deleteMemberNote(managerId: Long, crewId: Long, membershipId: Long, noteId: Long) {
         access.requireManager(managerId, crewId)
-        val note = noteRepository.findById(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
+        val note = noteRepository.findForUpdate(noteId).orElseThrow { ResourceNotFoundException("Note not found") }
         require(note.membership.id == membershipId && note.membership.crew.id == crewId) { "해당 크루원의 메모가 아닙니다." }
+        history.removeNote(noteId)
         note.softDelete(LocalDateTime.now(clock))
         noteRepository.save(note)
     }
@@ -499,6 +536,7 @@ class SeasonHouseMatrixService(
             waitlistPosition = booking.waitlistPosition,
             waitlistReason = booking.waitlistReason,
             quotaOverridden = booking.quotaOverridden,
+            lateApplication = booking.lateApplication,
             teachingRequested = booking.teachingRequested,
             managerMemo = if (includePrivateDetails) booking.managerMemo else null,
             usageCharge = if (includePrivateDetails) charge?.let { ChargeView.from(it) } else null
@@ -528,6 +566,9 @@ class SeasonHouseMatrixService(
         val cancelCutoffDayOfWeek: DayOfWeek? = null,
         val cancelCutoffDayOffset: Int? = null,
         val cancelCutoffTimeKst: LocalTime? = null,
+        val lateApplicationEnabled: Boolean? = null,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode? = null,
+        val lateApplicationSameDayBlocked: Boolean? = null,
         val guestEnabled: Boolean? = null,
         val guestApprovalMode: GuestApprovalMode? = null,
         val guestDailyCapacity: Int? = null,
@@ -578,6 +619,9 @@ class SeasonHouseMatrixService(
         val cancelCutoffDayOfWeek: DayOfWeek = DayOfWeek.FRIDAY,
         val cancelCutoffDayOffset: Int,
         val cancelCutoffTimeKst: LocalTime,
+        val lateApplicationEnabled: Boolean = false,
+        val lateApplicationApprovalMode: LateApplicationApprovalMode = LateApplicationApprovalMode.AUTO_APPROVE,
+        val lateApplicationSameDayBlocked: Boolean = false,
         val guestEnabled: Boolean,
         val guestApprovalMode: GuestApprovalMode,
         val guestDailyCapacity: Int?,
@@ -598,6 +642,9 @@ class SeasonHouseMatrixService(
                 cancelCutoffDayOfWeek = h.cancelCutoffDayOfWeek,
                 cancelCutoffDayOffset = h.cancelCutoffDayOffset,
                 cancelCutoffTimeKst = h.cancelCutoffTimeKst,
+                lateApplicationEnabled = h.lateApplicationEnabled,
+                lateApplicationApprovalMode = h.lateApplicationApprovalMode,
+                lateApplicationSameDayBlocked = h.lateApplicationSameDayBlocked,
                 guestEnabled = link.guestEnabled,
                 guestApprovalMode = link.guestApprovalMode,
                 guestDailyCapacity = h.guestDailyCapacity,
@@ -694,7 +741,8 @@ class SeasonHouseMatrixService(
         val reservedNights: Long,
         val remainingNights: Long?,
         val perNightFeeKrw: Int,
-        val passCharge: ChargeView?
+        val passCharge: ChargeView?,
+        val passType: com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType = com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.ALLOWANCE
     )
 
     data class MatrixCellView(
@@ -704,6 +752,7 @@ class SeasonHouseMatrixService(
         val waitlistPosition: Int?,
         val waitlistReason: WaitlistReason? = null,
         val quotaOverridden: Boolean = false,
+        val lateApplication: Boolean = false,
         val teachingRequested: Boolean,
         val managerMemo: String?,
         val usageCharge: ChargeView?,

@@ -25,8 +25,8 @@ on:
       - 'LICENSE'
       - 'README.md'
       - 'docs/**'
+  # Stacked PRs target their parent feature branch and still need validation.
   pull_request:
-    branches: [ develop, main ]
 
 permissions:
   contents: read
@@ -262,7 +262,14 @@ jobs:
           path: build/releases/shared-season-house/
 
       - name: Validate Docker Compose Config
-        run: docker compose config
+        # Secrets come from the server's .env at deploy time. Placeholders keep validation from
+        # warning about blank values, and --quiet keeps the resolved config out of the log.
+        env:
+          JWT_SECRET: ci-compose-validation-placeholder-secret-32chars
+          SOLAPI_API_KEY: ci-placeholder
+          SOLAPI_API_SECRET: ci-placeholder
+          SOLAPI_SENDER_NUMBER: '01000000000'
+        run: docker compose config --quiet
 
       - name: Validate Operations Scripts
         run: |

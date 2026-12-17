@@ -35,6 +35,8 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import jakarta.annotation.Resource
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
@@ -60,6 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import(
+    MemoHistory::class,
     ReservationBookingService::class,
     SeasonHouseService::class,
     ReservationCancellationService::class,
@@ -73,6 +76,9 @@ import java.util.concurrent.atomic.AtomicInteger
     SharedSeasonHouseTest.TestConfig::class
 )
 class SharedSeasonHouseTest {
+    // Legacy service scenarios run with the new release OFF; HTTP tests cover explicit ON/OFF.
+    @MockitoBean lateinit var flags: FeatureFlags
+
 
     @Resource lateinit var bookingService: ReservationBookingService
     @Resource lateinit var seasonHouseService: SeasonHouseService
@@ -547,6 +553,21 @@ class SharedSeasonHouseTest {
             release.countDown()
             pool.shutdownNow()
         }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    fun paygPricingIsPrivateToTheCrewAndRejectsStaleOrPartnerWrites() {
+        val fx = pairSharedHouse(capacity = 10, guaranteedA = 4, guaranteedB = 4)
+        val before = seasonHouseService.getHouse(fx.managerA.id!!, fx.houseId)
+        seasonHouseService.updateCrewLink(fx.managerA.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(expectedVersion = before.version, paygPerNightFeeKrw = 17000))
+        assertThat(seasonHouseService.getHouse(fx.managerA.id!!, fx.houseId).crews.single { it.crewId == fx.crewA.id }.paygPerNightFeeKrw).isEqualTo(17000)
+        assertThat(seasonHouseService.getHouse(fx.managerB.id!!, fx.houseId).crews.single { it.crewId == fx.crewA.id }.paygPerNightFeeKrw).isNull()
+        assertThatThrownBy { seasonHouseService.updateCrewLink(fx.managerB.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(paygPerNightFeeKrw = 1)) }.isInstanceOf(ForbiddenException::class.java)
+        assertThatThrownBy { seasonHouseService.updateCrewLink(fx.managerA.id!!, fx.houseId, fx.crewA.id!!,
+            SeasonHouseService.UpdateHouseCrewLinkCommand(expectedVersion = before.version, paygPerNightFeeKrw = 1)) }.isInstanceOf(SeasonHouseConflictException::class.java)
     }
 
     @Test

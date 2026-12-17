@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.config.FeatureAvailabilityProperties
@@ -35,6 +37,7 @@ class GuestInvitationService(
     private val accounts: AccountRepository,
     private val memberships: CrewMembershipRepository,
     private val features: FeatureAvailabilityProperties,
+    private val flags: FeatureFlags,
     private val clock: Clock
 ) {
     private val random = SecureRandom()
@@ -124,7 +127,7 @@ class GuestInvitationService(
         if (!isCreator && !isCrewManager && !account.isPlatformAdmin) {
             throw ForbiddenException("이 게스트 초대 링크를 회수할 권한이 없습니다.")
         }
-        if (invitation.usedAt == null && invitation.revokedAt == null) {
+        if ((invitation.usedAt == null || invitation.targetType == GuestInvitationTargetType.SEASON) && invitation.revokedAt == null) {
             invitation.revokedAt = LocalDateTime.now(clock)
         }
     }
@@ -155,6 +158,9 @@ class GuestInvitationService(
                 }
                 if (!crew.seasonHouseGuestEnabled) {
                     throw IllegalStateException("시즌방 게스트 예약이 비활성화된 크루입니다.")
+                }
+                if (flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) {
+                    throw ForbiddenException("시즌방 게스트는 초대 링크에서 본인 인증 후 직접 예약해 주세요.")
                 }
                 val activeMember = memberships.existsByAccountAndCrewAndStatus(account, crew, CrewMembershipStatus.ACTIVE)
                 if (!activeMember) {
@@ -249,8 +255,8 @@ class GuestInvitationService(
         companion object {
             fun from(invitation: GuestInvitation, now: LocalDateTime): InvitationView {
                 val status = when {
-                    invitation.usedAt != null -> "USED"
                     invitation.revokedAt != null -> "REVOKED"
+                    invitation.usedAt != null -> "USED"
                     !invitation.expiresAt.isAfter(now) -> "EXPIRED"
                     else -> "AVAILABLE"
                 }

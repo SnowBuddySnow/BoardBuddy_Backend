@@ -14,6 +14,17 @@ import java.time.LocalDate
 import java.util.Optional
 
 interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long> {
+    fun findAllByGuestInvitationIdOrderByReservationDayReservationDateAsc(invitationId: String): List<ReservationBooking>
+
+    @Query("""select distinct b.participantAccount.id from ReservationBooking b, CrewMembership m
+        where b.bookingCrew.id = :crewId and b.reservationDay.reservationDate = :date
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        and m.account.id = b.participantAccount.id and m.crew.id = :crewId
+        and m.status = com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus.ACTIVE
+        and m.account.status = com.boardbuddy.boardbuddyserver.account.domain.AccountStatus.ACTIVE
+        order by b.participantAccount.id""")
+    fun cleaningEligibleAccountIds(crewId: Long, date: LocalDate): List<Long>
+
     @Query(
         """select count(b) from ReservationBooking b where b.bookingCrew.id = :crewId
         and b.reservationDay.reservationDate = :date and b.status = :status"""
@@ -95,9 +106,9 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     ): Optional<ReservationBooking>
 
     @EntityGraph(attributePaths = ["reservationDay", "reservationDay.seasonHouse", "bookingCrew"])
-    fun findAllByParticipantAccountIdAndStatusNotOrderByReservationDayReservationDateAsc(
+    fun findAllByParticipantAccountIdAndStatusNotInOrderByReservationDayReservationDateAsc(
         accountId: Long,
-        status: ReservationStatus
+        statuses: Collection<ReservationStatus>
     ): List<ReservationBooking>
 
     @EntityGraph(attributePaths = ["reservationDay", "reservationDay.seasonHouse", "bookingCrew"])
@@ -111,7 +122,16 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     )
     fun findAllPersonalBookings(@Param("accountId") accountId: Long): List<ReservationBooking>
 
-    fun findAllByBookingCrewIdAndStatusNot(crewId: Long, status: ReservationStatus): List<ReservationBooking>
+    interface ReviewKeys {
+        val participantId: Long?
+        val crewId: Long
+    }
+
+    /** Scalar keys only, so reading them before the day lock never caches a stale booking. */
+    @Query("select p.id as participantId, b.bookingCrew.id as crewId from ReservationBooking b left join b.participantAccount p where b.id = :id")
+    fun findReviewKeys(@Param("id") id: Long): ReviewKeys?
+
+    fun findAllByBookingCrewIdAndStatusNotIn(crewId: Long, statuses: Collection<ReservationStatus>): List<ReservationBooking>
 
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from ReservationBooking b where b.id = :id")
@@ -146,6 +166,20 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     ): List<CalendarCount>
 
     @Query(
+        """select b.reservationDay.reservationDate as reservationDate, count(b.id) as confirmedCount
+        from ReservationBooking b where b.reservationDay.seasonHouse.id = :seasonHouseId
+        and b.reservationDay.reservationDate >= :fromDate and b.reservationDay.reservationDate < :untilDate
+        and b.guest is not null
+        and b.status = com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus.CONFIRMED
+        group by b.reservationDay.reservationDate order by b.reservationDay.reservationDate"""
+    )
+    fun countConfirmedGuestsBySeasonHouse(
+        seasonHouseId: Long,
+        fromDate: LocalDate,
+        untilDate: LocalDate
+    ): List<CalendarCount>
+
+    @Query(
         """select b.reservationDay.reservationDate as reservationDate, b.bookingCrew.id as crewId, count(b.id) as confirmedCount
         from ReservationBooking b where b.reservationDay.seasonHouse.id = :seasonHouseId
         and b.reservationDay.reservationDate >= :fromDate and b.reservationDay.reservationDate < :untilDate
@@ -163,7 +197,7 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
     @Query(
         """select b from ReservationBooking b where b.reservationDay.seasonHouse.id = :seasonHouseId
         and b.reservationDay.reservationDate >= :fromDate and b.reservationDay.reservationDate < :untilDate
-        and b.participantAccount.id = :accountId and b.status <> :excluded
+        and b.participantAccount.id = :accountId and b.status not in :excluded
         order by b.reservationDay.reservationDate, b.id"""
     )
     fun findOwnCalendarBookingsBySeasonHouse(
@@ -171,13 +205,13 @@ interface ReservationBookingRepository : JpaRepository<ReservationBooking, Long>
         accountId: Long,
         fromDate: LocalDate,
         untilDate: LocalDate,
-        excluded: ReservationStatus
+        excluded: Collection<ReservationStatus>
     ): List<ReservationBooking>
 
-    fun countByBookingCrewIdAndParticipantAccountIdAndStatusNot(
+    fun countByBookingCrewIdAndParticipantAccountIdAndStatusNotIn(
         crewId: Long,
         accountId: Long,
-        status: ReservationStatus
+        statuses: Collection<ReservationStatus>
     ): Long
 
     @Query(

@@ -1,5 +1,7 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
 
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -29,16 +31,25 @@ import java.time.LocalDate
 @RestController
 @RequestMapping("/api/crews/{crewId}/reservations")
 class ReservationApiController(
-    private val reservationBookingService: ReservationBookingService
+    private val reservationBookingService: ReservationBookingService,
+    private val flags: FeatureFlags
 ) {
 
     data class AdmissionRequest(val date: LocalDate, val guestId: Long? = null,
         val action: ApplicationAdmissionService.Action = ApplicationAdmissionService.Action.JOIN)
 
+    private fun requireProxyAllowed(guestId: Long?) {
+        if (guestId != null && flags.isEnabled(ReleaseFlags.SEASON_GUEST_SELF_BOOKING)) {
+            throw com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException("게스트는 초대 링크에서 본인 인증 후 직접 예약해 주세요.")
+        }
+    }
+
     @PostMapping("/admission")
-    fun admission(@PathVariable crewId: Long, @CurrentAccount accountId: Long, @RequestBody request: AdmissionRequest) =
-        ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(ApiResponse.success(200,
+    fun admission(@PathVariable crewId: Long, @CurrentAccount accountId: Long, @RequestBody request: AdmissionRequest): ResponseEntity<ApiResponse<ApplicationAdmissionService.View>> {
+        if (request.action != ApplicationAdmissionService.Action.LEAVE) requireProxyAllowed(request.guestId)
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(ApiResponse.success(200,
             "Application queue", reservationBookingService.admissionStatus(accountId, crewId, request.date, request.guestId, request.action)))
+    }
 
     @PostMapping
     fun reserve(
@@ -47,6 +58,7 @@ class ReservationApiController(
         @Valid @RequestBody request: ReservationCreateRequest,
         @org.springframework.web.bind.annotation.RequestHeader(ApplicationAdmissionService.TICKET_HEADER, required = false) admissionTicket: String?
     ): ResponseEntity<ApiResponse<ReservationCreateResponse>> {
+        requireProxyAllowed(request.guestId)
         // The waiting room meters whole requests; capacity is still decided per date below.
         reservationBookingService.requireAdmission(accountId, crewId, admissionTicket)
         val results = request.dates.map { date ->
@@ -85,7 +97,7 @@ class ReservationApiController(
             crewId,
             reservationId,
             request.paymentStatus,
-            request.managerMemo
+            request.managerMemo, request.expectedManagerMemo
         )
         return ResponseEntity.ok(
             ApiResponse.success(
@@ -116,6 +128,11 @@ class ReservationApiController(
         return ResponseEntity.ok(ApiResponse.success(200, "Teaching request withdrawn", null))
     }
 
+    @GetMapping("/{reservationId}/memo-history")
+    fun memoHistory(@PathVariable crewId: Long, @PathVariable reservationId: Long, @CurrentAccount accountId: Long) =
+        org.springframework.http.ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(200, "Memo history", reservationBookingService.reservationMemoHistory(accountId, crewId, reservationId)))
+
     @GetMapping("/days")
     fun listDays(
         @PathVariable crewId: Long,
@@ -136,7 +153,7 @@ class ReservationApiController(
         @RequestParam to: LocalDate
     ): ResponseEntity<ApiResponse<List<ReservationDayAvailabilityResponse>>> {
         val response = reservationBookingService.listDayAvailability(accountId, crewId, from, to)
-            .map { ReservationDayAvailabilityResponse(it.date, it.bookable, it.opensAt, it.unavailableReason) }
+            .map { ReservationDayAvailabilityResponse(it.date, it.bookable, it.opensAt, it.unavailableReason, it.bookingMode) }
         return ResponseEntity.ok(ApiResponse.success(200, "Reservation day availability found", response))
     }
 
@@ -202,7 +219,8 @@ class ReservationApiController(
     data class UpdateReservationManagementRequest(
         val paymentStatus: PaymentStatus? = null,
         @field:Size(max = 1000)
-        val managerMemo: String? = null
+        val managerMemo: String? = null,
+        val expectedManagerMemo: String? = null
     )
 
     data class ReservationManagementResponse(
@@ -237,7 +255,8 @@ class ReservationApiController(
         val waitlistPosition: Int?,
         val attempts: Int,
         val success: Boolean,
-        val message: String?
+        val message: String?,
+        val verificationRequired: Boolean = false
     ) {
         companion object {
             fun from(date: LocalDate?, result: ReservationBookingResult): ReservationResultResponse {
@@ -253,7 +272,7 @@ class ReservationApiController(
                 )
             }
 
-            fun failed(date: LocalDate, message: String?): ReservationResultResponse {
+            fun failed(date: LocalDate, message: String?, verificationRequired: Boolean = false): ReservationResultResponse {
                 return ReservationResultResponse(
                     date = date,
                     reservationId = null,
@@ -262,7 +281,8 @@ class ReservationApiController(
                     waitlistPosition = null,
                     attempts = 0,
                     success = false,
-                    message = message
+                    message = message,
+                    verificationRequired = verificationRequired
                 )
             }
         }
@@ -307,7 +327,8 @@ class ReservationApiController(
         val bookable: Boolean,
         val cancellable: Boolean? = null,
         val opensAt: java.time.LocalDateTime?,
-        val unavailableReason: String?
+        val unavailableReason: String?,
+        val bookingMode: String? = null
     ) {
         companion object {
             fun from(view: ReservationDayView): ReservationDayResponse {
@@ -325,7 +346,8 @@ class ReservationApiController(
                     canManageReservations = view.canManageReservations,
                     crewSummaries = view.crewSummaries.map { CrewDaySummaryResponse.from(it) },
                     reservations = view.reservations.map { ReservationBookingResponse.from(it) },
-                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason
+                    bookable = view.bookable, cancellable = view.cancellable, opensAt = view.opensAt, unavailableReason = view.unavailableReason,
+                    bookingMode = view.bookingMode
                 )
             }
         }
@@ -335,7 +357,8 @@ class ReservationApiController(
         val date: LocalDate,
         val bookable: Boolean,
         val opensAt: java.time.LocalDateTime?,
-        val unavailableReason: String?
+        val unavailableReason: String?,
+        val bookingMode: String? = null
     )
 
     data class ReservationBookingResponse(
@@ -352,6 +375,7 @@ class ReservationApiController(
         val waitlistPosition: Int?,
         val waitlistReason: com.boardbuddy.boardbuddyserver.reservation.domain.WaitlistReason? = null,
         val quotaOverridden: Boolean = false,
+        val lateApplication: Boolean = false,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
@@ -382,6 +406,7 @@ class ReservationApiController(
                     waitlistPosition = view.waitlistPosition,
                     waitlistReason = view.waitlistReason,
                     quotaOverridden = view.quotaOverridden,
+                    lateApplication = view.lateApplication,
                     paymentStatus = view.paymentStatus,
                     managerMemo = view.managerMemo,
                     memberRole = view.memberRole,

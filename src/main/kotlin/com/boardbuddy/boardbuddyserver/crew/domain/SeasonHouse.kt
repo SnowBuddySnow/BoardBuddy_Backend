@@ -70,6 +70,17 @@ class SeasonHouse(
     @Column(name = "guest_daily_capacity")
     var guestDailyCapacity: Int? = null,
 
+    // Post-deadline applications for remaining seats; stored values survive turning the feature off.
+    @Column(name = "late_application_enabled", nullable = false)
+    var lateApplicationEnabled: Boolean = false,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "late_application_approval_mode", nullable = false, length = 20)
+    var lateApplicationApprovalMode: LateApplicationApprovalMode = LateApplicationApprovalMode.AUTO_APPROVE,
+
+    @Column(name = "late_application_same_day_blocked", nullable = false)
+    var lateApplicationSameDayBlocked: Boolean = false,
+
     @Version
     @Column(nullable = false)
     var version: Long = 0,

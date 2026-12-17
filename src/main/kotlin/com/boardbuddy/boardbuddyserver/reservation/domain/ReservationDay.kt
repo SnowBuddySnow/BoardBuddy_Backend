@@ -112,6 +112,10 @@ class ReservationDay(
         return confirmedGuestCount() < cap
     }
 
+    /** Post-deadline seats are house-wide: crew guarantees do not apply, guest capacity does. */
+    fun hasLateApplicationSeat(isGuest: Boolean): Boolean =
+        hasConfirmableHouseCapacity() && (!isGuest || hasConfirmableGuestCapacity())
+
     fun canAutoConfirmForCrew(crewId: Long, guaranteedByCrew: Map<Long, Int>): Boolean {
         if (!this.seasonHouse.capacityLimited) return true
         val totalConfirmed = confirmedCount().toInt()
@@ -269,6 +273,42 @@ class ReservationDay(
             encroachedOtherCrewQuota = encroachedOtherCrew,
             exceededGuestCapacity = wouldExceedGuestCapacity
         )
+    }
+
+    /**
+     * Approves a late application under review. It never held a seat, so a full house needs an
+     * explicit override instead of silently joining the waitlist after the deadline.
+     */
+    fun approveLatePendingBooking(
+        reservationId: Long,
+        approver: Account,
+        now: LocalDateTime,
+        allowCapacityOverride: Boolean
+    ): WaitlistApprovalOutcome {
+        val booking = findActiveBooking(reservationId)
+        require(booking.lateApplication && booking.isPendingApproval()) { "마감 후 승인 대기 신청만 승인할 수 있습니다." }
+        val currentConfirmed = confirmedCount().toInt()
+        val exceedsHouse = !hasConfirmableHouseCapacity()
+        val exceedsGuest = booking.guest != null && !hasConfirmableGuestCapacity()
+        if ((exceedsHouse || exceedsGuest) && !allowCapacityOverride) {
+            throw SeasonHouseConflictException(
+                message = if (exceedsGuest) "게스트 정원(${this.seasonHouse.guestDailyCapacity}명)이 가득 차 있습니다. 정원 초과 승인을 확인해 주세요."
+                    else "방 총 정원(${this.seasonHouse.dailyCapacity}명)이 가득 차 있습니다. 정원 초과 승인을 확인한 뒤 다시 시도해 주세요.",
+                code = "CAPACITY_OVERRIDE_REQUIRED",
+                details = mapOf(
+                    "guestDailyCapacity" to this.seasonHouse.guestDailyCapacity,
+                    "confirmedGuestCount" to confirmedGuestCount(),
+                    "dailyCapacity" to this.seasonHouse.dailyCapacity,
+                    "confirmedCount" to currentConfirmed,
+                    "projectedConfirmedCount" to (currentConfirmed + 1)
+                )
+            )
+        }
+        booking.approve(approver, now)
+        booking.markConfirmed(now)
+        if (exceedsHouse || exceedsGuest) booking.quotaOverridden = true
+        this.touchForOptimisticLock()
+        return WaitlistApprovalOutcome(booking, exceedsHouse, encroachedOtherCrewQuota = false, exceededGuestCapacity = exceedsGuest)
     }
 
     fun rejectPendingBooking(reservationId: Long, approver: Account, now: LocalDateTime): ReservationBooking {

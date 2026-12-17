@@ -1,0 +1,34 @@
+meta {
+  name: Submit season guest self reservation
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/public/season-guests/reservations
+  body: json
+  auth: none
+}
+
+headers {
+  X-Admission-Ticket: {{seasonGuestAdmissionTicket}}
+}
+
+body:json {
+  {
+    "bookingToken": "replace-with-booking-token",
+    "dates": [
+      "2026-12-14"
+    ],
+    "stayPolicyVersion": 1
+  }
+}
+
+docs {
+  Send X-Admission-Ticket from this guest admission. Consent to the stay-date policy first. Inspect each date result: waiting and pending approval are not confirmed.
+
+  - Public endpoint. No account access token.
+  - Returns HTTP 200 with Cache-Control: no-store.
+  - Season booking routes require the season-house reservation feature.
+  - See docs/season-guest-self-booking.md for the paired Web rollout.
+}

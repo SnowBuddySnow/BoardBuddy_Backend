@@ -27,7 +27,8 @@ class SeasonPassManagementService(
         access.requireManager(viewerId, crewId)
         require(query.length <= 50 && page in 0..100000 && size in 1..50) { "검색 범위를 확인해 주세요." }
         val result = memberships.searchPassMembers(crewId, query.trim(), PageRequest.of(page, size))
-        if (result.isEmpty) return Directory(emptyList(), result.totalElements, page, size)
+        val paygFee = access.paygNightFee(crewId)
+        if (result.isEmpty) return Directory(emptyList(), result.totalElements, page, size, paygFee)
         val memberIds = result.content.map { it.id!! }
         val accountIds = result.content.map { it.account.id!! }
         val names = profiles.findByAccountIdIn(accountIds).associateBy { it.accountId }
@@ -43,12 +44,13 @@ class SeasonPassManagementService(
             val committed = counts?.committed ?: 0L
             val completed = counts?.completed ?: 0L
             val summary = pass?.let { SeasonPassService.Summary(true, it.name, it.startsOn, it.endsOn, it.totalNights,
-                completed, committed - completed, it.totalNights?.let { limit -> maxOf(0L, limit - committed) }) }
+                completed, committed - completed, it.totalNights?.let { limit -> maxOf(0L, limit - committed) },
+                it.passType, if (it.passType == com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPassType.PAYG) paygFee else it.perNightFeeKrw, paygFee) }
                 ?: SeasonPassService.Summary(false)
             MemberRow(member.account.id!!, names[member.account.id]?.displayName ?: "이름 미등록",
                 names[member.account.id]?.studentNumber, member.role.name, summary, completedTotals[member.account.id] ?: 0L)
         }
-        return Directory(rows, result.totalElements, page, size)
+        return Directory(rows, result.totalElements, page, size, paygFee)
     }
 
     @Transactional(readOnly = true)
@@ -72,7 +74,7 @@ class SeasonPassManagementService(
         return accountIds.size
     }
     data class MemberRow(val accountId: Long, val name: String, val studentNumber: String?, val role: String, val pass: SeasonPassService.Summary, val completedNights: Long)
-    data class Directory(val items: List<MemberRow>, val total: Long, val page: Int, val size: Int)
+    data class Directory(val items: List<MemberRow>, val total: Long, val page: Int, val size: Int, val paygPerNightFeeKrw: Int = 0)
     data class HistoryItem(val reservationId: Long, val date: LocalDate, val status: String, val completed: Boolean)
     data class HistoryPage(val items: List<HistoryItem>, val total: Long, val page: Int, val size: Int)
 }

@@ -17,6 +17,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
+import com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.DayOfWeek
@@ -30,7 +31,8 @@ class CrewAdminService(
     private val schoolRepository: SchoolRepository,
     private val crewRepository: CoreCrewRepository,
     private val membershipRepository: CrewMembershipRepository,
-    private val schoolManagementDeveloperAccess: SchoolManagementDeveloperAccess
+    private val schoolManagementDeveloperAccess: SchoolManagementDeveloperAccess,
+    private val initialPasses: InitialSeasonPassService
 ) {
 
     @Transactional(readOnly = true)
@@ -109,15 +111,15 @@ class CrewAdminService(
                 profileImageUrl = blankToNull(command.profileImageUrl)
             )
         )
-        membershipRepository.save(
-            CrewMembership(
-                account = requester,
-                crew = crew,
-                role = CrewRole.CREW_CAPTAIN,
-                status = CrewMembershipStatus.ACTIVE,
-                joinedAt = LocalDateTime.now()
-            ).apply { updateManagerAccess(true) }
-        )
+        val joinedMembership = CrewMembership(
+            account = requester,
+            crew = crew,
+            role = CrewRole.CREW_CAPTAIN,
+            status = CrewMembershipStatus.ACTIVE,
+            joinedAt = LocalDateTime.now()
+        ).apply { updateManagerAccess(true) }
+        membershipRepository.save(joinedMembership)
+        initialPasses.assign(joinedMembership, accountId)
         return crew
     }
 
@@ -138,15 +140,15 @@ class CrewAdminService(
             }
 
             crew.approve(reviewer, LocalDateTime.now(), command.note)
-            membershipRepository.save(
-                CrewMembership(
-                    account = requester,
-                    crew = crew,
-                    role = CrewRole.CREW_CAPTAIN,
-                    status = CrewMembershipStatus.ACTIVE,
-                    joinedAt = LocalDateTime.now()
-                ).apply { updateManagerAccess(true) }
-            )
+            val joinedMembership = CrewMembership(
+                account = requester,
+                crew = crew,
+                role = CrewRole.CREW_CAPTAIN,
+                status = CrewMembershipStatus.ACTIVE,
+                joinedAt = LocalDateTime.now()
+            ).apply { updateManagerAccess(true) }
+            membershipRepository.save(joinedMembership)
+            initialPasses.assign(joinedMembership, reviewerAccountId)
         } else {
             crew.reject(reviewer, LocalDateTime.now(), command.note)
         }

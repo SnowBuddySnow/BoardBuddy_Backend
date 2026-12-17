@@ -23,6 +23,7 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import org.springframework.data.domain.PageRequest
 import org.springframework.dao.DataIntegrityViolationException
 import org.slf4j.LoggerFactory
+import com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -39,7 +40,9 @@ class UserAdminService(
     private val developerAccess: SchoolManagementDeveloperAccess,
     private val schoolRepository: SchoolRepository,
     private val applicationRepository: MembershipApplicationRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val crews: com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository,
+    private val initialPasses: InitialSeasonPassService
 ) {
 
     @Transactional(readOnly = true)
@@ -134,6 +137,7 @@ class UserAdminService(
         role: CrewRole
     ): UserAdminSummary {
         requireDeveloper(developerAccountId)
+        crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         val target = accountRepository.findById(targetAccountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val membership = activeMembership(targetAccountId, crewId)
@@ -196,15 +200,15 @@ class UserAdminService(
             "이미 가입된 크루가 있는 회원입니다."
         }
         val now = LocalDateTime.now(clock)
-        membershipRepository.save(
-            CrewMembership(
-                account = target,
-                crew = application.crew,
-                role = CrewRole.CREW_MEMBER,
-                status = CrewMembershipStatus.ACTIVE,
-                joinedAt = now
-            )
+        val joinedMembership = CrewMembership(
+            account = target,
+            crew = application.crew,
+            role = CrewRole.CREW_MEMBER,
+            status = CrewMembershipStatus.ACTIVE,
+            joinedAt = now
         )
+        membershipRepository.save(joinedMembership)
+        initialPasses.assign(joinedMembership, developerAccountId)
         application.approveByDeveloper(now)
         logger.info("Developer crew approval: developerAccountId={}, targetAccountId={}, applicationId={}, crewId={}",
             developerAccountId, targetAccountId, applicationId, application.crew.id)

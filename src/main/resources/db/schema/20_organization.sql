@@ -125,6 +125,9 @@ CREATE TABLE `season_houses` (
   `cancel_cutoff_day_offset` int NOT NULL DEFAULT '0',
   `cancel_cutoff_time_kst` time NOT NULL DEFAULT '04:00:00',
   `guest_daily_capacity` int DEFAULT NULL,
+  `late_application_enabled` tinyint(1) NOT NULL DEFAULT '0',
+  `late_application_approval_mode` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'AUTO_APPROVE',
+  `late_application_same_day_blocked` tinyint(1) NOT NULL DEFAULT '0',
   `version` bigint NOT NULL DEFAULT '0',
   `updated_by_account_id` bigint DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -141,7 +144,8 @@ CREATE TABLE `season_houses` (
   CONSTRAINT `chk_sh_cancel_mode` CHECK (`cancel_cutoff_mode` IN ('STAY_DATE','PREVIOUS_WEEK','BOOKING_PERIOD')),
   CONSTRAINT `chk_sh_cancel_day` CHECK (`cancel_cutoff_day_of_week` IN ('SUNDAY','MONDAY','TUESDAY','WEDNESDAY','THURSDAY','FRIDAY','SATURDAY')),
   CONSTRAINT `chk_sh_cancel_offset` CHECK (`cancel_cutoff_day_offset` BETWEEN -7 AND 1),
-  CONSTRAINT `chk_sh_guest_cap` CHECK (`guest_daily_capacity` IS NULL OR (`guest_daily_capacity` >= 0 AND `guest_daily_capacity` <= `daily_capacity`))
+  CONSTRAINT `chk_sh_guest_cap` CHECK (`guest_daily_capacity` IS NULL OR (`guest_daily_capacity` >= 0 AND `guest_daily_capacity` <= `daily_capacity`)),
+  CONSTRAINT `chk_sh_late_approval_mode` CHECK (`late_application_approval_mode` IN ('AUTO_APPROVE','MANAGER_APPROVAL'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `season_house_crews` (
   `id` bigint NOT NULL AUTO_INCREMENT,
@@ -156,6 +160,7 @@ CREATE TABLE `season_house_crews` (
   `guest_enabled` tinyint(1) NOT NULL DEFAULT '1',
   `guest_approval_mode` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'INVITE_REQUIRED',
   `guest_per_night_fee_krw` int NOT NULL DEFAULT '0',
+  `payg_per_night_fee_krw` int NOT NULL DEFAULT '0',
   `joined_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `left_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -172,7 +177,8 @@ CREATE TABLE `season_house_crews` (
   CONSTRAINT `chk_shc_guaranteed` CHECK (`guaranteed_capacity` >= 0),
   CONSTRAINT `chk_shc_badge_color` CHECK (`badge_color` IN ('BLUE','EMERALD','AMBER','VIOLET','ROSE','SLATE')),
   CONSTRAINT `chk_shc_guest_mode` CHECK (`guest_approval_mode` IN ('INVITE_REQUIRED','INVITE_WITH_MANAGER_APPROVAL','OPEN_LINK')),
-  CONSTRAINT `chk_shc_guest_fee` CHECK (`guest_per_night_fee_krw` >= 0)
+  CONSTRAINT `chk_shc_guest_fee` CHECK (`guest_per_night_fee_krw` >= 0),
+  CONSTRAINT `chk_shc_payg_fee` CHECK (`payg_per_night_fee_krw` >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `season_house_invitations` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,

@@ -28,7 +28,9 @@ data class ReservationDayView(
     val bookable: Boolean = false,
     val cancellable: Boolean? = null,
     val opensAt: LocalDateTime? = null,
-    val unavailableReason: String? = null
+    val unavailableReason: String? = null,
+    /** REGULAR, LATE_AUTO or LATE_REVIEW while bookable. */
+    val bookingMode: String? = null
 ) {
     companion object {
         fun from(
@@ -115,6 +117,7 @@ data class ReservationDayView(
         val waitlistPosition: Int?,
         val waitlistReason: WaitlistReason? = null,
         val quotaOverridden: Boolean = false,
+        val lateApplication: Boolean = false,
         val paymentStatus: PaymentStatus?,
         val managerMemo: String?,
         val memberRole: String? = null,
@@ -160,6 +163,7 @@ data class ReservationDayView(
                     waitlistPosition = booking.waitlistPosition,
                     waitlistReason = booking.waitlistReason,
                     quotaOverridden = booking.quotaOverridden,
+                    lateApplication = booking.lateApplication,
                     paymentStatus = if (includeManagementDetails) paymentStatus else null,
                     managerMemo = if (includeManagementDetails) booking.managerMemo else null,
                     teachingRequested = booking.teachingRequested,
@@ -182,5 +186,6 @@ data class ReservationDayAvailability(
     val date: java.time.LocalDate,
     val bookable: Boolean,
     val opensAt: java.time.LocalDateTime?,
-    val unavailableReason: String?
+    val unavailableReason: String?,
+    val bookingMode: String? = null
 )
