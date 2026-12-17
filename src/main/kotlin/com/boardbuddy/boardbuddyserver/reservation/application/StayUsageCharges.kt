@@ -26,22 +26,34 @@ class StayUsageCharges(
         if (!booking.isConfirmed()) return
         val id = booking.id ?: return
         if (charges.findByReservationId(id).isPresent) return
-        val crewLink = link ?: houseCrews.findByCrewIdAndStatus(booking.bookingCrew.id!!, SeasonHouseCrewStatus.ACTIVE).orElse(null)
-        val payg = booking.memberSeasonPass?.passType == SeasonPassType.PAYG
-        val fee = when {
-            booking.guest != null -> crewLink?.guestPerNightFeeKrw ?: 0
-            payg -> crewLink?.paygPerNightFeeKrw ?: 0
-            else -> booking.memberSeasonPass?.perNightFeeKrw ?: 0
-        }
-        if (fee > 0 || payg) {
-            charges.save(
-                StayCharge(
-                    chargeKind = StayChargeKind.STAY_USAGE_FEE,
-                    reservation = booking,
-                    amountKrw = fee,
-                    paymentStatus = StayChargeStatus.UNPAID
-                )
+        val fee = feeFor(booking, link) ?: return
+        charges.save(
+            StayCharge(
+                chargeKind = StayChargeKind.STAY_USAGE_FEE,
+                reservation = booking,
+                amountKrw = fee,
+                paymentStatus = StayChargeStatus.UNPAID
             )
+        )
+    }
+
+    /**
+     * Settles a booking that has just been confirmed (promotion or approval). An UNPAID charge left
+     * from before confirmation (bookings made before charges followed confirmation) is recalculated
+     * under the current pass and fee, or removed when nothing is owed. Paid, waived and refunded
+     * settlements are kept as they are.
+     */
+    fun settleOnConfirmation(booking: ReservationBooking, link: SeasonHouseCrew? = null) {
+        if (!booking.isConfirmed()) return
+        val id = booking.id ?: return
+        val existing = charges.findByReservationId(id).orElse(null)
+        if (existing == null) return ensureForConfirmed(booking, link)
+        if (existing.paymentStatus != StayChargeStatus.UNPAID) return
+        val fee = feeFor(booking, link)
+        if (fee == null) charges.delete(existing)
+        else if (existing.amountKrw != fee) {
+            existing.amountKrw = fee
+            charges.save(existing)
         }
     }
 
@@ -52,6 +64,18 @@ class StayUsageCharges(
             passes.findActivePassForDate(booking.bookingCrew.id!!, participant.id!!, booking.reservationDay.reservationDate)
                 ?.let { booking.memberSeasonPass = it }
         }
-        ensureForConfirmed(booking)
+        settleOnConfirmation(booking)
+    }
+
+    /** The per-night fee owed for a confirmed stay, or null when there is nothing to collect. */
+    private fun feeFor(booking: ReservationBooking, link: SeasonHouseCrew?): Int? {
+        val crewLink = link ?: houseCrews.findByCrewIdAndStatus(booking.bookingCrew.id!!, SeasonHouseCrewStatus.ACTIVE).orElse(null)
+        val payg = booking.memberSeasonPass?.passType == SeasonPassType.PAYG
+        val fee = when {
+            booking.guest != null -> crewLink?.guestPerNightFeeKrw ?: 0
+            payg -> crewLink?.paygPerNightFeeKrw ?: 0
+            else -> booking.memberSeasonPass?.perNightFeeKrw ?: 0
+        }
+        return if (fee > 0 || payg) fee else null
     }
 }

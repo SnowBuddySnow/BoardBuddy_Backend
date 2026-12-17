@@ -11,7 +11,11 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
+import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.SeasonPass
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayCharge
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeKind
+import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.SeasonPassRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
@@ -47,6 +51,7 @@ class StayChargeTimingIntegrationTest {
     @Autowired lateinit var charges: StayChargeRepository
     @Autowired lateinit var tx: TransactionTemplate
     @Autowired lateinit var jdbc: JdbcTemplate
+    @Autowired lateinit var matrix: SeasonHouseMatrixService
 
     private val today: LocalDate get() = LocalDate.now(ZoneId.of("Asia/Seoul"))
 
@@ -144,5 +149,63 @@ class StayChargeTimingIntegrationTest {
         assertThatThrownBy { service.approveWaitingBooking(f.manager.id!!, f.crew.id!!, waiting.reservationId!!, allowCapacityOverride = true) }
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThat(rows.findById(waiting.reservationId!!).orElseThrow().status).isEqualTo(ReservationStatus.WAITING)
+    }
+
+    /** An unpaid row left on a waiting booking by the earlier build. */
+    private fun oldDebt(reservationId: Long, amount: Int) = charges.saveAndFlush(
+        StayCharge(
+            chargeKind = StayChargeKind.STAY_USAGE_FEE, reservation = rows.findById(reservationId).orElseThrow(),
+            amountKrw = amount, paymentStatus = StayChargeStatus.UNPAID
+        )
+    )
+
+    @Test
+    fun anUnpaidRowLeftOnAWaiterIsRecalculatedOrDroppedOnPromotion() {
+        val payg = fixture()
+        val first = reserve(payg, payg.first)
+        val waiting = reserve(payg, payg.second)
+        oldDebt(waiting.reservationId!!, 5000)
+        assertThat(charges.countUnpaidStayCharges(payg.crew.id!!, null)).isEqualTo(1)
+        jdbc.update(
+            "UPDATE member_season_passes p JOIN crew_memberships m ON m.id = p.membership_id SET p.pass_type = 'PAYG' WHERE m.account_id = ?",
+            payg.second.id
+        )
+        jdbc.update("UPDATE season_house_crews SET payg_per_night_fee_krw = 7000 WHERE crew_id = ?", payg.crew.id)
+        service.cancelReservation(payg.first.id!!, payg.crew.id!!, first.reservationId!!)
+        assertThat(charges.findAllByReservationIdIn(listOf(waiting.reservationId!!)).map { it.amountKrw }).containsExactly(7000)
+
+        val free = fixture()
+        val taken = reserve(free, free.first)
+        val waiter = reserve(free, free.second)
+        oldDebt(waiter.reservationId!!, 7000)
+        jdbc.update(
+            "UPDATE member_season_passes p JOIN crew_memberships m ON m.id = p.membership_id SET p.per_night_fee_krw = 0 WHERE m.account_id = ?",
+            free.second.id
+        )
+        service.cancelReservation(free.first.id!!, free.crew.id!!, taken.reservationId!!)
+        assertThat(rows.findById(waiter.reservationId!!).orElseThrow().status).isEqualTo(ReservationStatus.CONFIRMED)
+        assertThat(chargeOf(waiter.reservationId!!)).isNull()
+    }
+
+    @Test
+    fun managersCannotChargeABookingThatHasNoSeat() {
+        val f = fixture()
+        reserve(f, f.first)
+        val waiting = reserve(f, f.second)
+        assertThatThrownBy {
+            service.updateReservationManagementDetails(f.manager.id!!, f.crew.id!!, waiting.reservationId!!, PaymentStatus.UNPAID, null)
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessage(ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE)
+        assertThatThrownBy {
+            matrix.upsertCharge(
+                f.manager.id!!, f.crew.id!!,
+                SeasonHouseMatrixService.UpsertChargeCommand(
+                    chargeKind = StayChargeKind.STAY_USAGE_FEE, reservationId = waiting.reservationId,
+                    amountKrw = 8000, paymentStatus = StayChargeStatus.UNPAID
+                )
+            )
+        }.isInstanceOf(IllegalArgumentException::class.java).hasMessage(ReservationBookingService.UNCONFIRMED_CHARGE_MESSAGE)
+        assertThat(chargeOf(waiting.reservationId!!)).isNull()
+        // A memo alone is still fine on a waiting booking.
+        service.updateReservationManagementDetails(f.manager.id!!, f.crew.id!!, waiting.reservationId!!, null, "대기 메모")
     }
 }
