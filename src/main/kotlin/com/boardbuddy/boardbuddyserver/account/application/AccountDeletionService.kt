@@ -23,13 +23,16 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
 import com.boardbuddy.boardbuddyserver.reservation.application.ReservationCancellationService
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationSchedule
 import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseService
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
-import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+
+private val KST: ZoneId = ZoneId.of("Asia/Seoul")
 
 @Service
 class AccountDeletionService(
@@ -113,7 +116,7 @@ class AccountDeletionService(
     }
 
     /**
-     * Past and completed stays stay on record (used nights, charges, rosters). Upcoming stays the
+     * Past and completed stays, and tonight's stay once its cancellation cutoff has passed, stay on record (used nights, charges, rosters). Upcoming stays the
      * member would have attended go through the shared cancel path, so the seat is offered to the
      * waitlist and unpaid charges are cleared. Guests' own bookings are theirs and are left alone.
      */
@@ -122,8 +125,15 @@ class AccountDeletionService(
             it.participantAccount?.id == accountId && it.isActive() && !it.stayCompleted
         }
         if (own.isEmpty()) return
-        val today = LocalDate.now(clock)
-        val upcoming = own.filter { !it.reservationDay.reservationDate.isBefore(today) }
+        val nowKst = LocalDateTime.ofInstant(clock.instant(), KST)
+        val today = nowKst.toLocalDate()
+        // Tonight's stay is released only while the member could still cancel it themselves; past the
+        // cutoff it has effectively started and stays on record like any other used night.
+        val upcoming = own.filter {
+            val date = it.reservationDay.reservationDate
+            date.isAfter(today) ||
+                (date == today && ReservationSchedule.cancellationAllowed(it.reservationDay.seasonHouse, date, nowKst))
+        }
         upcoming.groupBy { it.reservationDay.id!! }.toSortedMap().forEach { (dayId, bookings) ->
             val day = cancellations.lockDay(dayId)
             val ids = bookings.mapNotNull { booking ->
