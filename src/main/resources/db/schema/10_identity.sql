@@ -32,6 +32,8 @@ CREATE TABLE refresh_sessions (
     account_id BIGINT NOT NULL,
     created_at DATETIME(6) NOT NULL,
     revoked_at DATETIME(6) NULL,
+    -- WEB or NATIVE. Native app sessions roll for longer; existing rows are browser sessions.
+    client_type VARCHAR(16) NOT NULL DEFAULT 'WEB',
     PRIMARY KEY (id),
     KEY idx_refresh_sessions_account (account_id),
     CONSTRAINT fk_refresh_session_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE

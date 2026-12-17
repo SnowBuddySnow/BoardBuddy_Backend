@@ -16,7 +16,23 @@ The browser uses Web Locks where supported to serialize refresh across tabs. A t
 session changed while waiting cancels its stale request instead of replaying an old credential.
 Existing same-tab single-flight and session-revision checks remain in place.
 
+## Native app sessions
+
+The iOS and Android apps send `X-BoardBuddy-Client: native` on every request. A session started
+with that header is stored with `client_type = NATIVE`, and each of its refresh tokens lives
+`boardbuddy.auth.jwt.native-refresh-token-expiration` (default 30 days,
+`JWT_NATIVE_REFRESH_TOKEN_EXPIRATION_MS`). Browser sessions keep `refresh-token-expiration`
+(default 7 days). Rotation stays in the same session, so the lifetime rolls forward from the last
+refresh rather than from sign-in; an idle app signs in again after 30 days. Native apps keep tokens
+in the platform keychain, not in web storage.
+
+The header is deliberately absent from the CORS allow-list, so a browser page cannot request a
+native-length session. Any other or missing value is treated as a browser session.
+
 ## Rollout
+
+`refresh_sessions.client_type` is an additive column with default `WEB`; Atlas adds it in place and
+existing sessions remain browser sessions.
 
 Apply the two additive tables through Atlas before application startup; Hibernate remains
 `ddl-auto=validate`. Never add numbered migrations or database views. Preserve the existing
@@ -30,5 +46,6 @@ Existing HTTP access/refresh response fields remain compatible after a fresh log
 Browser token storage remains JavaScript-accessible for compatibility with all current onboarding
 clients. A future HttpOnly-cookie transition needs coordinated login/profile/phone flows, origin/CSRF
 checks and cross-origin credential tests; rotation alone does not eliminate XSS token exposure.
-Retain consumed hashes at least through their token expiration for replay detection. Operational
+Retain consumed hashes at least through their token expiration (up to 30 days for native
+sessions) for replay detection. Operational
 retention/cleanup must preserve that window and should be planned before high-volume rollout.

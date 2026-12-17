@@ -20,7 +20,8 @@ class FoundationAuthProperties(
     class Jwt(
         var secret: String? = null,
         var accessTokenExpiration: Long = 3_600_000L,
-        var refreshTokenExpiration: Long = 604_800_000L
+        var refreshTokenExpiration: Long = 604_800_000L,
+        var nativeRefreshTokenExpiration: Long = 2_592_000_000L
     )
 
     class OAuthProvider(
