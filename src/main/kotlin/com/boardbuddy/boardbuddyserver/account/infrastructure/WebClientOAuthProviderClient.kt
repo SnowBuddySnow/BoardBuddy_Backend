@@ -27,7 +27,7 @@ class WebClientOAuthProviderClient(
     ): String {
         return when (provider) {
             SocialLoginProvider.NAVER -> exchangeNaverAuthorizationCode(code, state)
-            SocialLoginProvider.KAKAO -> throw IllegalArgumentException(
+            SocialLoginProvider.KAKAO, SocialLoginProvider.APPLE -> throw IllegalArgumentException(
                 "Authorization code exchange is not supported for provider: $provider"
             )
         }
@@ -37,6 +37,10 @@ class WebClientOAuthProviderClient(
         return when (provider) {
             SocialLoginProvider.KAKAO -> fetchKakaoUserInfo(accessToken)
             SocialLoginProvider.NAVER -> fetchNaverUserInfo(accessToken)
+            // Apple sign-in needs a server nonce: POST /api/auth/social/apple/token.
+            SocialLoginProvider.APPLE -> throw IllegalArgumentException(
+                "Sign in with Apple uses POST /api/auth/social/apple/token"
+            )
         }
     }
 

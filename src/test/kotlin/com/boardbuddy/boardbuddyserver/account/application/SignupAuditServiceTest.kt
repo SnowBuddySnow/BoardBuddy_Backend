@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.mockito.ArgumentCaptor
@@ -22,6 +23,11 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.mockito.Mockito.lenient
+import org.mockito.kotlin.doThrow
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.SimpleTransactionStatus
 import java.util.Optional
 
 @ExtendWith(MockitoExtension::class)
@@ -34,7 +40,14 @@ class SignupAuditServiceTest {
     @Mock lateinit var refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
     @Mock lateinit var jwtService: FoundationJwtService
     @Mock lateinit var developerAccess: SchoolManagementDeveloperAccess
+    @Mock lateinit var accountDeletionService: AccountDeletionService
+    @Mock lateinit var transactionManager: PlatformTransactionManager
     @InjectMocks lateinit var service: SignupAuditService
+
+    @BeforeEach
+    fun runTransactionsInline() {
+        lenient().`when`(transactionManager.getTransaction(any())).thenReturn(SimpleTransactionStatus())
+    }
 
     @Test
     fun developerCreatesIsolatedPendingAccountWithSyntheticPhone() {
@@ -108,5 +121,25 @@ class SignupAuditServiceTest {
         verify(accountProfileRepository).deleteById(42L)
         verify(socialIdentityRepository).deleteAll(listOf(auditIdentity))
         verify(accountRepository).delete(account)
+        verify(accountDeletionService, never()).deleteForFreshSignup(any())
+    }
+
+    @Test
+    fun auditAccountWithActivityHistoryIsWithdrawnInsteadOfDeleted() {
+        val account = Account(id = 42L)
+        val auditIdentity = SocialIdentity(
+            account = account,
+            provider = SocialLoginProvider.KAKAO,
+            providerUserId = "signup-audit:test"
+        )
+        whenever(developerAccess.isDeveloper(7L)).thenReturn(true)
+        whenever(accountRepository.findById(42L)).thenReturn(Optional.of(account))
+        whenever(socialIdentityRepository.findAllByAccountId(42L)).thenReturn(listOf(auditIdentity))
+        whenever(verifiedPhoneIdentityRepository.findByAccountId(42L)).thenReturn(Optional.empty())
+        doThrow(DataIntegrityViolationException("fk_reservation_account")).whenever(accountRepository).flush()
+
+        service.delete(7L, 42L)
+
+        verify(accountDeletionService).deleteForFreshSignup(42L)
     }
 }

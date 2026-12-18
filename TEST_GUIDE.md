@@ -61,6 +61,10 @@ in the Web checkout. From the backend repository, use Node 22 and run:
 BOARD_BUDDY_E2E_WEB_DIR="$(cd ../BoardBuddy_Web && pwd)" ./gradlew integrationTest -PbrowserE2e
 ```
 
+`BOARD_BUDDY_E2E_WEB_DIR` may point at the Web repository root or at its `apps/web` directory;
+the harness uses `apps/web` when the checkout is the pnpm workspace layout. In that layout, run
+`pnpm --filter @boardbuddy/web exec playwright install chromium` instead.
+
 The Web preview uses port 5186. Update the Web revision in `.github/workflows/ci-cd.yml` when
 the frontend and backend compatibility baseline changes.
 

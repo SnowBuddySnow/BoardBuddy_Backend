@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const webDir = resolve(process.argv[2]);
+// Accept either the Web app directory or the repository root of the pnpm workspace (apps/web).
+const webRoot = resolve(process.argv[2]);
+const webDir = existsSync(resolve(webRoot, 'apps/web/package.json')) ? resolve(webRoot, 'apps/web') : webRoot;
 const requireFromWeb = createRequire(resolve(webDir, 'package.json'));
 const { chromium } = requireFromWeb('playwright');
 const fixture = JSON.parse(readFileSync(0, 'utf8'));

@@ -20,6 +20,8 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupInviteLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
+import com.boardbuddy.boardbuddyserver.reservation.application.ReservationCancellationService
+import com.boardbuddy.boardbuddyserver.reservation.application.SeasonHouseService
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -31,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
+import java.time.Clock
 import java.util.Optional
 
 @ExtendWith(MockitoExtension::class)
@@ -51,6 +54,10 @@ class AccountDeletionServiceTest {
     @Mock lateinit var organizerGroupInvitationRepository: EventOrganizerGroupInvitationRepository
     @Mock lateinit var organizerGroupInviteLinkRepository: EventOrganizerGroupInviteLinkRepository
     @Mock lateinit var accountErasureStore: AccountErasureStore
+    @Mock lateinit var cancellations: ReservationCancellationService
+    @Mock lateinit var seasonHouses: SeasonHouseService
+    @Mock lateinit var clock: Clock
+    @Mock lateinit var appleSignInTokens: AppleSignInTokenService
 
     @InjectMocks lateinit var service: AccountDeletionService
 
@@ -95,6 +102,7 @@ class AccountDeletionServiceTest {
         verify(schoolEmailVerificationChallengeRepository).deleteAllByAccountId(42)
         verify(phoneVerificationChallengeRepository).deleteAllByRequestedAccountId(42)
         verify(verifiedPhoneIdentityRepository).deleteByAccountId(42)
+        verify(appleSignInTokens).revokeOnErasure(42)
         verify(socialIdentityRepository).deleteAllByAccountId(42)
         verify(accountProfileRepository).deleteById(42)
     }

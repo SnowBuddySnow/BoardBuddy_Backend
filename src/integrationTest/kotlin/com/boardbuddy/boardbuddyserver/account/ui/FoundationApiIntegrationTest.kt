@@ -134,6 +134,20 @@ class FoundationApiIntegrationTest {
     }
 
     @Test
+    fun appConfigIsPublicAndImposesNoUpdateUntilVersionsAreConfigured() {
+        mockMvc.perform(get("/api/app-config"))
+            .andExpect(status().isOk)
+            .andExpect(header().string("Cache-Control", "max-age=60, public"))
+            .andExpect(jsonPath("$.data.ios.minimumVersion").doesNotExist())
+            .andExpect(jsonPath("$.data.android.minimumVersion").doesNotExist())
+            .andExpect(jsonPath("$.data.maintenance.active").value(false))
+
+        // A stale or invalid token left on the device must not block the release policy.
+        mockMvc.perform(get("/api/app-config").header("Authorization", "Bearer not-a-valid-token"))
+            .andExpect(status().isOk)
+    }
+
+    @Test
     fun actuatorInfoExposesTheDeployedRevision() {
         mockMvc.perform(get("/actuator/info"))
             .andExpect(status().isOk)

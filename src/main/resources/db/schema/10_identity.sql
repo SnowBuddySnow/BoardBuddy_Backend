@@ -64,7 +64,7 @@ CREATE TABLE `social_identities` (
   UNIQUE KEY `uq_social_identities_account_provider` (`account_id`,`provider`),
   KEY `idx_social_identities_account` (`account_id`),
   CONSTRAINT `fk_social_identities_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
-  CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER')))
+  CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER',_utf8mb4'APPLE')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE verified_phone_identities (
     id BIGINT NOT NULL AUTO_INCREMENT,
@@ -102,6 +102,28 @@ CREATE TABLE phone_verification_challenges (
         (purpose = 'ACCOUNT_SIGNUP' AND requested_account_id IS NOT NULL)
         OR purpose = 'GUEST_SEASON_BOOKING'
     )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Sign in with Apple nonces that were already used. A nonce is issued statelessly (HMAC-signed, ten
+-- minutes) and recorded here only when an identity token bound to it is accepted, so the same token
+-- cannot be replayed to open a second session. Expired rows are removed on the next sign-in.
+CREATE TABLE apple_sign_in_used_nonces (
+    nonce_hash CHAR(64) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (nonce_hash),
+    KEY idx_apple_sign_in_used_nonces_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Apple refresh tokens, one per account and client ID (iOS bundle ID or web Services ID). They are
+-- kept only so account deletion can revoke the Apple authorization; using one needs the private key
+-- that signs the client secret, which is not stored in the database.
+CREATE TABLE apple_sign_in_tokens (
+    account_id BIGINT NOT NULL,
+    client_id VARCHAR(255) NOT NULL,
+    refresh_token VARCHAR(512) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (account_id, client_id),
+    CONSTRAINT fk_apple_sign_in_tokens_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- One-time codes that hand a sign-in finished on the Web (Kakao, Naver, signup) to the native app.

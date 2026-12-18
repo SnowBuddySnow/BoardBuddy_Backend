@@ -9,7 +9,8 @@ class FoundationAuthProperties(
     var jwt: Jwt = Jwt(),
     var phoneVerification: PhoneVerification = PhoneVerification(),
     var schoolEmailVerification: SchoolEmailVerification = SchoolEmailVerification(),
-    var oauth: MutableMap<SocialLoginProvider, OAuthProvider> = EnumMap(SocialLoginProvider::class.java)
+    var oauth: MutableMap<SocialLoginProvider, OAuthProvider> = EnumMap(SocialLoginProvider::class.java),
+    var apple: Apple = Apple()
 ) {
 
     fun requireProvider(provider: SocialLoginProvider): OAuthProvider {
@@ -31,6 +32,28 @@ class FoundationAuthProperties(
         var tokenUri: String? = null,
         var userInfoUri: String? = null
     )
+
+    /**
+     * Sign in with Apple. Disabled while [audiences] is empty; the `apple-sign-in` flag also has to be on.
+     *
+     * [teamId], [keyId] and [privateKey] (a Sign in with Apple key, PKCS#8 PEM) sign the client secret
+     * used to exchange authorization codes and to revoke tokens when an account is deleted, as App
+     * Store guideline 5.1.1(v) requires. Production refuses to start with audiences but without them.
+     */
+    class Apple(
+        /** Accepted `aud` values: the iOS bundle ID and, for web, the Services ID. */
+        var audiences: List<String> = emptyList(),
+        var issuer: String = "https://appleid.apple.com",
+        var jwksUri: String = "https://appleid.apple.com/auth/keys",
+        var tokenUri: String = "https://appleid.apple.com/auth/token",
+        var revokeUri: String = "https://appleid.apple.com/auth/revoke",
+        var teamId: String? = null,
+        var keyId: String? = null,
+        var privateKey: String? = null
+    ) {
+        val isEnabled: Boolean get() = audiences.any { it.isNotBlank() }
+        val canRevoke: Boolean get() = !teamId.isNullOrBlank() && !keyId.isNullOrBlank() && !privateKey.isNullOrBlank()
+    }
 
     class PhoneVerification(
         var isRequired: Boolean = true,

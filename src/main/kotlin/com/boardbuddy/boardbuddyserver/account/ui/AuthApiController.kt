@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.account.application.AppleSignInNonceService
 import com.boardbuddy.boardbuddyserver.account.application.OAuthAccountService
 import com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
@@ -11,6 +12,8 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -20,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
 import java.util.Locale
 
 @RestController
@@ -29,7 +33,9 @@ class AuthApiController(
     private val jwtService: FoundationJwtService,
     private val accountRepository: AccountRepository,
     private val refreshTokenService: RefreshTokenService,
-    private val authProperties: FoundationAuthProperties
+    private val authProperties: FoundationAuthProperties,
+    private val appleNonces: AppleSignInNonceService,
+    private val flags: FeatureFlags
 ) {
 
     @GetMapping("/social/{provider}/config")
@@ -37,6 +43,19 @@ class AuthApiController(
         @PathVariable provider: String
     ): ResponseEntity<ApiResponse<OAuthProviderConfigResponse>> {
         val parsedProvider = parseProvider(provider)
+        if (parsedProvider == SocialLoginProvider.APPLE) {
+            return ResponseEntity.ok().header("Cache-Control", "no-store").body(
+                ApiResponse.success(
+                    200,
+                    "OAuth provider config",
+                    OAuthProviderConfigResponse(
+                        SocialLoginProvider.APPLE,
+                        authProperties.apple.isEnabled && flags.isEnabled(ReleaseFlags.APPLE_SIGN_IN),
+                        null
+                    )
+                )
+            )
+        }
         val clientId = authProperties.oauth[parsedProvider]?.clientId?.trim()?.takeIf(::isConfiguredClientId)
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(
             ApiResponse.success(
@@ -58,6 +77,27 @@ class AuthApiController(
     ): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
         val result = oauthAccountService.login(parseProvider(provider), extractBearerToken(authorization))
         return buildLoginResponse(result)
+    }
+
+    /** A one-time nonce for the next Apple sign-in. 404 while the `apple-sign-in` flag is off. */
+    @PostMapping("/social/apple/nonce")
+    fun appleNonce(): ResponseEntity<ApiResponse<AppleNonceResponse>> {
+        flags.requireEnabled(ReleaseFlags.APPLE_SIGN_IN)
+        val issued = appleNonces.issue()
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(
+            ApiResponse.success(200, "Apple sign-in nonce issued", AppleNonceResponse(issued.nonce, issued.expiresAt))
+        )
+    }
+
+    /**
+     * Sign in with Apple: the identity token, the nonce it was requested with, the authorization code,
+     * and, from the web, the redirect URI the code was issued for.
+     */
+    @PostMapping("/social/apple/token")
+    fun loginWithApple(@RequestBody request: AppleLoginRequest): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
+        val identityToken = request.identityToken?.trim().orEmpty()
+        if (identityToken.isEmpty()) throw IllegalArgumentException("Apple identity token is required")
+        return buildLoginResponse(oauthAccountService.loginWithApple(identityToken, request.nonce, request.authorizationCode, request.redirectUri))
     }
 
     @PostMapping("/social/{provider}/code")
@@ -143,6 +183,15 @@ class AuthApiController(
     data class OAuthCodeLoginRequest(
         val code: String? = null,
         val state: String? = null,
+        val redirectUri: String? = null
+    )
+
+    data class AppleNonceResponse(val nonce: String, val expiresAt: Instant)
+
+    data class AppleLoginRequest(
+        val identityToken: String? = null,
+        val nonce: String? = null,
+        val authorizationCode: String? = null,
         val redirectUri: String? = null
     )
 

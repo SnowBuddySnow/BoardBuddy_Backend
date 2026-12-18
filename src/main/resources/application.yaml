@@ -81,6 +81,19 @@ boardbuddy:
     revision: ${APP_REVISION:local}
   web:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  # Native app release policy served by GET /api/app-config. Empty versions impose no update.
+  mobile:
+    ios:
+      minimum-version: ${MOBILE_IOS_MINIMUM_VERSION:}
+      latest-version: ${MOBILE_IOS_LATEST_VERSION:}
+      store-url: ${MOBILE_IOS_STORE_URL:}
+    android:
+      minimum-version: ${MOBILE_ANDROID_MINIMUM_VERSION:}
+      latest-version: ${MOBILE_ANDROID_LATEST_VERSION:}
+      store-url: ${MOBILE_ANDROID_STORE_URL:}
+    maintenance:
+      active: ${MOBILE_MAINTENANCE_ACTIVE:false}
+      message: ${MOBILE_MAINTENANCE_MESSAGE:}
   school-management:
     # Leave empty outside the developer's environment: nobody can add schools.
     # Production must explicitly set SCHOOL_MANAGEMENT_DEVELOPER_ACCOUNT_IDS (for example: "42").
@@ -132,6 +145,14 @@ boardbuddy:
         redirect-uri: ${NAVER_REDIRECT_URI:http://localhost:8080/api/auth/naver/callback}
         token-uri: ${NAVER_TOKEN_URI:https://nid.naver.com/oauth2.0/token}
         user-info-uri: ${NAVER_USER_INFO_URI:https://openapi.naver.com/v1/nid/me}
+    # Sign in with Apple stays disabled until APPLE_SIGN_IN_AUDIENCES lists the iOS bundle ID
+    # (and the web Services ID, if any), comma separated.
+    # APPLE_PRIVATE_KEY is the .p8 key text; newlines may be written as \n.
+    apple:
+      audiences: ${APPLE_SIGN_IN_AUDIENCES:}
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key: ${APPLE_PRIVATE_KEY:}
 
 management:
   endpoints:

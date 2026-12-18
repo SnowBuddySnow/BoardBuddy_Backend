@@ -51,6 +51,8 @@ interface CrewMembershipRepository : JpaRepository<CrewMembership, Long> {
 
     fun findByAccountAndStatus(account: Account, status: CrewMembershipStatus): Optional<CrewMembership>
 
+    fun existsByAccountIdAndStatus(accountId: Long, status: CrewMembershipStatus): Boolean
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select membership from CrewMembership membership where membership.account = :account and membership.status = :status")
     fun findForCrewJoin(
