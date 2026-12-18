@@ -198,7 +198,12 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.9.0 --activate
           pnpm install --frozen-lockfile
-          pnpm exec playwright install --with-deps chromium
+          # The Web repository became a pnpm workspace (Web #204); Playwright then lives in apps/web.
+          if [ -f apps/web/package.json ]; then
+            pnpm --filter @boardbuddy/web exec playwright install --with-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
       - name: Verify event, crew invitation, and reservation journeys against MySQL
         env:
           BOARD_BUDDY_E2E_WEB_DIR: ${{ github.workspace }}/.ci-web
