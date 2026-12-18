@@ -61,6 +61,19 @@ class OAuthAccountServiceTest {
     @MockitoBean
     private lateinit var accountDeletionService: AccountDeletionService
 
+    // Apple sign-in has its own integration test; these collaborators are not used here.
+    @MockitoBean
+    private lateinit var appleVerifier: com.boardbuddy.boardbuddyserver.account.infrastructure.AppleIdentityTokenVerifier
+
+    @MockitoBean
+    private lateinit var appleNonces: AppleSignInNonceService
+
+    @MockitoBean
+    private lateinit var appleTokens: AppleSignInTokenService
+
+    @MockitoBean
+    private lateinit var featureFlags: com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+
     @Test
     fun firstOAuthLoginCreatesAccountAndSocialIdentity() {
         val result = oauthAccountService.login(SocialLoginProvider.KAKAO, "kakao-token-1")
