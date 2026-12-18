@@ -9,7 +9,8 @@ does not maintain Atlas or Flyway versioned migration files.
 
 Atlas loads `src/main/resources/db/schema` in lexical order:
 
-- `10_identity.sql`: accounts, social identities, verified phones, and verification challenges.
+- `10_identity.sql`: accounts, social identities, verified phones, verification challenges, and
+  one-time codes that hand a Web sign-in to the native app (`native_login_handoffs`).
 - `20_organization.sql`: schools, crews, profiles, permissions, memberships, and applications.
 - `30_events.sql`: organizer groups, events, consent, participants, attendance, and trust controls.
 - `40_reservations.sql`: guests, reservation days, and reservation bookings.

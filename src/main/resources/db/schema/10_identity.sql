@@ -103,3 +103,17 @@ CREATE TABLE phone_verification_challenges (
         OR purpose = 'GUEST_SEASON_BOOKING'
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One-time codes that hand a sign-in finished on the Web (Kakao, Naver, signup) to the native app.
+-- The app sends only the SHA-256 of a secret verifier (PKCE S256) when it opens the browser and the
+-- verifier itself when it redeems, so an app that intercepts the redirect cannot use the code.
+CREATE TABLE native_login_handoffs (
+    code_hash CHAR(64) NOT NULL,
+    account_id BIGINT NOT NULL,
+    code_challenge VARCHAR(64) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    consumed_at DATETIME(6) NULL,
+    PRIMARY KEY (code_hash),
+    KEY idx_native_login_handoffs_expiry (expires_at),
+    CONSTRAINT fk_native_login_handoffs_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
