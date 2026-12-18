@@ -48,6 +48,15 @@ class ExpandBaselineTest(unittest.TestCase):
         self.assertIn("CONSTRAINT `chk_shp_window_version` CHECK (`window_count_version` IN (1,2))", policy)
         self.assertEqual(policy, policy_table(HERE / 'legacy-schema'))
 
+    def test_social_identity_provider_constraint_is_widened_only_at_contract(self):
+        output = self.temporary / 'out-identity'
+        expand.generate(self.legacy(True), REPO / 'src/main/resources/db/schema', output)
+        name = 'chk_social_identities_provider'
+        pattern = r"  CONSTRAINT `" + name + r"` CHECK [^\n]+"
+        retained = re.search(pattern, (output / '10_identity.sql').read_text()).group()
+        self.assertEqual(retained, re.search(pattern, (HERE / 'legacy-schema/10_identity.sql').read_text()).group())
+        self.assertIn("'APPLE'", re.search(pattern, (REPO / 'src/main/resources/db/schema/10_identity.sql').read_text()).group())
+
     def test_unrecognised_policy_declaration_is_rejected(self):
         with self.assertRaises(ValueError):
             expand.with_window_count_version('CREATE TABLE `season_house_policies` (\n  `crew_id` bigint NOT NULL\n) ENGINE=InnoDB;')

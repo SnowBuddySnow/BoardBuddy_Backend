@@ -53,7 +53,8 @@ class AccountDeletionService(
     private val accountErasureStore: AccountErasureStore,
     private val cancellations: ReservationCancellationService,
     private val seasonHouses: SeasonHouseService,
-    private val clock: Clock
+    private val clock: Clock,
+    private val appleSignInTokens: AppleSignInTokenService
 ) {
 
     @Transactional
@@ -107,6 +108,8 @@ class AccountDeletionService(
         schoolEmailVerificationChallengeRepository.deleteAllByAccountId(accountId)
         phoneVerificationChallengeRepository.deleteAllByRequestedAccountId(accountId)
         verifiedPhoneIdentityRepository.deleteByAccountId(accountId)
+        // Apple is told after the deletion commits (App Store guideline 5.1.1(v)).
+        appleSignInTokens.revokeOnErasure(accountId)
         socialIdentityRepository.deleteAllByAccountId(accountId)
         if (accountProfileRepository.existsById(accountId)) {
             accountProfileRepository.deleteById(accountId)

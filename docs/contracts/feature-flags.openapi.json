@@ -38,11 +38,15 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
+              "apple-sign-in",
               "cleaning-draw",
               "season-guest-self-booking",
               "season-late-application"
             ],
             "properties": {
+              "apple-sign-in": {
+                "type": "boolean"
+              },
               "cleaning-draw": {
                 "type": "boolean"
               },

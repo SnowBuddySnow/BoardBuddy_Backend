@@ -2,8 +2,12 @@ package com.boardbuddy.boardbuddyserver.account.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleIdentityTokenVerifier
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthLoginResult
 import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderClient
+import com.boardbuddy.boardbuddyserver.account.infrastructure.OAuthProviderUserInfo
+import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import org.springframework.stereotype.Service
 
 @Service
@@ -12,7 +16,11 @@ class OAuthAccountService(
     private val accountService: AccountService,
     private val accountDeletionService: AccountDeletionService,
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
-    private val jwtService: FoundationJwtService
+    private val jwtService: FoundationJwtService,
+    private val appleVerifier: AppleIdentityTokenVerifier,
+    private val appleNonces: AppleSignInNonceService,
+    private val appleTokens: AppleSignInTokenService,
+    private val flags: FeatureFlags
 ) {
 
     fun loginWithAuthorizationCode(
@@ -26,7 +34,25 @@ class OAuthAccountService(
     }
 
     fun login(provider: SocialLoginProvider, providerAccessToken: String): OAuthLoginResult {
-        val userInfo = oauthProviderClient.fetchUserInfo(provider, providerAccessToken)
+        require(provider != SocialLoginProvider.APPLE) { "Sign in with Apple uses POST /api/auth/social/apple/token" }
+        return loginAs(provider, oauthProviderClient.fetchUserInfo(provider, providerAccessToken))
+    }
+
+    /**
+     * Sign in with Apple. The identity token must carry a nonce this server issued, which is then used
+     * up, so a captured token cannot open another session. The optional authorization code is exchanged
+     * for the refresh token that account deletion revokes.
+     */
+    fun loginWithApple(identityToken: String, nonce: String?, authorizationCode: String?, redirectUri: String? = null): OAuthLoginResult {
+        flags.requireEnabled(ReleaseFlags.APPLE_SIGN_IN)
+        val identity = appleVerifier.verifyIdentity(identityToken)
+        appleNonces.consume(nonce, identity.nonce)
+        val result = loginAs(SocialLoginProvider.APPLE, identity.user)
+        appleTokens.storeFromAuthorizationCode(result.accountId!!, identity.audience, authorizationCode, redirectUri)
+        return result
+    }
+
+    private fun loginAs(provider: SocialLoginProvider, userInfo: OAuthProviderUserInfo): OAuthLoginResult {
         var account = accountService.registerOrFindSocialAccount(
             SocialAccountCommand(
                 userInfo.provider,

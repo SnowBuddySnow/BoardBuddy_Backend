@@ -72,6 +72,21 @@ class NaverOAuthApiMockMvcTest {
             .andExpect(jsonPath("$.data.provider").value("KAKAO"))
             .andExpect(jsonPath("$.data.enabled").value(false))
             .andExpect(jsonPath("$.data.clientId").doesNotExist())
+
+        mockMvc.perform(get("/api/auth/social/apple/config"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.provider").value("APPLE"))
+            .andExpect(jsonPath("$.data.enabled").value(false))
+            .andExpect(jsonPath("$.data.clientId").doesNotExist())
+    }
+
+    @Test
+    fun appleCannotSignInThroughTheBearerTokenRouteWithoutANonce() {
+        // Apple sign-in must go through /api/auth/social/apple/token so the token is bound to a nonce.
+        mockMvc.perform(
+            post("/api/auth/social/apple").header("Authorization", "Bearer synthetic-apple-identity-token")
+        )
+            .andExpect(status().isBadRequest)
     }
 
     @Test

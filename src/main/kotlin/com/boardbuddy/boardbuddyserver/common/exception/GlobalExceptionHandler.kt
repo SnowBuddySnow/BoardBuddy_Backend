@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.common.exception
 
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleSignInUnavailableException
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationUnavailableException
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
@@ -51,7 +52,11 @@ class GlobalExceptionHandler {
             .body(ApiResponse.error(409, "This resource was changed by another request. Reload it before saving again."))
     }
 
-    @ExceptionHandler(PhoneVerificationUnavailableException::class, SchoolEmailVerificationUnavailableException::class)
+    @ExceptionHandler(
+        PhoneVerificationUnavailableException::class,
+        SchoolEmailVerificationUnavailableException::class,
+        AppleSignInUnavailableException::class
+    )
     fun handleVerificationUnavailable(ex: RuntimeException): ResponseEntity<ApiResponse<Void>> {
         return ResponseEntity.status(503).body(ApiResponse.error(503, ex.message))
     }

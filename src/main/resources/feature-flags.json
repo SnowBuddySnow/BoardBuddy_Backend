@@ -33,6 +33,14 @@
       "owner": "ijake-16",
       "ticket": 142,
       "removeBy": "2027-03-31"
+    },
+    {
+      "key": "apple-sign-in",
+      "kind": "RELEASE",
+      "clientVisible": true,
+      "owner": "ijake-16",
+      "ticket": 158,
+      "removeBy": "2027-06-30"
     }
   ],
   "retired": []

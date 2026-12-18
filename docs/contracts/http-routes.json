@@ -155,6 +155,8 @@
     "POST /api/admin/signup-audits",
     "POST /api/auth/logout",
     "POST /api/auth/refresh",
+    "POST /api/auth/social/apple/nonce",
+    "POST /api/auth/social/apple/token",
     "POST /api/auth/social/{provider}",
     "POST /api/auth/social/{provider}/code",
     "POST /api/crew-invitations/accept",
