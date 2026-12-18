@@ -26,8 +26,8 @@ class FoundationJwtService(private val authProperties: FoundationAuthProperties)
         return generateToken(accountId, "access", authProperties.jwt.accessTokenExpiration)
     }
 
-    fun generateRefreshToken(accountId: Long?): String {
-        return generateToken(accountId, "refresh", authProperties.jwt.refreshTokenExpiration)
+    fun generateRefreshToken(accountId: Long?, expirationMillis: Long = authProperties.jwt.refreshTokenExpiration): String {
+        return generateToken(accountId, "refresh", expirationMillis)
     }
 
     private fun generateToken(accountId: Long?, type: String, expirationMillis: Long): String {

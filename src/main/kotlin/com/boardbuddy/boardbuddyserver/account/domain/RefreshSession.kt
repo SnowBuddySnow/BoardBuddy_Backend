@@ -9,7 +9,9 @@ class RefreshSession(
     @Id @Column(length = 36) var id: String,
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "account_id") var account: Account,
     @Column(name = "created_at", nullable = false) var createdAt: LocalDateTime,
-    @Column(name = "revoked_at") var revokedAt: LocalDateTime? = null
+    @Column(name = "revoked_at") var revokedAt: LocalDateTime? = null,
+    @Enumerated(EnumType.STRING) @Column(name = "client_type", nullable = false, length = 16)
+    var clientType: SessionClient = SessionClient.WEB
 )
 
 @Entity

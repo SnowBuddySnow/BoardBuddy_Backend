@@ -3,12 +3,16 @@ package com.boardbuddy.boardbuddyserver.account.application
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.RefreshSession
 import com.boardbuddy.boardbuddyserver.account.domain.RefreshToken
+import com.boardbuddy.boardbuddyserver.account.domain.SessionClient
+import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.RefreshSessionRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.RefreshTokenRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDateTime
@@ -23,15 +27,22 @@ class RefreshTokenService(
     private val sessions: RefreshSessionRepository,
     private val tokens: RefreshTokenRepository,
     private val jwt: FoundationJwtService,
+    private val authProperties: FoundationAuthProperties,
     private val clock: Clock = Clock.systemUTC()
 ) {
     data class TokenPair(val accessToken: String, val refreshToken: String)
 
+    /**
+     * Starts a new refresh session. Every sign-in path (OAuth, Apple, phone and signup flows) issues
+     * here, so the client type defaults to the one the current request declares.
+     */
     @Transactional
-    fun issue(accountId: Long): String {
+    fun issue(accountId: Long, client: SessionClient = currentRequestClient()): String {
         val account = accounts.findById(accountId).orElseThrow { InvalidRefreshTokenException() }
         requireUsable(account.status)
-        val session = sessions.save(RefreshSession(UUID.randomUUID().toString(), account, LocalDateTime.now(clock)))
+        val session = sessions.save(
+            RefreshSession(UUID.randomUUID().toString(), account, LocalDateTime.now(clock), clientType = client)
+        )
         return issueFor(session)
     }
 
@@ -73,11 +84,21 @@ class RefreshTokenService(
         sessions.flush()
     }
 
+    // Rotation re-issues for the same session, so a native session keeps its longer rolling lifetime.
     private fun issueFor(session: RefreshSession): String {
-        val value = jwt.generateRefreshToken(session.account.id)
+        val lifetime = when (session.clientType) {
+            SessionClient.NATIVE -> authProperties.jwt.nativeRefreshTokenExpiration
+            SessionClient.WEB -> authProperties.jwt.refreshTokenExpiration
+        }
+        val value = jwt.generateRefreshToken(session.account.id, lifetime)
         val expires = LocalDateTime.ofInstant(jwt.getExpiration(value), clock.zone)
         tokens.save(RefreshToken(hash(value), session, expires))
         return value
+    }
+
+    private fun currentRequestClient(): SessionClient {
+        val request = (RequestContextHolder.getRequestAttributes() as? ServletRequestAttributes)?.request
+        return SessionClient.fromHeader(request?.getHeader(SessionClient.HEADER))
     }
 
     private fun requireUsable(status: AccountStatus) {
