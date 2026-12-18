@@ -100,12 +100,13 @@ class AppleSignInIntegrationTest {
         )
     }
 
-    private fun signIn(token: String, nonce: String?, code: String? = null) = mockMvc.perform(
+    private fun signIn(token: String, nonce: String?, code: String? = null, redirectUri: String? = null) = mockMvc.perform(
         post("/api/auth/social/apple/token").contentType(MediaType.APPLICATION_JSON).content(
             buildString {
                 append("""{"identityToken":"$token"""")
                 if (nonce != null) append(""","nonce":"$nonce"""")
                 if (code != null) append(""","authorizationCode":"$code"""")
+                if (redirectUri != null) append(""","redirectUri":"$redirectUri"""")
                 append("}")
             }
         )
@@ -129,6 +130,8 @@ class AppleSignInIntegrationTest {
         val (path, form) = requests.single()
         assertThat(path).isEqualTo("/auth/token")
         assertThat(form["code"]).isEqualTo("code-1")
+        // A native code carries no redirect URI.
+        assertThat(form).doesNotContainKey("redirect_uri")
         val secret = Jwts.parser().verifyWith(keys.public).build().parseSignedClaims(form["client_secret"]).payload
         assertThat(secret.issuer).isEqualTo("TEAM123456")
         assertThat(secret.subject).isEqualTo(CLIENT_ID)
@@ -146,6 +149,21 @@ class AppleSignInIntegrationTest {
         assertThat(revokeForm["token"]).isEqualTo("apple-refresh-code-1")
         assertThat(revokeForm["client_id"]).isEqualTo(CLIENT_ID)
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM apple_sign_in_tokens WHERE account_id=?", Int::class.java, accountId)).isZero()
+    }
+
+    @Test
+    fun aWebCodeIsExchangedWithItsRedirectUriAndAMalformedOneIsDropped() {
+        requests.clear()
+        val first = issueNonce()
+        appleSays("token-web-1", "003333.apple.0003", first)
+        signIn("token-web-1", first, code = "web-code-1", redirectUri = "https://www.boardbuddy.kr/").andExpect(status().isCreated)
+        assertThat(requests.single().second["redirect_uri"]).isEqualTo("https://www.boardbuddy.kr/")
+
+        requests.clear()
+        val second = issueNonce()
+        appleSays("token-web-2", "003333.apple.0003", second)
+        signIn("token-web-2", second, code = "web-code-2", redirectUri = "http://evil.example/").andExpect(status().is2xxSuccessful)
+        assertThat(requests.single().second).doesNotContainKey("redirect_uri")
     }
 
     @Test

@@ -89,12 +89,15 @@ class AuthApiController(
         )
     }
 
-    /** Sign in with Apple: the identity token, the nonce it was requested with, and the authorization code. */
+    /**
+     * Sign in with Apple: the identity token, the nonce it was requested with, the authorization code,
+     * and, from the web, the redirect URI the code was issued for.
+     */
     @PostMapping("/social/apple/token")
     fun loginWithApple(@RequestBody request: AppleLoginRequest): ResponseEntity<ApiResponse<OAuthLoginResponse>> {
         val identityToken = request.identityToken?.trim().orEmpty()
         if (identityToken.isEmpty()) throw IllegalArgumentException("Apple identity token is required")
-        return buildLoginResponse(oauthAccountService.loginWithApple(identityToken, request.nonce, request.authorizationCode))
+        return buildLoginResponse(oauthAccountService.loginWithApple(identityToken, request.nonce, request.authorizationCode, request.redirectUri))
     }
 
     @PostMapping("/social/{provider}/code")
@@ -188,7 +191,8 @@ class AuthApiController(
     data class AppleLoginRequest(
         val identityToken: String? = null,
         val nonce: String? = null,
-        val authorizationCode: String? = null
+        val authorizationCode: String? = null,
+        val redirectUri: String? = null
     )
 
     data class OAuthProviderConfigResponse(

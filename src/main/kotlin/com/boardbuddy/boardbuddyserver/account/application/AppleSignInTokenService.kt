@@ -39,20 +39,27 @@ class AppleSignInTokenService(
     private val apple = authProperties.apple
     private val signingKey: PrivateKey? by lazy { apple.privateKey?.takeIf { apple.canRevoke }?.let(::parsePrivateKey) }
 
-    /** Exchanges [authorizationCode] for a refresh token and stores it. Returns whether one was stored. */
-    fun storeFromAuthorizationCode(accountId: Long, clientId: String, authorizationCode: String?): Boolean {
+    /**
+     * Exchanges [authorizationCode] for a refresh token and stores it. Returns whether one was stored.
+     * Codes from the web (Sign in with Apple JS) are bound to the redirect URI the page authorized
+     * with, so Apple needs it back; native codes have none. A wrong URI only fails this exchange.
+     */
+    fun storeFromAuthorizationCode(accountId: Long, clientId: String, authorizationCode: String?, redirectUri: String? = null): Boolean {
         val code = authorizationCode?.trim()?.takeIf { it.isNotEmpty() && it.length <= 1024 } ?: return false
+        val redirect = redirectUri?.trim()?.takeIf { it.length <= 512 && WEB_REDIRECT.matches(it) }
         val key = signingKey ?: run {
             log.warn("Apple revocation key is not configured; account deletion cannot revoke this Apple sign-in")
             return false
         }
         return try {
-            val response = post(apple.tokenUri, mapOf(
+            val form = mutableMapOf(
                 "client_id" to clientId,
                 "client_secret" to clientSecret(clientId, key),
                 "code" to code,
                 "grant_type" to "authorization_code"
-            ))
+            )
+            if (redirect != null) form["redirect_uri"] = redirect
+            val response = post(apple.tokenUri, form)
             val refreshToken = (response?.get("refresh_token") as? String)?.takeIf { it.isNotBlank() && it.length <= 512 }
             if (refreshToken == null) {
                 log.warn("Apple token exchange returned no refresh token")
@@ -126,6 +133,8 @@ class AppleSignInTokenService(
 
     companion object {
         private val TIMEOUT: Duration = Duration.ofSeconds(5)
+        /** An HTTPS URL without user info, spaces or fragments, as Apple requires for web redirect URIs. */
+        private val WEB_REDIRECT = Regex("^https://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^\\s#@]*)?$")
 
         /** Reads a PKCS#8 EC key from the .p8 text; `\n` escapes are accepted for single-line env values. */
         fun parsePrivateKey(pem: String): PrivateKey {

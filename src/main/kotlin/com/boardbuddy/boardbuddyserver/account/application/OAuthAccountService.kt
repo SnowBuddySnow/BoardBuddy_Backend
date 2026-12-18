@@ -43,12 +43,12 @@ class OAuthAccountService(
      * up, so a captured token cannot open another session. The optional authorization code is exchanged
      * for the refresh token that account deletion revokes.
      */
-    fun loginWithApple(identityToken: String, nonce: String?, authorizationCode: String?): OAuthLoginResult {
+    fun loginWithApple(identityToken: String, nonce: String?, authorizationCode: String?, redirectUri: String? = null): OAuthLoginResult {
         flags.requireEnabled(ReleaseFlags.APPLE_SIGN_IN)
         val identity = appleVerifier.verifyIdentity(identityToken)
         appleNonces.consume(nonce, identity.nonce)
         val result = loginAs(SocialLoginProvider.APPLE, identity.user)
-        appleTokens.storeFromAuthorizationCode(result.accountId!!, identity.audience, authorizationCode)
+        appleTokens.storeFromAuthorizationCode(result.accountId!!, identity.audience, authorizationCode, redirectUri)
         return result
     }
 
