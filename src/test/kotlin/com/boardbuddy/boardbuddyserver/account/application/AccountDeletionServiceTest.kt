@@ -51,6 +51,7 @@ class AccountDeletionServiceTest {
     @Mock lateinit var organizerGroupInvitationRepository: EventOrganizerGroupInvitationRepository
     @Mock lateinit var organizerGroupInviteLinkRepository: EventOrganizerGroupInviteLinkRepository
     @Mock lateinit var accountErasureStore: AccountErasureStore
+    @Mock lateinit var appleSignInTokens: AppleSignInTokenService
 
     @InjectMocks lateinit var service: AccountDeletionService
 
@@ -95,6 +96,7 @@ class AccountDeletionServiceTest {
         verify(schoolEmailVerificationChallengeRepository).deleteAllByAccountId(42)
         verify(phoneVerificationChallengeRepository).deleteAllByRequestedAccountId(42)
         verify(verifiedPhoneIdentityRepository).deleteByAccountId(42)
+        verify(appleSignInTokens).revokeOnErasure(42)
         verify(socialIdentityRepository).deleteAllByAccountId(42)
         verify(accountProfileRepository).deleteById(42)
     }
