@@ -40,7 +40,8 @@
             "required": [
               "apple-sign-in",
               "cleaning-draw",
-              "season-guest-self-booking"
+              "season-guest-self-booking",
+              "season-late-application"
             ],
             "properties": {
               "apple-sign-in": {
@@ -50,6 +51,9 @@
                 "type": "boolean"
               },
               "season-guest-self-booking": {
+                "type": "boolean"
+              },
+              "season-late-application": {
                 "type": "boolean"
               }
             }

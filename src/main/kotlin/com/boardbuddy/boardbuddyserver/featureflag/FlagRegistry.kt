@@ -77,6 +77,7 @@ object OpsFlags {
 object ReleaseFlags {
     const val SEASON_GUEST_SELF_BOOKING = "season-guest-self-booking"
     const val CLEANING_DRAW = "cleaning-draw"
+    const val SEASON_LATE_APPLICATION = "season-late-application"
     /** Sign in with Apple in the app and on the Web (#158). Apple also needs APPLE_SIGN_IN_AUDIENCES. */
     const val APPLE_SIGN_IN = "apple-sign-in"
 }

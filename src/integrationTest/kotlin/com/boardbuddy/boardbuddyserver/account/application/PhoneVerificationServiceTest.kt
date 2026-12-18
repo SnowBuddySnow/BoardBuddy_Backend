@@ -80,7 +80,7 @@ class PhoneVerificationServiceTest {
 
         assertThatThrownBy { service.start(account.id!!, "010-4567-8901") }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("60 seconds")
+            .hasMessageContaining("60초 후에")
     }
 
     @Test
@@ -93,7 +93,7 @@ class PhoneVerificationServiceTest {
 
         assertThatThrownBy { service.start(account.id!!, "010-5678-9012") }
             .isInstanceOf(IllegalStateException::class.java)
-            .hasMessageContaining("5 requests per day")
+            .hasMessageContaining("하루 5번까지")
     }
 
     @ParameterizedTest

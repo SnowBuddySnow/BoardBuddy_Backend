@@ -5,5 +5,10 @@ enum class ReservationStatus {
     CONFIRMED,
     WAITING,
     CANCELED,
-    REJECTED
+    REJECTED;
+
+    companion object {
+        /** Ended bookings that no longer represent a stay or a request. */
+        val INACTIVE: Set<ReservationStatus> = setOf(CANCELED, REJECTED)
+    }
 }

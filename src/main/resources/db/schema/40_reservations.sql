@@ -127,6 +127,7 @@ CREATE TABLE `reservations` (
   `waitlist_position` int DEFAULT NULL,
   `waitlist_reason` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `quota_overridden` tinyint(1) NOT NULL DEFAULT '0',
+  `late_application` tinyint(1) NOT NULL DEFAULT '0',
   `approved_by_account_id` bigint DEFAULT NULL,
   `approved_at` datetime(6) DEFAULT NULL,
   `confirmed_at` datetime(6) DEFAULT NULL,

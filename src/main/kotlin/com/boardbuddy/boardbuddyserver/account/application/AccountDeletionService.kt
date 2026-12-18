@@ -22,7 +22,6 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupI
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupInviteLinkRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
-import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -81,7 +80,7 @@ class AccountDeletionService(
             .filter { it.status == MembershipApplicationStatus.PENDING }
             .forEach { it.cancel(now) }
         reservationBookingRepository.findAllPersonalBookings(accountId)
-            .filter { it.status != ReservationStatus.CANCELED }
+            .filter { it.isActive() }
             .forEach { it.cancel(now) }
         eventParticipantRepository.findAllByAccountIdOrderByJoinedAtAsc(accountId)
             .filter { it.status != ParticipantStatus.CANCELLED && it.status != ParticipantStatus.REMOVED }

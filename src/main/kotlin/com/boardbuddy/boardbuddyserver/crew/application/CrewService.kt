@@ -347,7 +347,7 @@ class CrewService(
     fun usage(accountId: Long, crewId: Long): List<UsageView> {
         requireManagedCrew(accountId, crewId)
         val counts = bookingRepository
-            .findAllByBookingCrewIdAndStatusNot(crewId, ReservationStatus.CANCELED)
+            .findAllByBookingCrewIdAndStatusNotIn(crewId, ReservationStatus.INACTIVE)
             .filter { it.participantAccount != null }
             .groupingBy { it.participantAccount!!.id!! }
             .eachCount()
@@ -397,7 +397,7 @@ class CrewService(
                 )
             }
         val mine = if (includeMine) bookingRepository.findOwnCalendarBookingsBySeasonHouse(
-            houseId, accountId, from, until, ReservationStatus.CANCELED
+            houseId, accountId, from, until, ReservationStatus.INACTIVE
         ).map { CalendarReservationView.from(it) } else emptyList()
         return CalendarView(
             calendar = days,
@@ -412,8 +412,8 @@ class CrewService(
     @Transactional(readOnly = true)
     fun myCalendar(accountId: Long, crewId: Long, date: LocalDate): MyCalendarView {
         val calendar = calendar(accountId, crewId, date, true)
-        val usageCount = bookingRepository.countByBookingCrewIdAndParticipantAccountIdAndStatusNot(
-            crewId, accountId, ReservationStatus.CANCELED)
+        val usageCount = bookingRepository.countByBookingCrewIdAndParticipantAccountIdAndStatusNotIn(
+            crewId, accountId, ReservationStatus.INACTIVE)
         return MyCalendarView(calendar.my_reservations, usageCount)
     }
 
