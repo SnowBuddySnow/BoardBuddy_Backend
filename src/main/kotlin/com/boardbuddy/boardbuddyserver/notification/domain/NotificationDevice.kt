@@ -40,6 +40,10 @@ class NotificationDevice(
     @Column(name = "push_token", nullable = false, length = 255)
     var pushToken: String,
 
+    /** SHA-256 (hex) of the installation secret; the secret itself is only ever held by the app. */
+    @Column(name = "secret_hash", nullable = false, length = 64, columnDefinition = "CHAR(64)")
+    var secretHash: String,
+
     @Column(name = "app_version", length = 20)
     var appVersion: String?,
 
@@ -66,5 +70,8 @@ class NotificationDevice(
         APNS(Regex("""^[0-9a-fA-F]{64,200}$"""));
 
         fun accepts(token: String): Boolean = tokenPattern.matches(token)
+
+        /** APNs device tokens are hexadecimal, so case carries no meaning; store one spelling. */
+        fun normalize(token: String): String = if (this == APNS) token.lowercase() else token
     }
 }

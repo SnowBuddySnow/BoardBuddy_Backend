@@ -80,6 +80,8 @@ CREATE INDEX idx_notification_receipts_account_created ON notification_receipts 
 
 -- Native app installations that can receive MOBILE_PUSH. One row per app installation; a push
 -- token belongs to at most one installation. Rows are deleted on unregister and account erasure.
+-- secret_hash is the SHA-256 of a secret issued to the installation on first registration; later
+-- registrations of the same installation must present it, so another account cannot take it over.
 CREATE TABLE notification_devices (
     id BIGINT NOT NULL AUTO_INCREMENT,
     account_id BIGINT NOT NULL,
@@ -87,12 +89,14 @@ CREATE TABLE notification_devices (
     platform VARCHAR(10) NOT NULL,
     provider VARCHAR(10) NOT NULL,
     push_token VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    secret_hash CHAR(64) NOT NULL,
     app_version VARCHAR(20) NULL,
     registered_at DATETIME(6) NOT NULL,
     created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     CONSTRAINT uq_notification_devices_installation UNIQUE (installation_id),
     CONSTRAINT uq_notification_devices_token UNIQUE (provider, push_token),
+    KEY idx_notification_devices_account_registered (account_id, registered_at),
     CONSTRAINT fk_notification_devices_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE,
     CONSTRAINT chk_notification_devices_platform CHECK (platform IN ('IOS', 'ANDROID')),
     CONSTRAINT chk_notification_devices_provider CHECK (provider IN ('EXPO', 'FCM', 'APNS'))
