@@ -25,6 +25,7 @@
     "GET /api/admin/crews",
     "GET /api/admin/schools",
     "GET /api/admin/users",
+    "GET /api/app-config",
     "GET /api/auth/social/{provider}/config",
     "GET /api/crews/discover",
     "GET /api/crews/my-applications",

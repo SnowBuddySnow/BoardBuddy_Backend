@@ -28,6 +28,8 @@ class FoundationJwtAuthenticationFilter(
         return path.startsWith("/api/auth/") ||
             (request.method == "POST" && path == "/api/public/crew-invitations/preview") ||
             (request.method == "POST" && path == "/api/accounts/school-email-verifications/activate") ||
+            // Public release policy: a stale token on the app must never hide a forced update.
+            (request.method == "GET" && path == "/api/app-config") ||
             path.startsWith("/api/test/") ||
             path.startsWith("/actuator/") ||
             path == "/error"
