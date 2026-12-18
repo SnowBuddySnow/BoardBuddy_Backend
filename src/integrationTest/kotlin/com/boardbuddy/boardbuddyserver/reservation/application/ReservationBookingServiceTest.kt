@@ -61,6 +61,7 @@ import java.util.concurrent.atomic.AtomicInteger
     ReservationBookingService::class,
     SeasonHouseService::class,
     ReservationCancellationService::class,
+    StayUsageCharges::class,
     SeasonPassService::class,
     StayNotificationService::class,
     CrewPermissionService::class,

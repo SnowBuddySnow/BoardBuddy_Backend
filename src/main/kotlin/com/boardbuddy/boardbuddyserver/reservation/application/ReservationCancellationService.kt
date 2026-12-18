@@ -7,6 +7,11 @@ import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationDayRepository
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.StayChargeRepository
 import org.springframework.stereotype.Service
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneId
+
+private val KST: ZoneId = ZoneId.of("Asia/Seoul")
 
 /** Shared transactional cancellation path. Callers own authorization and the enclosing transaction. */
 @Service
@@ -14,7 +19,9 @@ class ReservationCancellationService(
     private val days: ReservationDayRepository,
     private val charges: StayChargeRepository,
     private val passes: SeasonPassService,
-    private val notifications: StayNotificationService
+    private val notifications: StayNotificationService,
+    private val usageCharges: StayUsageCharges,
+    private val clock: Clock
 ) {
     fun lockDayForBooking(reservationId: Long): ReservationDay {
         val dayId = days.findDayIdByBookingId(reservationId)
@@ -34,8 +41,10 @@ class ReservationCancellationService(
         eligibleCrewIds: Set<Long>? = null
     ): List<ReservationBooking> {
         val waitingBefore = day.bookings.filter { it.isWaiting() }.mapNotNull { it.id }.toSet()
+        // Correcting a night that already passed must not hand it to a waiter who never stayed.
+        val past = day.reservationDate.isBefore(LocalDate.ofInstant(clock.instant(), KST))
         val eligible: (ReservationBooking) -> Boolean = { candidate ->
-            (eligibleCrewIds == null || candidate.bookingCrew.id in eligibleCrewIds) &&
+            !past && (eligibleCrewIds == null || candidate.bookingCrew.id in eligibleCrewIds) &&
                 (candidate.participantAccount?.let {
                     passes.canConfirm(candidate.bookingCrew.id!!, it.id!!, day.reservationDate)
                 } ?: true)
@@ -54,8 +63,10 @@ class ReservationCancellationService(
             }
         }
         days.saveAndFlush(day)
-        day.bookings.filter { it.id in waitingBefore && it.isConfirmed() }
-            .forEach { notifications.enqueue(it, promoted = true) }
+        val promoted = day.bookings.filter { it.id in waitingBefore && it.isConfirmed() }
+        promoted.forEach { usageCharges.onPromoted(it) }
+        if (promoted.isNotEmpty()) days.saveAndFlush(day)
+        promoted.forEach { notifications.enqueue(it, promoted = true) }
         return canceled
     }
 }
