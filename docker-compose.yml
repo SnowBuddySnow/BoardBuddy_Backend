@@ -54,6 +54,9 @@ services:
       NAVER_CLIENT_SECRET: ${NAVER_CLIENT_SECRET:-your-naver-client-secret}
       NAVER_REDIRECT_URI: ${NAVER_REDIRECT_URI:-http://localhost:8080/api/auth/naver/callback}
       APPLE_SIGN_IN_AUDIENCES: ${APPLE_SIGN_IN_AUDIENCES:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_KEY_ID: ${APPLE_KEY_ID:-}
+      APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx768m --enable-native-access=ALL-UNNAMED}
     stop_grace_period: 45s
     logging: &bounded-logging

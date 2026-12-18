@@ -133,8 +133,12 @@ boardbuddy:
         user-info-uri: ${NAVER_USER_INFO_URI:https://openapi.naver.com/v1/nid/me}
     # Sign in with Apple stays disabled until APPLE_SIGN_IN_AUDIENCES lists the iOS bundle ID
     # (and the web Services ID, if any), comma separated.
+    # APPLE_PRIVATE_KEY is the .p8 key text; newlines may be written as \n.
     apple:
       audiences: ${APPLE_SIGN_IN_AUDIENCES:}
+      team-id: ${APPLE_TEAM_ID:}
+      key-id: ${APPLE_KEY_ID:}
+      private-key: ${APPLE_PRIVATE_KEY:}
 
 management:
   endpoints:

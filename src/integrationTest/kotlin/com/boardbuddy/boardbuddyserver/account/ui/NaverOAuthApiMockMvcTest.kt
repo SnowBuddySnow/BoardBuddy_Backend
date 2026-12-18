@@ -81,24 +81,12 @@ class NaverOAuthApiMockMvcTest {
     }
 
     @Test
-    fun appleIdentityTokenLoginPersistsAnAppleSocialIdentity() {
-        whenever(oauthProviderClient.fetchUserInfo(SocialLoginProvider.APPLE, "synthetic-apple-identity-token"))
-            .thenReturn(
-                OAuthProviderUserInfo(
-                    provider = SocialLoginProvider.APPLE,
-                    providerUserId = "001234.apple-subject.0987",
-                    email = "relay@privaterelay.appleid.com",
-                    profileImageUrl = null
-                )
-            )
-
+    fun appleCannotSignInThroughTheBearerTokenRouteWithoutANonce() {
+        // Apple sign-in must go through /api/auth/social/apple/token so the token is bound to a nonce.
         mockMvc.perform(
             post("/api/auth/social/apple").header("Authorization", "Bearer synthetic-apple-identity-token")
         )
-            .andExpect(status().isCreated)
-            .andExpect(jsonPath("$.data.provider").value("APPLE"))
-            .andExpect(jsonPath("$.data.accountId").isNumber)
-            .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
+            .andExpect(status().isBadRequest)
     }
 
     @Test

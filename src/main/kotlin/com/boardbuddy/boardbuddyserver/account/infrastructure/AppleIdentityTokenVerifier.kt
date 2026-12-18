@@ -16,6 +16,9 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Date
 
+/** A verified identity token: who signed in, for which client ID, and the nonce it was bound to. */
+data class AppleIdentity(val user: OAuthProviderUserInfo, val audience: String, val nonce: String?)
+
 /** Apple's signing keys could not be fetched. Mapped to 503 so clients retry instead of treating it as bad input. */
 class AppleSignInUnavailableException(message: String) : IllegalStateException(message)
 
@@ -39,7 +42,9 @@ class AppleIdentityTokenVerifier(
     @Volatile private var keySet = KeySet(emptyMap(), Instant.EPOCH)
     @Volatile private var lastFailureAt: Instant? = null
 
-    fun verify(identityToken: String): OAuthProviderUserInfo {
+    fun verify(identityToken: String): OAuthProviderUserInfo = verifyIdentity(identityToken).user
+
+    fun verifyIdentity(identityToken: String): AppleIdentity {
         val audiences = properties.audiences.map(String::trim).filter(String::isNotEmpty).toSet()
         if (audiences.isEmpty()) {
             throw IllegalStateException("Sign in with Apple is not configured")
@@ -68,18 +73,18 @@ class AppleIdentityTokenVerifier(
         }
 
         if (claims.expiration == null) throw IllegalArgumentException("Apple identity token has no expiry")
-        if (claims.audience.orEmpty().none(audiences::contains)) {
-            throw IllegalArgumentException("Apple identity token audience is not allowed")
-        }
+        val audience = claims.audience.orEmpty().firstOrNull(audiences::contains)
+            ?: throw IllegalArgumentException("Apple identity token audience is not allowed")
         val subject = claims.subject?.takeIf { it.isNotBlank() && it.length <= 120 }
             ?: throw IllegalArgumentException("Apple identity token has no subject")
 
-        return OAuthProviderUserInfo(
+        val user = OAuthProviderUserInfo(
             provider = SocialLoginProvider.APPLE,
             providerUserId = subject,
             email = verifiedEmail(claims),
             profileImageUrl = null
         )
+        return AppleIdentity(user, audience, claims.get("nonce", String::class.java))
     }
 
     private fun verifiedEmail(claims: Claims): String? {

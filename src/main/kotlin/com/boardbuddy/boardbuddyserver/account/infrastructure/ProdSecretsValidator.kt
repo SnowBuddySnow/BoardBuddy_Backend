@@ -18,7 +18,12 @@ class ProdSecretsValidator(private val authProperties: FoundationAuthProperties)
             "SCHOOL_EMAIL_VERIFICATION_PROOF_PEPPER",
             authProperties.schoolEmailVerification.proofPepper
         )
-        // Apple is verified against Apple's public keys and has no client secret; it is optional.
+        // Apple is optional. Once it is enabled, deleting an account must be able to revoke Apple tokens.
+        if (authProperties.apple.isEnabled) {
+            requireValue("APPLE_TEAM_ID", authProperties.apple.teamId)
+            requireValue("APPLE_KEY_ID", authProperties.apple.keyId)
+            requireSecret("APPLE_PRIVATE_KEY", authProperties.apple.privateKey)
+        }
         for (provider in SocialLoginProvider.entries.filter { it != SocialLoginProvider.APPLE }) {
             val oauth = authProperties.requireProvider(provider)
             requireSecret(provider.name + "_CLIENT_ID", oauth.clientId)

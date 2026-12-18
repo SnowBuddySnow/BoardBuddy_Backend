@@ -18,7 +18,6 @@ class WebClientOAuthProviderClient(
     private val authProperties: FoundationAuthProperties
 ) : OAuthProviderClient {
     private val log = LoggerFactory.getLogger(javaClass)
-    private val appleVerifier = AppleIdentityTokenVerifier(webClientBuilder, authProperties.apple)
 
     override fun exchangeAuthorizationCode(
         provider: SocialLoginProvider,
@@ -38,8 +37,10 @@ class WebClientOAuthProviderClient(
         return when (provider) {
             SocialLoginProvider.KAKAO -> fetchKakaoUserInfo(accessToken)
             SocialLoginProvider.NAVER -> fetchNaverUserInfo(accessToken)
-            // The native app sends Apple's identity token in place of an access token.
-            SocialLoginProvider.APPLE -> appleVerifier.verify(accessToken)
+            // Apple sign-in needs a server nonce: POST /api/auth/social/apple/token.
+            SocialLoginProvider.APPLE -> throw IllegalArgumentException(
+                "Sign in with Apple uses POST /api/auth/social/apple/token"
+            )
         }
     }
 

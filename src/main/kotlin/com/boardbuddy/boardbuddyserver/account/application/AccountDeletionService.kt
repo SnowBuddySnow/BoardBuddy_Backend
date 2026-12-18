@@ -44,7 +44,8 @@ class AccountDeletionService(
     private val organizerGroupMembershipRepository: EventOrganizerGroupMembershipRepository,
     private val organizerGroupInvitationRepository: EventOrganizerGroupInvitationRepository,
     private val organizerGroupInviteLinkRepository: EventOrganizerGroupInviteLinkRepository,
-    private val accountErasureStore: AccountErasureStore
+    private val accountErasureStore: AccountErasureStore,
+    private val appleSignInTokens: AppleSignInTokenService
 ) {
 
     @Transactional
@@ -100,6 +101,8 @@ class AccountDeletionService(
         schoolEmailVerificationChallengeRepository.deleteAllByAccountId(accountId)
         phoneVerificationChallengeRepository.deleteAllByRequestedAccountId(accountId)
         verifiedPhoneIdentityRepository.deleteByAccountId(accountId)
+        // Apple is told after the deletion commits (App Store guideline 5.1.1(v)).
+        appleSignInTokens.revokeOnErasure(accountId)
         socialIdentityRepository.deleteAllByAccountId(accountId)
         if (accountProfileRepository.existsById(accountId)) {
             accountProfileRepository.deleteById(accountId)
