@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.PhoneVerificationPurpose
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleSignInStore
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
@@ -37,7 +38,8 @@ class PhoneVerificationService(
     private val refreshTokenService: com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService,
     private val jwtService: FoundationJwtService,
     private val signupPolicyService: SignupPolicyService,
-    private val clock: java.time.Clock
+    private val clock: java.time.Clock,
+    private val appleSignInStore: AppleSignInStore
 ) {
 
     private val secureRandom = SecureRandom()
@@ -265,6 +267,8 @@ class PhoneVerificationService(
         socialIdentityRepository.flush()
         schoolEmailChallengeRepository.deleteAllByAccountId(sourceId)
         schoolEmailChallengeRepository.flush()
+        // Deleting the source cascades to its Apple tokens; keep them for the target's account deletion.
+        appleSignInStore.moveTokens(sourceId, targetId)
         refreshTokenService.deleteAllForAccount(sourceId)
         accountRepository.delete(source)
         accountRepository.flush()

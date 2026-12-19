@@ -30,6 +30,23 @@ class AppleSignInStore(private val jdbc: JdbcTemplate) {
         )
     }
 
+    /**
+     * Moves an account's Apple tokens to the account it is merged into, so deleting that account can
+     * still revoke them. A token the target already holds for the same client is replaced by the
+     * moved one, which is the more recent sign-in.
+     */
+    fun moveTokens(sourceAccountId: Long, targetAccountId: Long) {
+        if (sourceAccountId == targetAccountId) return
+        val moved = jdbc.query(
+            "SELECT client_id, refresh_token, updated_at FROM apple_sign_in_tokens WHERE account_id = ? FOR UPDATE",
+            { rs, _ -> Triple(rs.getString("client_id"), rs.getString("refresh_token"), rs.getObject("updated_at", LocalDateTime::class.java)) },
+            sourceAccountId
+        )
+        if (moved.isEmpty()) return
+        moved.forEach { (clientId, refreshToken, updatedAt) -> saveToken(targetAccountId, clientId, refreshToken, updatedAt) }
+        jdbc.update("DELETE FROM apple_sign_in_tokens WHERE account_id = ?", sourceAccountId)
+    }
+
     data class StoredToken(val clientId: String, val refreshToken: String)
 
     /** Removes the account's Apple tokens and returns them so they can be revoked with Apple. */

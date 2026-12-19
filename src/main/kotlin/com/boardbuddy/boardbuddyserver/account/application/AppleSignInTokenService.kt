@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleSignInStore
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleSignInUnavailableException
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import io.jsonwebtoken.Jwts
 import org.slf4j.LoggerFactory
@@ -11,6 +12,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.web.reactive.function.BodyInserters
 import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.spec.PKCS8EncodedKeySpec
@@ -25,8 +27,10 @@ import java.util.Date
  * guideline 5.1.1(v)): at sign-in the app's one-time authorization code is exchanged for an Apple
  * refresh token, and on deletion that token is revoked.
  *
- * Both calls are best effort. A failed exchange must not block sign-in, and a failed revocation must
- * not block deletion; both are logged without token values.
+ * Once the revocation key is configured (production requires it whenever Apple is enabled), the
+ * exchange is part of signing in: without a code, or if Apple does not confirm it, nobody is signed in,
+ * so every Apple account can be revoked later. A failed revocation must not block deletion; it is
+ * logged without token values.
  */
 @Service
 class AppleSignInTokenService(
@@ -37,40 +41,74 @@ class AppleSignInTokenService(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val apple = authProperties.apple
-    private val signingKey: PrivateKey? by lazy { apple.privateKey?.takeIf { apple.canRevoke }?.let(::parsePrivateKey) }
+
+    // Parsed at startup so a malformed key stops the deploy instead of failing every Apple sign-in.
+    private val signingKey: PrivateKey? = when {
+        apple.canRevoke -> try {
+            parsePrivateKey(apple.privateKey!!)
+        } catch (ex: Exception) {
+            throw IllegalStateException("APPLE_PRIVATE_KEY is not a valid PKCS#8 EC private key", ex)
+        }
+        else -> {
+            if (listOf(apple.teamId, apple.keyId, apple.privateKey).any { !it.isNullOrBlank() }) {
+                log.warn("Apple revocation is partly configured; set APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY together")
+            }
+            null
+        }
+    }
+
+    /** An exchanged authorization: the refresh token to keep and Apple's own ID token for the code. */
+    class Exchange(val refreshToken: String, val idToken: String) {
+        override fun toString() = "Exchange(<redacted>)"
+    }
 
     /**
-     * Exchanges [authorizationCode] for a refresh token and stores it. Returns whether one was stored.
-     * Codes from the web (Sign in with Apple JS) are bound to the redirect URI the page authorized
-     * with, so Apple needs it back; native codes have none. A wrong URI only fails this exchange.
+     * Exchanges [authorizationCode] with Apple. Returns null only while revocation is not configured
+     * (development); then sign-in proceeds without a stored token, as before.
+     *
+     * Codes from the web (Sign in with Apple JS) are bound to the redirect URI the page authorized with,
+     * so Apple needs it back; native codes have none. A rejected code or a malformed redirect is the
+     * caller's error (400); Apple being unreachable is [AppleSignInUnavailableException] (503).
      */
-    fun storeFromAuthorizationCode(accountId: Long, clientId: String, authorizationCode: String?, redirectUri: String? = null): Boolean {
-        val code = authorizationCode?.trim()?.takeIf { it.isNotEmpty() && it.length <= 1024 } ?: return false
-        val redirect = redirectUri?.trim()?.takeIf { it.length <= 512 && WEB_REDIRECT.matches(it) }
+    fun exchange(clientId: String, authorizationCode: String?, redirectUri: String? = null): Exchange? {
+        val redirect = redirectUri?.trim()?.also {
+            require(it.length <= 512 && WEB_REDIRECT.matches(it)) { INVALID_REDIRECT }
+        }
         val key = signingKey ?: run {
             log.warn("Apple revocation key is not configured; account deletion cannot revoke this Apple sign-in")
-            return false
+            return null
         }
-        return try {
-            val form = mutableMapOf(
-                "client_id" to clientId,
-                "client_secret" to clientSecret(clientId, key),
-                "code" to code,
-                "grant_type" to "authorization_code"
-            )
-            if (redirect != null) form["redirect_uri"] = redirect
-            val response = post(apple.tokenUri, form)
-            val refreshToken = (response?.get("refresh_token") as? String)?.takeIf { it.isNotBlank() && it.length <= 512 }
-            if (refreshToken == null) {
-                log.warn("Apple token exchange returned no refresh token")
-                return false
-            }
-            store.saveToken(accountId, clientId, refreshToken, LocalDateTime.now(clock))
-            true
+        val code = authorizationCode?.trim()?.takeIf { it.isNotEmpty() && it.length <= 1024 }
+            ?: throw IllegalArgumentException(NOT_CONFIRMED)
+        val form = mutableMapOf(
+            "client_id" to clientId,
+            "client_secret" to clientSecret(clientId, key),
+            "code" to code,
+            "grant_type" to "authorization_code"
+        )
+        if (redirect != null) form["redirect_uri"] = redirect
+        val response = try {
+            post(apple.tokenUri, form)
+        } catch (ex: WebClientResponseException) {
+            log.warn("Apple token exchange was refused: {}", ex.statusCode.value())
+            if (ex.statusCode.is4xxClientError) throw IllegalArgumentException(NOT_CONFIRMED)
+            throw AppleSignInUnavailableException(UNAVAILABLE)
         } catch (ex: RuntimeException) {
             log.warn("Apple token exchange failed: {}", ex.javaClass.simpleName)
-            false
+            throw AppleSignInUnavailableException(UNAVAILABLE)
         }
+        val refreshToken = (response?.get("refresh_token") as? String)?.takeIf { it.isNotBlank() && it.length <= 512 }
+        val idToken = (response?.get("id_token") as? String)?.takeIf { it.isNotBlank() }
+        if (refreshToken == null || idToken == null) {
+            log.warn("Apple token exchange returned no refresh token or ID token")
+            throw IllegalArgumentException(NOT_CONFIRMED)
+        }
+        return Exchange(refreshToken, idToken)
+    }
+
+    /** Keeps an exchanged refresh token for the account so its deletion can revoke it. */
+    fun save(accountId: Long, clientId: String, refreshToken: String) {
+        store.saveToken(accountId, clientId, refreshToken, LocalDateTime.now(clock))
     }
 
     /**
@@ -133,6 +171,9 @@ class AppleSignInTokenService(
 
     companion object {
         private val TIMEOUT: Duration = Duration.ofSeconds(5)
+        const val NOT_CONFIRMED = "Apple 로그인을 확인하지 못했어요. 다시 시도해 주세요."
+        private const val INVALID_REDIRECT = "Apple 로그인 주소가 올바르지 않아요."
+        private const val UNAVAILABLE = "Apple 로그인을 지금 사용할 수 없어요. 잠시 후 다시 시도해 주세요."
         /** An HTTPS URL without user info, spaces or fragments, as Apple requires for web redirect URIs. */
         private val WEB_REDIRECT = Regex("^https://[A-Za-z0-9.-]+(:\\d{1,5})?(/[^\\s#@]*)?$")
 
