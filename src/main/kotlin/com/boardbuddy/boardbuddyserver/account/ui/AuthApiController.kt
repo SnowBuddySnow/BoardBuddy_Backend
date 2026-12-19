@@ -16,12 +16,14 @@ import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
 import com.boardbuddy.boardbuddyserver.featureflag.ReleaseFlags
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import com.boardbuddy.boardbuddyserver.featureflag.FlagException
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.Instant
 import java.util.Locale
@@ -40,7 +42,9 @@ class AuthApiController(
 
     @GetMapping("/social/{provider}/config")
     fun getProviderConfig(
-        @PathVariable provider: String
+        @PathVariable provider: String,
+        /** Apple only: the client asking (the web Services ID); enabled only if the server accepts its tokens. */
+        @RequestParam(required = false) clientId: String? = null
     ): ResponseEntity<ApiResponse<OAuthProviderConfigResponse>> {
         val parsedProvider = parseProvider(provider)
         if (parsedProvider == SocialLoginProvider.APPLE) {
@@ -50,7 +54,8 @@ class AuthApiController(
                     "OAuth provider config",
                     OAuthProviderConfigResponse(
                         SocialLoginProvider.APPLE,
-                        authProperties.apple.isEnabled && flags.isEnabled(ReleaseFlags.APPLE_SIGN_IN),
+                        authProperties.apple.isEnabled && flags.isEnabled(ReleaseFlags.APPLE_SIGN_IN) &&
+                            (clientId.isNullOrBlank() || clientId.trim() in authProperties.apple.audiences.map(String::trim)),
                         null
                     )
                 )
@@ -79,10 +84,11 @@ class AuthApiController(
         return buildLoginResponse(result)
     }
 
-    /** A one-time nonce for the next Apple sign-in. 404 while the `apple-sign-in` flag is off. */
+    /** A one-time nonce for the next Apple sign-in. 404 while the `apple-sign-in` flag is off or Apple is not configured. */
     @PostMapping("/social/apple/nonce")
     fun appleNonce(): ResponseEntity<ApiResponse<AppleNonceResponse>> {
         flags.requireEnabled(ReleaseFlags.APPLE_SIGN_IN)
+        if (!authProperties.apple.isEnabled) throw FlagException(404, "FEATURE_NOT_AVAILABLE")
         val issued = appleNonces.issue()
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(
             ApiResponse.success(200, "Apple sign-in nonce issued", AppleNonceResponse(issued.nonce, issued.expiresAt))

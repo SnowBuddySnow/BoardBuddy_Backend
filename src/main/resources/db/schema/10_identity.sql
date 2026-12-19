@@ -126,6 +126,21 @@ CREATE TABLE apple_sign_in_tokens (
     CONSTRAINT fk_apple_sign_in_tokens_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Apple refresh tokens of erased accounts that still have to be revoked with Apple. Erasure moves an
+-- account's tokens here in its own transaction, so a failed or interrupted call to Apple after the
+-- commit is retried instead of losing the token. A row is deleted once Apple confirms the revocation;
+-- after MAX attempts it stays for an operator to review. No foreign key: the account is gone.
+CREATE TABLE apple_sign_in_revocations (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    client_id VARCHAR(255) NOT NULL,
+    refresh_token VARCHAR(512) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    next_attempt_at DATETIME(6) NOT NULL,
+    created_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_apple_sign_in_revocations_due (attempts, next_attempt_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- One-time codes that hand a sign-in finished on the Web (Kakao, Naver, signup) to the native app.
 -- The app sends only the SHA-256 of a secret verifier (PKCE S256) when it opens the browser and the
 -- verifier itself when it redeems, so an app that intercepts the redirect cannot use the code.

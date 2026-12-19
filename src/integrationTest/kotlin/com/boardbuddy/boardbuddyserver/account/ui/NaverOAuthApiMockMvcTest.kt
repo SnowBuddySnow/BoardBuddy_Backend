@@ -78,6 +78,8 @@ class NaverOAuthApiMockMvcTest {
             .andExpect(jsonPath("$.data.provider").value("APPLE"))
             .andExpect(jsonPath("$.data.enabled").value(false))
             .andExpect(jsonPath("$.data.clientId").doesNotExist())
+        // Without Apple audiences no nonce is issued, even where the flag is on.
+        mockMvc.perform(post("/api/auth/social/apple/nonce")).andExpect(status().isNotFound)
     }
 
     @Test
