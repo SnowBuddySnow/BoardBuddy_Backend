@@ -130,6 +130,28 @@ class NotificationDeviceIntegrationTest {
     }
 
     @Test
+    fun anotherMembersTokenCannotBeTakenOverUnderANewInstallation() {
+        val owner = accounts.save(Account(status = AccountStatus.ACTIVE))
+        val other = accounts.save(Account(status = AccountStatus.ACTIVE))
+        register(owner, "install-0101-own", "ExponentPushToken[owned]").andExpect(status().isOk)
+
+        // Knowing the token is not enough: the owner's installation stays, and nothing identifies it.
+        register(other, "install-0102-new", "ExponentPushToken[owned]")
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.data.errorCode").value("PUSH_TOKEN_IN_USE"))
+            .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("owned"))))
+        assertThat(devices.findByInstallationId("install-0101-own")!!.account.id).isEqualTo(owner.id)
+        assertThat(devices.findByInstallationId("install-0102-new")).isNull()
+
+        // A token left behind by a suspended account is released.
+        owner.status = AccountStatus.SUSPENDED
+        accounts.save(owner)
+        register(other, "install-0102-new", "ExponentPushToken[owned]").andExpect(status().isOk)
+        assertThat(devices.findByInstallationId("install-0101-own")).isNull()
+        assertThat(devices.findByInstallationId("install-0102-new")!!.account.id).isEqualTo(other.id)
+    }
+
+    @Test
     fun apnsTokensIgnoreCaseAndValidationErrorsNeverEchoTheToken() {
         val account = accounts.save(Account(status = AccountStatus.ACTIVE))
         val upper = "AB".repeat(32)

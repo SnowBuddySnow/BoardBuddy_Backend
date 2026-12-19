@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.notification.ui
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.notification.application.InstallationSecretMismatchException
+import com.boardbuddy.boardbuddyserver.notification.application.PushTokenInUseException
 import com.boardbuddy.boardbuddyserver.notification.application.NotificationDeviceService
 import com.boardbuddy.boardbuddyserver.notification.domain.NotificationDevice
 import jakarta.validation.Valid
@@ -59,6 +60,10 @@ class NotificationDeviceController(private val service: NotificationDeviceServic
     @ExceptionHandler(InstallationSecretMismatchException::class)
     fun secretMismatch(ex: InstallationSecretMismatchException): ResponseEntity<ApiResponse<Map<String, String>>> =
         ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse(403, ex.message, mapOf("errorCode" to ex.code)))
+
+    @ExceptionHandler(PushTokenInUseException::class)
+    fun tokenInUse(ex: PushTokenInUseException): ResponseEntity<ApiResponse<Map<String, String>>> =
+        ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse(409, ex.message, mapOf("errorCode" to ex.code)))
 
     data class RegisterRequest(
         @field:NotNull val platform: NotificationDevice.Platform? = null,

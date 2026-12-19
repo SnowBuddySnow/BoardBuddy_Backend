@@ -40,15 +40,29 @@ class OAuthAccountService(
 
     /**
      * Sign in with Apple. The identity token must carry a nonce this server issued, which is then used
-     * up, so a captured token cannot open another session. The optional authorization code is exchanged
-     * for the refresh token that account deletion revokes.
+     * up, so a captured token cannot open another session. The authorization code is exchanged for the
+     * refresh token that account deletion revokes, and must belong to the same Apple user.
      */
     fun loginWithApple(identityToken: String, nonce: String?, authorizationCode: String?, redirectUri: String? = null): OAuthLoginResult {
         flags.requireEnabled(ReleaseFlags.APPLE_SIGN_IN)
         val identity = appleVerifier.verifyIdentity(identityToken)
+        // The nonce is spent before Apple is called, so a captured identity token cannot be used to try codes.
         appleNonces.consume(nonce, identity.nonce)
+        val exchange = appleTokens.exchange(identity.audience, authorizationCode, redirectUri)
+        if (exchange != null) {
+            // The code must belong to the same Apple user and client as the identity token, or the stored
+            // refresh token would revoke someone else's authorization.
+            val confirmed = try {
+                appleVerifier.verifyIdentity(exchange.idToken)
+            } catch (ex: IllegalArgumentException) {
+                throw IllegalArgumentException(AppleSignInTokenService.NOT_CONFIRMED, ex)
+            }
+            require(confirmed.user.providerUserId == identity.user.providerUserId && confirmed.audience == identity.audience) {
+                AppleSignInTokenService.NOT_CONFIRMED
+            }
+        }
         val result = loginAs(SocialLoginProvider.APPLE, identity.user)
-        appleTokens.storeFromAuthorizationCode(result.accountId!!, identity.audience, authorizationCode, redirectUri)
+        exchange?.let { appleTokens.save(result.accountId!!, identity.audience, it.refreshToken) }
         return result
     }
 

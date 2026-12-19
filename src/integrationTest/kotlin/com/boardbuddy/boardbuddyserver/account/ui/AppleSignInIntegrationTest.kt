@@ -1,6 +1,16 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.AccountDeletionService
+import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResolution
+import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
+import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
+import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationSender
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
+import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
 import com.boardbuddy.boardbuddyserver.account.domain.SocialLoginProvider
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleIdentity
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AppleIdentityTokenVerifier
@@ -15,6 +25,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -35,6 +47,7 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
+import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Sign in with Apple end to end against MySQL, with Apple's token and revoke endpoints stood in locally. */
@@ -52,9 +65,15 @@ class AppleSignInIntegrationTest {
                 val form = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8).split('&').filter { it.isNotEmpty() }
                     .associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
                 requests += exchange.requestURI.path to form
-                val body = if (exchange.requestURI.path == "/auth/token") """{"refresh_token":"apple-refresh-${form["code"]}"}""" else "{}"
+                val code = form["code"]
+                val (status, body) = when {
+                    exchange.requestURI.path != "/auth/token" -> 200 to "{}"
+                    code == "apple-rejects" -> 400 to """{"error":"invalid_grant"}"""
+                    code == "apple-down" -> 500 to "{}"
+                    else -> 200 to """{"refresh_token":"apple-refresh-$code","id_token":"exchanged-$code"}"""
+                }
                 exchange.responseHeaders.add("Content-Type", "application/json")
-                exchange.sendResponseHeaders(200, body.length.toLong())
+                exchange.sendResponseHeaders(status, body.length.toLong())
                 exchange.responseBody.use { it.write(body.toByteArray()) }
             }
             start()
@@ -81,6 +100,11 @@ class AppleSignInIntegrationTest {
     @Autowired private lateinit var flags: FeatureFlags
     @Autowired private lateinit var accountDeletion: AccountDeletionService
     @MockitoBean private lateinit var verifier: AppleIdentityTokenVerifier
+    @MockitoBean private lateinit var phoneSender: PhoneVerificationSender
+    @Autowired private lateinit var phoneVerification: PhoneVerificationService
+    @Autowired private lateinit var accounts: AccountRepository
+    @Autowired private lateinit var socialIdentities: SocialIdentityRepository
+    @Autowired private lateinit var phoneIdentities: VerifiedPhoneIdentityRepository
 
     @BeforeEach fun clear() = requests.clear()
 
@@ -100,6 +124,13 @@ class AppleSignInIntegrationTest {
         )
     }
 
+    /** Apple confirms the code: its exchanged ID token names [subject]. */
+    private fun appleConfirms(code: String, subject: String) = appleSays("exchanged-$code", subject, null)
+
+    private fun accountsFor(subject: String) = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM social_identities WHERE provider='APPLE' AND provider_user_id=?", Int::class.java, subject
+    )
+
     private fun signIn(token: String, nonce: String?, code: String? = null, redirectUri: String? = null) = mockMvc.perform(
         post("/api/auth/social/apple/token").contentType(MediaType.APPLICATION_JSON).content(
             buildString {
@@ -118,6 +149,7 @@ class AppleSignInIntegrationTest {
 
         val nonce = issueNonce()
         appleSays("token-1", "001111.apple.0001", nonce)
+        appleConfirms("code-1", "001111.apple.0001")
         val accountId = JsonPath.read<Number>(
             signIn("token-1", nonce, code = "code-1")
                 .andExpect(status().isCreated)
@@ -152,18 +184,74 @@ class AppleSignInIntegrationTest {
     }
 
     @Test
-    fun aWebCodeIsExchangedWithItsRedirectUriAndAMalformedOneIsDropped() {
+    fun aWebCodeIsExchangedWithItsRedirectUriAndAMalformedOneIsRefused() {
         requests.clear()
         val first = issueNonce()
         appleSays("token-web-1", "003333.apple.0003", first)
+        appleConfirms("web-code-1", "003333.apple.0003")
         signIn("token-web-1", first, code = "web-code-1", redirectUri = "https://www.boardbuddy.kr/").andExpect(status().isCreated)
         assertThat(requests.single().second["redirect_uri"]).isEqualTo("https://www.boardbuddy.kr/")
 
         requests.clear()
         val second = issueNonce()
         appleSays("token-web-2", "003333.apple.0003", second)
-        signIn("token-web-2", second, code = "web-code-2", redirectUri = "http://evil.example/").andExpect(status().is2xxSuccessful)
-        assertThat(requests.single().second).doesNotContainKey("redirect_uri")
+        signIn("token-web-2", second, code = "web-code-2", redirectUri = "http://evil.example/").andExpect(status().isBadRequest)
+        assertThat(requests).isEmpty()
+    }
+
+    @Test
+    fun nobodyIsSignedInUnlessAppleConfirmsTheCodeForTheSameUser() {
+        val subject = "005555.apple.0005"
+
+        // No code.
+        val first = issueNonce()
+        appleSays("token-5a", subject, first)
+        signIn("token-5a", first).andExpect(status().isBadRequest)
+
+        // Apple refuses the code, or is down.
+        val second = issueNonce()
+        appleSays("token-5b", subject, second)
+        signIn("token-5b", second, code = "apple-rejects").andExpect(status().isBadRequest)
+        val third = issueNonce()
+        appleSays("token-5c", subject, third)
+        signIn("token-5c", third, code = "apple-down").andExpect(status().isServiceUnavailable)
+
+        // The code belongs to another Apple user.
+        val fourth = issueNonce()
+        appleSays("token-5d", subject, fourth)
+        appleConfirms("someone-elses-code", "006666.apple.0006")
+        signIn("token-5d", fourth, code = "someone-elses-code").andExpect(status().isBadRequest)
+
+        assertThat(accountsFor(subject)).isZero()
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM apple_sign_in_tokens WHERE refresh_token LIKE 'apple-refresh-someone%'", Int::class.java)).isZero()
+    }
+
+    @Test
+    fun appleTokensFollowAPhoneMergeAndAreRevokedWhenTheMergedAccountIsDeleted() {
+        val existing = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        socialIdentities.saveAndFlush(SocialIdentity(account = existing, provider = SocialLoginProvider.KAKAO, providerUserId = "kakao-merge-target"))
+        phoneIdentities.saveAndFlush(VerifiedPhoneIdentity(account = existing, normalizedPhoneNumber = "+821077778888", verifiedAt = LocalDateTime.now()))
+
+        val nonce = issueNonce()
+        appleSays("token-7", "007777.apple.0007", nonce)
+        appleConfirms("code-7", "007777.apple.0007")
+        val pendingId = JsonPath.read<Number>(
+            signIn("token-7", nonce, code = "code-7").andExpect(status().isCreated).andReturn().response.contentAsString,
+            "$.data.accountId"
+        ).toLong()
+
+        var sentCode: String? = null
+        doAnswer { sentCode = it.getArgument(1); null }.whenever(phoneSender).sendVerificationCode(any(), any())
+        val started = phoneVerification.start(pendingId, "010-7777-8888")
+        val merged = phoneVerification.confirm(pendingId, started.challengeId, sentCode)
+        assertThat(merged.resolution).isEqualTo(PhoneVerificationResolution.LINKED_EXISTING_ACCOUNT)
+        assertThat(merged.accountId).isEqualTo(existing.id)
+        assertThat(jdbc.queryForObject("SELECT refresh_token FROM apple_sign_in_tokens WHERE account_id=?", String::class.java, existing.id))
+            .isEqualTo("apple-refresh-code-7")
+
+        requests.clear()
+        accountDeletion.deleteForFreshSignup(existing.id!!)
+        assertThat(requests.single { it.first == "/auth/revoke" }.second["token"]).isEqualTo("apple-refresh-code-7")
     }
 
     @Test

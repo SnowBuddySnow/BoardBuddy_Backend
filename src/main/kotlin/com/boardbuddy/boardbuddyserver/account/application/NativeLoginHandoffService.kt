@@ -8,6 +8,7 @@ import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.NativeLoginHandoffRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -21,8 +22,8 @@ import java.util.HexFormat
  * Hands a sign-in finished on the Web to the native app.
  *
  * The app opens the Web login in its sign-in browser with `code_challenge = BASE64URL(SHA-256(verifier))`.
- * After the member signs in (Kakao, Naver, or signup), the Web asks for a one-time code bound to that
- * challenge and redirects to the app. The app redeems the code with its verifier for a native session.
+ * After the member signs in (Kakao, Naver, or signup) and confirms, the Web spends its own session for a
+ * one-time code bound to that challenge and redirects to the app. The app redeems the code with its verifier for a native session.
  * The code lives two minutes, works once, and is useless without the verifier that never left the app.
  */
 @Service
@@ -43,17 +44,25 @@ class NativeLoginHandoffService(
         val refreshToken: String
     )
 
-    @Transactional
-    fun create(accountId: Long, codeChallenge: String?): String {
+    /**
+     * Called by the Web with its own refresh token, not an access token: the Web session is spent
+     * ([RefreshTokenService.consumeForHandoff]), so only a live, signed-in browser session can start a
+     * native one, and only once. An access token, which stays valid for a while after sign-out, is not
+     * enough.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = [InvalidRefreshTokenException::class])
+    fun create(refreshToken: String?, codeChallenge: String?): String {
         val challenge = codeChallenge?.trim().orEmpty()
+        // Checked before the session is spent, so a malformed request costs the member nothing.
         require(CHALLENGE.matches(challenge)) { "code_challenge must be a base64url SHA-256" }
-        val account = accounts.findById(accountId).orElseThrow { ForbiddenException("An active account is required") }
-        if (account.status != AccountStatus.ACTIVE) throw ForbiddenException("Finish signing up before returning to the app")
+        val account = refreshTokens.consumeForHandoff(refreshToken) {
+            if (it.status != AccountStatus.ACTIVE) throw ForbiddenException("Finish signing up before returning to the app")
+        }
 
         val now = LocalDateTime.now(clock)
         handoffs.deleteExpired(now.minus(CLEANUP_AFTER))
         val code = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
-        handoffs.save(NativeLoginHandoff(hash(code), accountId, challenge, now.plus(LIFETIME)))
+        handoffs.save(NativeLoginHandoff(hash(code), account.id!!, challenge, now.plus(LIFETIME)))
         return code
     }
 
