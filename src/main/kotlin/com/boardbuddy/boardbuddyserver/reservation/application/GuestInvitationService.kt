@@ -97,19 +97,24 @@ class GuestInvitationService(
     ): List<InvitationView> {
         val account = requireActiveAccount(accountId)
         val now = LocalDateTime.now(clock)
-        val page = PageRequest.of(0, 20)
+        val recent = PageRequest.of(0, RECENT_HISTORY)
+        val open = PageRequest.of(0, MAX_OPEN_LISTED)
+        // Every link that can still be revoked (for SEASON that includes used ones, see revoke), plus the
+        // latest history: newer revoked or finished links must not push an older live one off the list.
         val rows = when (targetType) {
             GuestInvitationTargetType.SEASON -> {
                 val targetCrewId = crewId ?: throw IllegalArgumentException("crewId is required")
                 requireActiveMemberCrew(account, targetCrewId, requireSeasonActive = false)
-                invitations.findAllByCreatedByIdAndTargetTypeAndCrewIdOrderByCreatedAtDesc(accountId, targetType, targetCrewId, page)
+                invitations.findOpenForCrew(accountId, targetType, targetCrewId, now, open) +
+                    invitations.findAllByCreatedByIdAndTargetTypeAndCrewIdOrderByCreatedAtDesc(accountId, targetType, targetCrewId, recent)
             }
             GuestInvitationTargetType.EVENT -> {
                 val targetEventId = eventId ?: throw IllegalArgumentException("eventId is required")
                 events.findById(targetEventId).orElseThrow { ResourceNotFoundException("Event not found") }
-                invitations.findAllByCreatedByIdAndTargetTypeAndEventIdOrderByCreatedAtDesc(accountId, targetType, targetEventId, page)
+                invitations.findOpenForEvent(accountId, targetType, targetEventId, now, open) +
+                    invitations.findAllByCreatedByIdAndTargetTypeAndEventIdOrderByCreatedAtDesc(accountId, targetType, targetEventId, recent)
             }
-        }
+        }.distinctBy { it.id }.sortedByDescending { it.createdAt }
         return rows.map { InvitationView.from(it, now) }
     }
 
@@ -229,6 +234,8 @@ class GuestInvitationService(
 
     companion object {
         private const val MAX_ACTIVE_PER_MEMBER = 20L
+        private const val RECENT_HISTORY = 20
+        private const val MAX_OPEN_LISTED = 200
         private val TOKEN_REGEX = Regex("[A-Za-z0-9_-]{43}")
     }
 

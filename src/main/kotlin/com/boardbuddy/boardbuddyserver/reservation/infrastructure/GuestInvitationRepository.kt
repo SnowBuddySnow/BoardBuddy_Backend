@@ -40,6 +40,22 @@ interface GuestInvitationRepository : JpaRepository<GuestInvitation, String> {
         pageable: Pageable
     ): List<GuestInvitation>
 
+    /**
+     * The member's links that can still be revoked, however old: not revoked and not expired. A used
+     * SEASON link stays revocable (revoking withdraws the guest's access); a used EVENT link does not.
+     */
+    @Query(
+        "select g from GuestInvitation g where g.createdBy.id = :createdById and g.targetType = :targetType " +
+            "and g.crew.id = :crewId and g.revokedAt is null and g.expiresAt > :now order by g.createdAt desc"
+    )
+    fun findOpenForCrew(createdById: Long, targetType: GuestInvitationTargetType, crewId: Long, now: LocalDateTime, pageable: Pageable): List<GuestInvitation>
+
+    @Query(
+        "select g from GuestInvitation g where g.createdBy.id = :createdById and g.targetType = :targetType " +
+            "and g.event.id = :eventId and g.usedAt is null and g.revokedAt is null and g.expiresAt > :now order by g.createdAt desc"
+    )
+    fun findOpenForEvent(createdById: Long, targetType: GuestInvitationTargetType, eventId: Long, now: LocalDateTime, pageable: Pageable): List<GuestInvitation>
+
     fun countByCreatedByIdAndUsedAtIsNullAndRevokedAtIsNullAndExpiresAtAfter(
         createdById: Long,
         now: LocalDateTime

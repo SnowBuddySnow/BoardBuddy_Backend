@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.AccountDeletionService
+import com.boardbuddy.boardbuddyserver.account.application.AppleSignInTokenService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResolution
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
@@ -60,6 +61,7 @@ class AppleSignInIntegrationTest {
         private val mysql = IntegrationMySql("apple_sign_in")
         private val keys: KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         private val requests = CopyOnWriteArrayList<Pair<String, Map<String, String>>>()
+        @Volatile private var revokeDown = false
         private val apple: HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { exchange ->
                 val form = exchange.requestBody.readAllBytes().toString(Charsets.UTF_8).split('&').filter { it.isNotEmpty() }
@@ -67,6 +69,7 @@ class AppleSignInIntegrationTest {
                 requests += exchange.requestURI.path to form
                 val code = form["code"]
                 val (status, body) = when {
+                    exchange.requestURI.path == "/auth/revoke" && revokeDown -> 503 to "{}"
                     exchange.requestURI.path != "/auth/token" -> 200 to "{}"
                     code == "apple-rejects" -> 400 to """{"error":"invalid_grant"}"""
                     code == "apple-down" -> 500 to "{}"
@@ -106,7 +109,13 @@ class AppleSignInIntegrationTest {
     @Autowired private lateinit var socialIdentities: SocialIdentityRepository
     @Autowired private lateinit var phoneIdentities: VerifiedPhoneIdentityRepository
 
-    @BeforeEach fun clear() = requests.clear()
+    @Autowired private lateinit var appleTokens: AppleSignInTokenService
+    @Autowired private lateinit var clock: java.time.Clock
+
+    @BeforeEach fun clear() {
+        requests.clear()
+        revokeDown = false
+    }
 
     @AfterEach fun resetFlag() {
         jdbc.update("DELETE FROM feature_flags WHERE flag_key=?", ReleaseFlags.APPLE_SIGN_IN)
@@ -146,6 +155,9 @@ class AppleSignInIntegrationTest {
     @Test
     fun aNonceBoundTokenSignsInOnceAndDeletionRevokesTheAppleToken() {
         mockMvc.perform(get("/api/auth/social/apple/config")).andExpect(jsonPath("$.data.enabled").value(true))
+        // A client whose tokens the server would refuse (a web Services ID missing from the audiences) is told so.
+        mockMvc.perform(get("/api/auth/social/apple/config").param("clientId", CLIENT_ID)).andExpect(jsonPath("$.data.enabled").value(true))
+        mockMvc.perform(get("/api/auth/social/apple/config").param("clientId", "kr.boardbuddy.web")).andExpect(jsonPath("$.data.enabled").value(false))
 
         val nonce = issueNonce()
         appleSays("token-1", "001111.apple.0001", nonce)
@@ -252,6 +264,39 @@ class AppleSignInIntegrationTest {
         requests.clear()
         accountDeletion.deleteForFreshSignup(existing.id!!)
         assertThat(requests.single { it.first == "/auth/revoke" }.second["token"]).isEqualTo("apple-refresh-code-7")
+    }
+
+    @Test
+    fun aRevocationThatFailsAfterDeletionIsKeptAndRetriedUntilAppleConfirms() {
+        val nonce = issueNonce()
+        appleSays("token-8", "008888.apple.0008", nonce)
+        appleConfirms("code-8", "008888.apple.0008")
+        val accountId = JsonPath.read<Number>(
+            signIn("token-8", nonce, code = "code-8").andExpect(status().isCreated).andReturn().response.contentAsString,
+            "$.data.accountId"
+        ).toLong()
+
+        // Apple is down when the account is deleted: the deletion still completes and the token is queued.
+        revokeDown = true
+        requests.clear()
+        accountDeletion.deleteForFreshSignup(accountId)
+        assertThat(requests.single().first).isEqualTo("/auth/revoke")
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM apple_sign_in_tokens WHERE account_id=?", Int::class.java, accountId)).isZero()
+        val queued = jdbc.queryForMap("SELECT id, refresh_token, attempts, next_attempt_at FROM apple_sign_in_revocations WHERE refresh_token=?", "apple-refresh-code-8")
+        assertThat(queued["attempts"]).isEqualTo(1)
+        assertThat(queued["next_attempt_at"] as LocalDateTime).isAfter(LocalDateTime.now(clock).plusMinutes(10))
+
+        // Not due yet: the retry job leaves it alone.
+        requests.clear()
+        appleTokens.revokeDue()
+        assertThat(requests).isEmpty()
+
+        // Once due and Apple is back, the retry revokes it and removes the queued token.
+        revokeDown = false
+        jdbc.update("UPDATE apple_sign_in_revocations SET next_attempt_at = ? WHERE id = ?", LocalDateTime.now(clock).minusMinutes(1), queued["id"])
+        appleTokens.revokeDue()
+        assertThat(requests.single().second["token"]).isEqualTo("apple-refresh-code-8")
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM apple_sign_in_revocations WHERE id=?", Int::class.java, queued["id"])).isZero()
     }
 
     @Test

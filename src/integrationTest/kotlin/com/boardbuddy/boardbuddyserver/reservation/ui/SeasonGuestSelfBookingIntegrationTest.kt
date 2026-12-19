@@ -201,6 +201,16 @@ class SeasonGuestSelfBookingIntegrationTest {
         request("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to disabledProof)).andExpect(status().isNotFound)
     }
 
+    @Test fun anOlderLiveLinkStaysListedBehindNewerHistory() {
+        val f = fixture()
+        jdbc.update("UPDATE guest_invitations SET created_at=? WHERE id=?", LocalDateTime.now().minusDays(1), f.invitationId)
+        repeat(20) { invitations.revoke(f.member.id!!, invitations.create(f.member.id!!, GuestInvitationTargetType.SEASON, f.crew.id, null, 24).invitation.id) }
+        val listed = invitations.listMine(f.member.id!!, GuestInvitationTargetType.SEASON, f.crew.id, null)
+        assertThat(listed).hasSize(21)
+        assertThat(listed.last().id).isEqualTo(f.invitationId)
+        assertThat(listed.last().status).isEqualTo("AVAILABLE")
+    }
+
     @Test fun independentInvitationsCanConcurrentlyConfirmOneNewPhone() {
         val first = fixture()
         val second = fixture()

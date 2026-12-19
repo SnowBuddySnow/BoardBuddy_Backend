@@ -4,6 +4,7 @@ import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.SessionClient
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
@@ -70,7 +71,7 @@ class NativeLoginHandoffIntegrationTest {
 
     @Test
     fun aWebSessionBecomesANativeSessionExactlyOnce() {
-        val account = accounts.save(Account(status = AccountStatus.ACTIVE))
+        val account = accounts.save(Account(status = AccountStatus.ACTIVE, userType = AccountType.REGULAR))
         val web = webSession(account)
         val code: String = JsonPath.read(create(web).andExpect(status().isOk).andReturn().response.contentAsString, "$.data.code")
 
@@ -92,7 +93,7 @@ class NativeLoginHandoffIntegrationTest {
 
     @Test
     fun anAccessTokenOrANativeOrSignedOutSessionCannotStartAHandoff() {
-        val account = accounts.save(Account(status = AccountStatus.ACTIVE))
+        val account = accounts.save(Account(status = AccountStatus.ACTIVE, userType = AccountType.REGULAR))
 
         // A bearer access token is not a credential for this endpoint, and the old route is gone.
         mockMvc.perform(
@@ -128,7 +129,7 @@ class NativeLoginHandoffIntegrationTest {
 
     @Test
     fun aWrongVerifierBurnsTheCodeAndOtherMisuseIsRefused() {
-        val account = accounts.save(Account(status = AccountStatus.ACTIVE))
+        val account = accounts.save(Account(status = AccountStatus.ACTIVE, userType = AccountType.REGULAR))
         val code = codeFor(account)
         redeem(code, codeVerifier = "w".repeat(43)).andExpect(status().isBadRequest)
         redeem(code).andExpect(status().isBadRequest)
@@ -145,6 +146,11 @@ class NativeLoginHandoffIntegrationTest {
         val pendingWeb = webSession(pending)
         create(pendingWeb).andExpect(status().isForbidden)
         assertThat(revokedSessions(pending, SessionClient.WEB)).isZero()
+        // A legacy GENERAL member must pick Student or General on the Web first; the app has no such screen.
+        val legacy = accounts.save(Account(status = AccountStatus.ACTIVE))
+        val legacyWeb = webSession(legacy)
+        create(legacyWeb).andExpect(status().isForbidden)
+        assertThat(revokedSessions(legacy, SessionClient.WEB)).isZero()
         create(web).andExpect(status().isOk)
     }
 }

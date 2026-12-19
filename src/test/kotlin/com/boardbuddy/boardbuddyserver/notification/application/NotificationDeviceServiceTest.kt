@@ -103,7 +103,7 @@ class NotificationDeviceServiceTest {
 
         service.register(10L, command(id = "install-new-1"))
 
-        verify(devices).delete(old)
+        verify(devices).deleteIfOwnedBy(1L, 10L)
     }
 
     @Test
@@ -116,13 +116,14 @@ class NotificationDeviceServiceTest {
         assertThatThrownBy { service.register(10L, command(id = "install-new-2")) }
             .isInstanceOf(PushTokenInUseException::class.java)
             .hasMessageNotContaining("synthetic")
-        verify(devices, never()).delete(any<NotificationDevice>())
+        verify(devices, never()).deleteIfOwnedBy(any(), any())
 
         stranger.status = AccountStatus.DELETED
         savesWithId(2L)
         whenever(devices.findAllByAccountId(10L)).thenReturn(emptyList())
         service.register(10L, command(id = "install-new-2"))
-        verify(devices).delete(held)
+        // Released only while it still belongs to the deleted member.
+        verify(devices).deleteIfOwnedBy(1L, 20L)
     }
 
     @Test
@@ -134,8 +135,10 @@ class NotificationDeviceServiceTest {
 
         service.register(10L, command(id = "install-0011"))
 
-        val deleted = argumentCaptor<Iterable<NotificationDevice>>().also { verify(devices).deleteAll(it.capture()) }.firstValue.toList()
-        assertThat(deleted.map { it.id }).containsExactly(1L)
+        // Each evicted row is deleted only while it still belongs to this member, so an installation
+        // another member claimed in the meantime is left alone.
+        verify(devices).deleteIfOwnedBy(1L, 10L)
+        verify(devices, never()).deleteIfOwnedBy(org.mockito.kotlin.eq(2L), any())
     }
 
     @Test
@@ -153,6 +156,8 @@ class NotificationDeviceServiceTest {
         assertThatThrownBy { service.register(10L, command(token = "not-an-expo-token")) }
             .hasMessageNotContaining("not-an-expo-token")
         assertThatThrownBy { service.register(10L, command(appVersion = "1.2.3.4")) }.hasMessage("Invalid app version")
+        // Longer than the VARCHAR(20) column: a validation error, not a misleading conflict.
+        assertThatThrownBy { service.register(10L, command(appVersion = "1234567.1.1")) }.hasMessage("Invalid app version")
 
         whenever(accounts.findForCrewJoin(10L)).thenReturn(Optional.of(Account(id = 10L, status = AccountStatus.SUSPENDED)))
         assertThatThrownBy { service.register(10L, command()) }.isInstanceOf(ForbiddenException::class.java)

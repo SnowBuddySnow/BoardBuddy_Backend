@@ -6,6 +6,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.mock
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.web.reactive.function.client.WebClient
 import java.security.KeyPairGenerator
 import java.security.spec.ECGenParameterSpec
@@ -18,7 +19,8 @@ class AppleSignInTokenServiceTest {
         FoundationAuthProperties(apple = FoundationAuthProperties.Apple(teamId = teamId, keyId = keyId, privateKey = privateKey)),
         mock<AppleSignInStore>(),
         WebClient.builder(),
-        Clock.systemUTC()
+        Clock.systemUTC(),
+        mock<PlatformTransactionManager>()
     )
 
     @Test
@@ -38,5 +40,12 @@ class AppleSignInTokenServiceTest {
         assertThat(service(teamId = null, keyId = null, privateKey = null).exchange("kr.boardbuddy.app", null)).isNull()
         assertThatThrownBy { service(teamId = null, keyId = null, privateKey = null).exchange("kr.boardbuddy.app", "c", "http://evil.example/") }
             .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun retriesBackOffFromFifteenMinutesToADay() {
+        assertThat(AppleSignInTokenService.retryDelay(0)).isEqualTo(java.time.Duration.ofMinutes(15))
+        assertThat(AppleSignInTokenService.retryDelay(2)).isEqualTo(java.time.Duration.ofMinutes(60))
+        assertThat(AppleSignInTokenService.retryDelay(30)).isEqualTo(java.time.Duration.ofDays(1))
     }
 }

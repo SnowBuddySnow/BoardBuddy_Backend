@@ -51,7 +51,7 @@ class NotificationDeviceService(
         require(command.provider.accepts(rawToken)) { "Push token does not match provider ${command.provider}" }
         val pushToken = command.provider.normalize(rawToken)
         val appVersion = command.appVersion?.trim()?.ifEmpty { null }
-        require(appVersion == null || APP_VERSION.matches(appVersion)) { "Invalid app version" }
+        require(appVersion == null || (appVersion.length <= MAX_APP_VERSION_LENGTH && APP_VERSION.matches(appVersion))) { "Invalid app version" }
 
         val now = LocalDateTime.now(clock)
         val account = accounts.findForCrewJoin(accountId)
@@ -72,7 +72,7 @@ class NotificationDeviceService(
                 if (holder.account.id != account.id && holderStatus != AccountStatus.DELETED && holderStatus != AccountStatus.SUSPENDED) {
                     throw PushTokenInUseException()
                 }
-                devices.delete(holder)
+                devices.deleteIfOwnedBy(holder.id!!, holder.account.id!!)
                 devices.flush()
             }
 
@@ -113,8 +113,7 @@ class NotificationDeviceService(
             .filter { it.id != keepId }
             .sortedWith(compareBy<NotificationDevice> { it.registeredAt }.thenBy { it.id })
             .take(owned.size - MAX_DEVICES_PER_ACCOUNT)
-        devices.deleteAll(stale)
-        devices.flush()
+        stale.forEach { devices.deleteIfOwnedBy(it.id!!, accountId) }
     }
 
     private fun newSecret(): String =
@@ -158,7 +157,9 @@ class NotificationDeviceService(
         private const val MAX_TOKEN_LENGTH = 255
         private const val MAX_SECRET_LENGTH = 128
         private val INSTALLATION_ID = Regex("""^[A-Za-z0-9-]{8,64}$""")
-        private val APP_VERSION = Regex("""^\d+(\.\d+){0,2}$""")
+        /** The app_version column is VARCHAR(20); each part is bounded so no valid version can overflow it. */
+        private const val MAX_APP_VERSION_LENGTH = 20
+        private val APP_VERSION = Regex("""^\d{1,6}(\.\d{1,6}){0,2}$""")
     }
 }
 
