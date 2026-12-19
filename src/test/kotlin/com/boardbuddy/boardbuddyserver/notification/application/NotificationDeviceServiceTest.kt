@@ -107,6 +107,25 @@ class NotificationDeviceServiceTest {
     }
 
     @Test
+    fun anotherActiveMembersTokenIsRefusedButADeletedMembersIsReleased() {
+        activeAccount()
+        val stranger = Account(id = 20L, status = AccountStatus.ACTIVE)
+        val held = device(1L, "install-held-1").apply { this.account = stranger }
+        whenever(devices.findByProviderAndPushToken(NotificationDevice.Provider.EXPO, "ExponentPushToken[synthetic]")).thenReturn(held)
+
+        assertThatThrownBy { service.register(10L, command(id = "install-new-2")) }
+            .isInstanceOf(PushTokenInUseException::class.java)
+            .hasMessageNotContaining("synthetic")
+        verify(devices, never()).delete(any<NotificationDevice>())
+
+        stranger.status = AccountStatus.DELETED
+        savesWithId(2L)
+        whenever(devices.findAllByAccountId(10L)).thenReturn(emptyList())
+        service.register(10L, command(id = "install-new-2"))
+        verify(devices).delete(held)
+    }
+
+    @Test
     fun keepsTheNewestTenInstallations() {
         activeAccount()
         savesWithId(100L)

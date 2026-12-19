@@ -30,7 +30,9 @@ class NotificationDeviceService(
 
     /**
      * Idempotent upsert. An installation follows whoever last signed in on it, and a token that
-     * moved to a new installation (reinstall) is released from the old one.
+     * moved to a new installation of the same member (reinstall) is released from the old one.
+     *
+     * A token held by another member's installation is not taken over ([PushTokenInUseException]).
      *
      * The first registration of an installation issues a secret that only the app keeps. Every later
      * registration of that installation must present it, so knowing an installation ID is not enough
@@ -62,7 +64,17 @@ class NotificationDeviceService(
         }
         devices.findByProviderAndPushToken(command.provider, pushToken)
             ?.takeIf { it.installationId != command.installationId }
-            ?.let { devices.delete(it); devices.flush() }
+            ?.let { holder ->
+                // A token moves to a new installation only within one member (a reinstall), or away from
+                // an account that can no longer use it. Taking another member's token would need proof
+                // of the device that only a push sender can give, so it is refused.
+                val holderStatus = holder.account.status
+                if (holder.account.id != account.id && holderStatus != AccountStatus.DELETED && holderStatus != AccountStatus.SUSPENDED) {
+                    throw PushTokenInUseException()
+                }
+                devices.delete(holder)
+                devices.flush()
+            }
 
         var issuedSecret: String? = null
         val device = existing
@@ -153,4 +165,12 @@ class NotificationDeviceService(
 /** The app should forget its installation ID and secret, then register as a new installation. */
 class InstallationSecretMismatchException : RuntimeException("This installation is registered with a different secret") {
     val code = "INSTALLATION_SECRET_MISMATCH"
+}
+
+/**
+ * The push token is registered to another member's installation. The app keeps working without push;
+ * the message never says which account holds the token.
+ */
+class PushTokenInUseException : RuntimeException("This push token is registered to another installation") {
+    val code = "PUSH_TOKEN_IN_USE"
 }
