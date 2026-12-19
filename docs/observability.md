@@ -349,3 +349,71 @@ Durable Object expiration is implemented in application code because the
 storage API has no native TTL option. Values expire immediately on reads, and
 an hourly alarm sweeps a bounded page of unused expired keys. Cleanup may lag
 logical expiration; budgets and cooldowns are enforced independently of cleanup.
+
+## Application error tracking (GlitchTip)
+
+GlitchTip complements Grafana metrics and logs with exception grouping, stack
+traces, and release correlation across backend, web, and mobile using the
+Sentry protocol. Leaving the DSN unset disables error reporting locally and in
+CI without affecting runtime behavior.
+
+### Environment configuration
+
+Provision separate GlitchTip projects (one per surface, or environment-tagged
+DSNs with strict environment variables) and configure only HTTPS DSNs in hosted
+environments:
+
+| Surface | DSN variable | Environment variable | Release format | Where configured |
+| --- | --- | --- | --- | --- |
+| Backend (`BoardBuddy_Backend`) | `GLITCHTIP_DSN` | `OBSERVABILITY_ENVIRONMENT` (`staging` \| `production`) | `boardbuddy-backend@<APP_REVISION>` | Host `/opt/boardbuddy/.env` |
+| Web (`apps/web`) | `VITE_GLITCHTIP_DSN` | `VITE_OBSERVABILITY_ENVIRONMENT` (`staging` \| `production`) | `boardbuddy-web@<version>+<sha7>` | Vercel Preview (`staging`) & Production (`production`) |
+| Mobile (`apps/mobile`) | `EXPO_PUBLIC_GLITCHTIP_DSN` | `EXPO_PUBLIC_OBSERVABILITY_ENVIRONMENT` (`staging` \| `production`) | `boardbuddy-mobile@<version>` | EAS `staging` & `production` environment variables |
+
+### Privacy and zero-PII posture
+
+- **Backend (`GlitchTipConfiguration`)**: `sentry.send-default-pii=false`,
+  `sentry.max-request-body-size=NONE`, `sentry.traces-sample-rate=0`. The
+  `BeforeSendCallback` drops log-derived events (`event.logger != null`),
+  clears `event.user` and `event.request`, and attaches only the trimmed,
+  bounded non-PII `requestId` tag from SLF4J MDC (`RequestIdFilter`) so an
+  exception can be correlated with filtered backend logs.
+- **Web (`apps/web/src/lib/observability.ts`, `PageBoundary.tsx`)**:
+  `sendDefaultPii: false`, `tracesSampleRate: 0`, strips `user`, cookies,
+  headers, bodies, and URL query/fragment strings in `beforeSend` and
+  `beforeBreadcrumb`. `PageBoundary` reports view-level render crashes via
+  `captureException` with only non-PII `boundary` and `view` tags.
+- **Mobile (`apps/mobile/src/lib/observability.ts`, `_layout.tsx`)**:
+  Zero-extra-native-dependency Sentry Envelope reporter over HTTPS `fetch`.
+  Enforces HTTPS DSN and `staging`/`production` environment, scrubs tokens,
+  emails, phone numbers, and query/fragment strings from messages/frames,
+  never sends `user` or `request` objects, applies per-fingerprint dedupe and
+  rate limits, and reports crashes from the root Expo Router `ErrorBoundary`
+  and global JS error handler.
+
+### Staging verification
+
+1. Create the GlitchTip project(s) and copy the HTTPS client DSNs. Keep DSNs in
+   host/Vercel/EAS secret configuration — never commit them to Git.
+2. **Backend staging**: Set `OBSERVABILITY_ENVIRONMENT=staging` and
+   `GLITCHTIP_DSN=https://...` in `/opt/boardbuddy/.env` on the staging host
+   and deploy through the normal `develop` pipeline. Confirm the application
+   starts cleanly (`/actuator/health` is `UP`) and verify in GlitchTip that a
+   controlled server-side test error arrives with:
+   - `environment: staging`
+   - `release: boardbuddy-backend@<APP_REVISION>`
+   - `requestId` tag matching the `X-Request-Id` response header / backend log line
+   - no `user`, `request`, headers, cookies, or body fields
+3. **Web staging**: Set `VITE_GLITCHTIP_DSN` and
+   `VITE_OBSERVABILITY_ENVIRONMENT=staging` on Vercel Preview (`develop`).
+   Trigger a controlled error in staging preview and confirm it arrives with
+   `environment: staging`, `release: boardbuddy-web@...`, `boundary`/`view`
+   tags (for `PageBoundary` crashes), and no `user`, cookies, tokens, or query
+   strings.
+4. **Mobile staging**: Set `EXPO_PUBLIC_GLITCHTIP_DSN` and
+   `EXPO_PUBLIC_OBSERVABILITY_ENVIRONMENT=staging` in the EAS `staging`
+   environment, build a staging client, and confirm a controlled error arrives
+   with `environment: staging`, `release: boardbuddy-mobile@<version>`,
+   `platform` / `boundary` tags, and zero PII.
+5. Configure GlitchTip alert rules / notification routing after staging
+   verification passes, then apply the corresponding `production` DSNs and
+   `*_OBSERVABILITY_ENVIRONMENT=production` values.
