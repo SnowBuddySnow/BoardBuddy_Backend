@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <springProperty scope="context" name="OBSERVABILITY_ENV_OVERRIDE" source="OBSERVABILITY_ENVIRONMENT" defaultValue=""/>
+    <springProperty scope="context" name="SENTRY_ENV" source="sentry.environment" defaultValue="local"/>
+    <springProperty scope="context" name="APP_REVISION_OVERRIDE" source="APP_REVISION" defaultValue=""/>
+    <springProperty scope="context" name="BUILD_REVISION" source="boardbuddy.build.revision" defaultValue="local"/>
+    <springProperty scope="context" name="LOG_FILE_NAME" source="logging.file.name" defaultValue=""/>
+    <springProperty scope="context" name="ROLLING_MAX_FILE_SIZE" source="logging.logback.rollingpolicy.max-file-size" defaultValue="10MB"/>
+    <springProperty scope="context" name="ROLLING_MAX_HISTORY" source="logging.logback.rollingpolicy.max-history" defaultValue="7"/>
+    <springProperty scope="context" name="ROLLING_TOTAL_SIZE_CAP" source="logging.logback.rollingpolicy.total-size-cap" defaultValue="200MB"/>
+    <springProperty scope="context" name="ROLLING_CLEAN_HISTORY_ON_START" source="logging.logback.rollingpolicy.clean-history-on-start" defaultValue="true"/>
+    <springProperty scope="context" name="ROLLING_FILE_NAME_PATTERN" source="logging.logback.rollingpolicy.file-name-pattern" defaultValue=""/>
+
+    <property name="RESOLVED_OBSERVABILITY_ENVIRONMENT" value="${OBSERVABILITY_ENV_OVERRIDE:-${SENTRY_ENV:-local}}"/>
+    <property name="RESOLVED_APP_REVISION" value="${APP_REVISION_OVERRIDE:-${BUILD_REVISION:-local}}"/>
+
+    <property name="READABLE_CONSOLE_PATTERN"
+              value="%clr(%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}){} %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr([%X{requestId:-}]){yellow} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n${LOG_EXCEPTION_CONVERSION_WORD:-%wEx}"/>
+    <property name="READABLE_FILE_PATTERN"
+              value="%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}} ${LOG_LEVEL_PATTERN:-%5p} ${PID:- } --- [%t] [%X{requestId:-}] %-40.40logger{39} : %m%n${LOG_EXCEPTION_CONVERSION_WORD:-%wEx}"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>${CONSOLE_LOG_THRESHOLD:-TRACE}</level>
+        </filter>
+        <encoder class="com.boardbuddy.boardbuddyserver.common.logging.BoardBuddyLogEncoder">
+            <environment>${RESOLVED_OBSERVABILITY_ENVIRONMENT}</environment>
+            <revision>${RESOLVED_APP_REVISION}</revision>
+            <pattern>${READABLE_CONSOLE_PATTERN}</pattern>
+            <charset>${CONSOLE_LOG_CHARSET:-UTF-8}</charset>
+        </encoder>
+    </appender>
+
+    <appender name="FILE" class="com.boardbuddy.boardbuddyserver.common.logging.OptionalRollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>${FILE_LOG_THRESHOLD:-TRACE}</level>
+        </filter>
+        <file>${LOG_FILE_NAME:-}</file>
+        <maxFileSize>${ROLLING_MAX_FILE_SIZE:-10MB}</maxFileSize>
+        <maxHistory>${ROLLING_MAX_HISTORY:-7}</maxHistory>
+        <totalSizeCap>${ROLLING_TOTAL_SIZE_CAP:-200MB}</totalSizeCap>
+        <cleanHistoryOnStart>${ROLLING_CLEAN_HISTORY_ON_START:-true}</cleanHistoryOnStart>
+        <fileNamePattern>${ROLLING_FILE_NAME_PATTERN:-}</fileNamePattern>
+        <encoder class="com.boardbuddy.boardbuddyserver.common.logging.BoardBuddyLogEncoder">
+            <environment>${RESOLVED_OBSERVABILITY_ENVIRONMENT}</environment>
+            <revision>${RESOLVED_APP_REVISION}</revision>
+            <pattern>${READABLE_FILE_PATTERN}</pattern>
+            <charset>${FILE_LOG_CHARSET:-UTF-8}</charset>
+        </encoder>
+    </appender>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+    </root>
+</configuration>

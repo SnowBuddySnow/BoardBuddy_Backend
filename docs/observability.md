@@ -103,6 +103,92 @@ loopback port 9091 by Compose. The scrape token is not an application JWT. Alloy
 does not mount the Docker socket, open a listening network port, or discover
 arbitrary containers. Its service is memory- and CPU-limited.
 
+## Application logging and request correlation
+
+### Structured Logback format
+
+Application logging is configured in `src/main/resources/logback-spring.xml`
+using Spring Boot 4's native `StructuredLogFormatter` / `JsonWriter` API (zero
+external logging dependencies) via `BoardBuddyLogEncoder`,
+`BoardBuddyStructuredLogFormatter`, and `OptionalRollingFileAppender`:
+
+- **`local`, `test`, and `ci`** (any `OBSERVABILITY_ENVIRONMENT` other than
+  `staging` or `production`): emits human-readable console output that explicitly
+  prints `[%X{requestId:-}]`. File logging stays inactive unless
+  `logging.file.name` (`LOGGING_FILE_NAME`) is set, so tests and local runs never
+  create stray log files.
+- **`staging` and `production`** (`OBSERVABILITY_ENVIRONMENT=staging|production`):
+  emits single-line JSON to both stdout and the bounded rolling file configured
+  by `LOGGING_FILE_NAME=/var/log/boardbuddy/application.log`. Each JSON line
+  contains:
+  - `timestamp` (ISO-8601 UTC)
+  - `level` (`INFO`, `WARN`, `ERROR`, etc.)
+  - `logger` (abbreviated to stay concise)
+  - `message` (single-line sanitized)
+  - `requestId` (from `MDC["requestId"]`, omitted when outside a request)
+  - `environment` (`OBSERVABILITY_ENVIRONMENT`)
+  - `revision` (`APP_REVISION`)
+  - `exception` (optional concise single-line class, message, top frames, and
+    root cause capped so WARN/ERROR lines stay under Alloy's 768-byte drop limit)
+- **Rolling-file bounds**: `application.yaml` preserves the bounded
+  `SizeAndTimeBasedRollingPolicy` (`10MB` max file size, `7` daily archives,
+  `200MB` total cap, `clean-history-on-start: true`), writing `application.log*`
+  into the `boardbuddy_backend_logs` Docker volume tailed by
+  `ops/monitoring/agent/config.alloy`.
+
+### Request ID correlation and PII-safe HTTP access summary
+
+- `RequestIdFilter` (`Ordered.HIGHEST_PRECEDENCE + 10`) runs before Spring
+  Security so even 401/403 responses carry a correlation ID. It validates an
+  incoming `X-Request-Id` header (rejecting blank, overlong, or control/newline
+  values in favor of a fresh UUID), stores it in `MDC["requestId"]`, echoes
+  `X-Request-Id` on the response, and clears the MDC key in `finally`.
+- `HttpAccessLogFilter` (`RequestIdFilter.FILTER_ORDER + 1`) logs one compact
+  summary line after every request completes:
+  `http_access method=<METHOD> path=<URI_PATH> status=<CODE> durationMs=<MS> requestId=<ID>`.
+  - **Log levels**: `INFO` for `< 400`, `WARN` for `400..499`, `ERROR` for
+    `>= 500` (including uncaught exceptions). This lets Alloy's `WARN`/`ERROR`
+    filter ship request failures to Grafana Cloud Loki without flooding the Free
+    tier with routine `2xx` traffic.
+  - **Health/scrape noise suppression**: healthy (`< 400`) requests to
+    `/actuator/health`, `/actuator/health/**`, and `/actuator/prometheus` are
+    logged at `DEBUG` only (skipped at `INFO`). Failing (`>= 400`) probes or
+    unauthorized scrapes are still logged at `WARN`/`ERROR`.
+  - **Zero-PII guarantee**: `HttpAccessLogFilter` logs only the HTTP method,
+    sanitized URI path, status code, duration, and `requestId`. It **never** logs
+    query strings, request/response headers, cookies, bearer/OAuth tokens, phone
+    numbers, email addresses, client IPs, or request/response bodies.
+
+### Live-host Alloy rollout and retention checklist
+
+Before enabling live log shipping on DigitalOcean hosts (tracking the gaps
+recorded in [the live audit](observability-audit-2026-12-01.md)):
+
+1. **Rotate expired telemetry and management tokens**: replace the expired
+   Grafana Cloud management, Prometheus/Loki read, and Prometheus/Loki write
+   tokens plus the Cloudflare management token in protected operator storage and
+   update GitHub secrets (`GRAFANA_METRICS_READ_TOKEN`,
+   `GRAFANA_LOGS_READ_TOKEN`) and host secret files under
+   `/etc/boardbuddy/monitoring-agent/secrets/`.
+2. **Satisfy staging host prerequisites**: restore at least 256 MiB available RAM
+   on `boardbuddy-stg` without lowering `install-agent.sh`'s memory gate, install
+   the Debian `acl` package (`setfacl`), provision `METRICS_SCRAPE_TOKEN` through
+   the normal backend deployment flow (never restarting the app outside the
+   standard deploy), and update the host container-metrics collector.
+3. **Install and verify Alloy on staging first, then production**: run
+   `ops/monitoring/agent/install-agent.sh` on staging, confirm JSON `WARN`/`ERROR`
+   lines from `/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application.log*`
+   and Prometheus scrapes arrive in Grafana Cloud with `requestId`, `environment`,
+   and `revision` intact, and only then repeat on production.
+4. **Verify 3-month access-log retention separately from Grafana Cloud Free**:
+   Grafana Cloud Free retains shipped Loki logs for **14 days**, and the backend
+   container rolling-file policy keeps up to **7 days / 200 MB** of local
+   application logs. If operational or privacy/compliance policy requires
+   **3-month access-log retention**, verify and maintain that 90-day retention on
+   the edge/host access-log store (for example Caddy/reverse-proxy access logs or
+   archived host storage with bounded rotation and PII redaction) rather than
+   relying on Loki's 14-day Free-tier window or the 7-day backend rolling volume.
+
 ## Cost and safety limits
 
 The configuration is designed for Grafana Cloud Free and Cloudflare Workers Free

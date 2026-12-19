@@ -1,0 +1,158 @@
+package com.boardbuddy.boardbuddyserver.common.logging
+
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.classic.spi.LoggingEvent
+import ch.qos.logback.core.ConsoleAppender
+import ch.qos.logback.core.status.Status
+import com.boardbuddy.boardbuddyserver.common.filter.RequestIdFilter
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
+import org.slf4j.MDC
+import org.springframework.boot.logging.LogFile
+import org.springframework.boot.logging.LoggingInitializationContext
+import org.springframework.boot.logging.logback.LogbackLoggingSystem
+import org.springframework.mock.env.MockEnvironment
+import tools.jackson.databind.ObjectMapper
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+
+class StructuredLoggingConfigurationTest {
+
+    private val loggingSystem = LogbackLoggingSystem(javaClass.classLoader)
+    private val objectMapper = ObjectMapper()
+
+    @AfterEach
+    fun restoreDefaultLogging() {
+        MDC.clear()
+        loggingSystem.cleanUp()
+        loggingSystem.initialize(LoggingInitializationContext(MockEnvironment()), null, null)
+    }
+
+    @Test
+    fun `local logback-spring configuration loads cleanly and emits requestId MDC without creating a log file`() {
+        val env = MockEnvironment()
+            .withProperty("sentry.environment", "local")
+            .withProperty("boardbuddy.build.revision", "local-dev")
+
+        val context = initializeLogging(env)
+        val errorsAndWarnings = context.statusManager.copyOfStatusList.filter { it.level >= Status.WARN }
+        assertTrue(errorsAndWarnings.isEmpty(), "Expected no Logback warnings/errors, found: $errorsAndWarnings")
+
+        val root = context.getLogger(Logger.ROOT_LOGGER_NAME)
+        val consoleAppender = root.getAppender("CONSOLE") as ConsoleAppender
+        val fileAppender = root.getAppender("FILE") as OptionalRollingFileAppender
+        val encoder = consoleAppender.encoder as BoardBuddyLogEncoder
+
+        assertFalse(encoder.isStructuredMode)
+        assertFalse(fileAppender.isStarted, "FILE appender should remain inactive when logging.file.name is unset")
+
+        MDC.put(RequestIdFilter.MDC_KEY, "req-local-123")
+        val event = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.common.filter.HttpAccessLogFilter"),
+            Level.INFO,
+            "http_access method=GET path=/api/events status=200 durationMs=11 requestId=req-local-123",
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val encoded = String(encoder.encode(event), StandardCharsets.UTF_8)
+        assertTrue(encoded.contains("[req-local-123]"), "Expected readable log line to include [requestId], got: $encoded")
+        assertTrue(encoded.contains("http_access method=GET path=/api/events status=200"))
+    }
+
+    @Test
+    fun `staging logback-spring configuration emits single-line JSON to console and rolling file`(@TempDir tempDir: Path) {
+        val logFilePath = tempDir.resolve("application.log")
+        val env = MockEnvironment()
+            .withProperty("OBSERVABILITY_ENVIRONMENT", "staging")
+            .withProperty("APP_REVISION", "sha-20261219")
+            .withProperty("logging.file.name", logFilePath.toString())
+            .withProperty("logging.logback.rollingpolicy.max-file-size", "10MB")
+            .withProperty("logging.logback.rollingpolicy.max-history", "7")
+            .withProperty("logging.logback.rollingpolicy.total-size-cap", "200MB")
+            .withProperty("logging.logback.rollingpolicy.clean-history-on-start", "true")
+
+        val context = initializeLogging(env)
+        val errorsAndWarnings = context.statusManager.copyOfStatusList.filter { it.level >= Status.WARN }
+        assertTrue(errorsAndWarnings.isEmpty(), "Expected no Logback warnings/errors, found: $errorsAndWarnings")
+
+        val root = context.getLogger(Logger.ROOT_LOGGER_NAME)
+        val consoleAppender = root.getAppender("CONSOLE") as ConsoleAppender
+        val fileAppender = root.getAppender("FILE") as OptionalRollingFileAppender
+        val consoleEncoder = consoleAppender.encoder as BoardBuddyLogEncoder
+
+        assertTrue(consoleEncoder.isStructuredMode)
+        assertTrue(fileAppender.isStarted, "FILE appender should be active when logging.file.name is set")
+
+        val testLogger = context.getLogger("com.boardbuddy.boardbuddyserver.event.application.EventService")
+        MDC.put(RequestIdFilter.MDC_KEY, "req-stg-456")
+        testLogger.error("Failed to process event", IllegalStateException("database timeout", RuntimeException("socket closed")))
+
+        val lines = Files.readAllLines(logFilePath, StandardCharsets.UTF_8)
+        assertEquals(1, lines.size, "Expected exactly one single-line JSON log entry")
+
+        val rawLine = lines.single()
+        assertTrue(rawLine.toByteArray(StandardCharsets.UTF_8).size <= 768, "Expected concise JSON line under Alloy 768B cap, got ${rawLine.length} chars: $rawLine")
+
+        val json = objectMapper.readTree(rawLine)
+        assertNotNull(json.get("timestamp").asString())
+        assertEquals("ERROR", json.get("level").asString())
+        assertEquals("c.b.b.e.a.EventService", json.get("logger").asString())
+        assertEquals("Failed to process event", json.get("message").asString())
+        assertEquals("req-stg-456", json.get("requestId").asString())
+        assertEquals("staging", json.get("environment").asString())
+        assertEquals("sha-20261219", json.get("revision").asString())
+
+        val exceptionSummary = json.get("exception").asString()
+        assertTrue(exceptionSummary.contains("IllegalStateException: database timeout"))
+        assertTrue(exceptionSummary.contains("caused by java.lang.RuntimeException: socket closed"))
+    }
+
+    @Test
+    fun `structured formatter supports production environment and omits empty requestId`() {
+        val env = MockEnvironment()
+            .withProperty("sentry.environment", "production")
+            .withProperty("boardbuddy.build.revision", "prod-v1.2")
+
+        val formatter = BoardBuddyStructuredLogFormatter(env)
+        val context = LoggerFactory.getILoggerFactory() as LoggerContext
+        val event = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.Startup"),
+            Level.WARN,
+            "Cache warmed\nwith newline",
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val formatted = formatter.format(event)
+        assertTrue(formatted.endsWith("\n"))
+        assertEquals(1, formatted.trimEnd('\n').lines().size)
+
+        val json = objectMapper.readTree(formatted)
+        assertEquals("WARN", json.get("level").asString())
+        assertEquals("com.boardbuddy.Startup", json.get("logger").asString())
+        assertEquals("Cache warmed with newline", json.get("message").asString())
+        assertEquals("production", json.get("environment").asString())
+        assertEquals("prod-v1.2", json.get("revision").asString())
+        assertNull(json.get("requestId"))
+        assertNull(json.get("exception"))
+    }
+
+    private fun initializeLogging(env: MockEnvironment): LoggerContext {
+        loggingSystem.cleanUp()
+        loggingSystem.initialize(LoggingInitializationContext(env), null, LogFile.get(env))
+        return LoggerFactory.getILoggerFactory() as LoggerContext
+    }
+}
