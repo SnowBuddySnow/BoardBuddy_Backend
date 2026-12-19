@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.RefreshSession
 import com.boardbuddy.boardbuddyserver.account.domain.RefreshToken
@@ -67,6 +68,42 @@ class RefreshTokenService(
         return TokenPair(jwt.generateAccessToken(session.account.id), issueFor(session))
     }
 
+    /**
+     * Spends a live browser session to hand it to the native app, and returns its account. The token
+     * is consumed and its session revoked, so one Web session yields at most one native handoff and a
+     * signed-out session yields none. A token that was already used is a replay: like [rotate], the
+     * session is revoked. Joins the caller's transaction, which must use READ COMMITTED and must not
+     * roll back on [InvalidRefreshTokenException].
+     *
+     * Nothing changes when [accept] rejects the account, so a member who still has to finish signing
+     * up keeps their Web session.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = [InvalidRefreshTokenException::class])
+    fun consumeForHandoff(value: String?, accept: (Account) -> Unit): Account {
+        val presented = value?.trim().orEmpty()
+        if (presented.isEmpty() || presented.length > MAX_TOKEN_LENGTH) throw InvalidRefreshTokenException()
+        try {
+            if (!jwt.isRefreshToken(presented)) throw InvalidRefreshTokenException()
+        } catch (ex: IllegalArgumentException) { throw InvalidRefreshTokenException() }
+        val hash = hash(presented)
+        val sessionId = tokens.sessionIdForHash(hash).orElseThrow { InvalidRefreshTokenException() }
+        val session = sessions.findForUpdate(sessionId).orElseThrow { InvalidRefreshTokenException() }
+        val token = tokens.findById(hash).orElseThrow { InvalidRefreshTokenException() }
+        requireUsable(session.account.status)
+        val now = LocalDateTime.now(clock)
+        if (session.revokedAt != null || !token.expiresAt.isAfter(now)) throw InvalidRefreshTokenException()
+        if (token.consumedAt != null) {
+            session.revokedAt = now
+            throw InvalidRefreshTokenException()
+        }
+        // Only a browser session can be handed over; a native session is left untouched.
+        if (session.clientType != SessionClient.WEB) throw InvalidRefreshTokenException()
+        accept(session.account)
+        token.consumedAt = now
+        session.revokedAt = now
+        return session.account
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     fun revoke(value: String) {
         // Possession of the exact opaque hash is sufficient to revoke even an expired token.
@@ -103,6 +140,11 @@ class RefreshTokenService(
 
     private fun requireUsable(status: AccountStatus) {
         if (status == AccountStatus.DELETED || status == AccountStatus.SUSPENDED) throw InvalidRefreshTokenException()
+    }
+
+    private companion object {
+        // Refresh tokens are compact JWTs; anything longer is not one of ours.
+        const val MAX_TOKEN_LENGTH = 4096
     }
 
     private fun hash(value: String) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)))

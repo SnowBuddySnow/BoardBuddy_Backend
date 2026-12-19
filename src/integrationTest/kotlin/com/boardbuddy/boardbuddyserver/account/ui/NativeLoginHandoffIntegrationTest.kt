@@ -1,8 +1,10 @@
 package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.account.application.RefreshTokenService
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
+import com.boardbuddy.boardbuddyserver.account.domain.SessionClient
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import com.jayway.jsonpath.JsonPath
@@ -38,16 +40,18 @@ class NativeLoginHandoffIntegrationTest {
     @Autowired private lateinit var jwt: FoundationJwtService
     @Autowired private lateinit var accounts: AccountRepository
     @Autowired private lateinit var jdbc: JdbcTemplate
+    @Autowired private lateinit var refreshTokens: RefreshTokenService
 
     private val verifier = "v".repeat(20) + "-verifier._~" + "x".repeat(20)
     private val challenge = Base64.getUrlEncoder().withoutPadding()
         .encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
 
-    private fun create(account: Account, codeChallenge: String = challenge) = mockMvc.perform(
-        post("/api/users/me/native-handoff")
-            .header("Authorization", "Bearer ${jwt.generateAccessToken(account.id)}")
+    private fun webSession(account: Account) = refreshTokens.issue(account.id!!, SessionClient.WEB)
+
+    private fun create(refreshToken: String, codeChallenge: String = challenge) = mockMvc.perform(
+        post("/api/auth/native-handoff")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("""{"codeChallenge":"$codeChallenge"}""")
+            .content("""{"refreshToken":"$refreshToken","codeChallenge":"$codeChallenge"}""")
     )
 
     private fun redeem(code: String, codeVerifier: String = verifier) = mockMvc.perform(
@@ -57,12 +61,22 @@ class NativeLoginHandoffIntegrationTest {
     )
 
     private fun codeFor(account: Account): String =
-        JsonPath.read(create(account).andExpect(status().isOk).andReturn().response.contentAsString, "$.data.code")
+        JsonPath.read(create(webSession(account)).andExpect(status().isOk).andReturn().response.contentAsString, "$.data.code")
+
+    private fun revokedSessions(account: Account, client: SessionClient) = jdbc.queryForObject(
+        "SELECT COUNT(*) FROM refresh_sessions WHERE account_id=? AND client_type=? AND revoked_at IS NOT NULL",
+        Int::class.java, account.id, client.name
+    )
 
     @Test
-    fun aWebSignInBecomesANativeSessionExactlyOnce() {
+    fun aWebSessionBecomesANativeSessionExactlyOnce() {
         val account = accounts.save(Account(status = AccountStatus.ACTIVE))
-        val code = codeFor(account)
+        val web = webSession(account)
+        val code: String = JsonPath.read(create(web).andExpect(status().isOk).andReturn().response.contentAsString, "$.data.code")
+
+        // The Web session is spent by the handoff and cannot start another one.
+        assertThat(revokedSessions(account, SessionClient.WEB)).isEqualTo(1)
+        create(web).andExpect(status().isUnauthorized)
 
         redeem(code)
             .andExpect(status().isOk)
@@ -70,10 +84,46 @@ class NativeLoginHandoffIntegrationTest {
             .andExpect(jsonPath("$.data.accessToken").isNotEmpty)
             .andExpect(jsonPath("$.data.refreshToken").isNotEmpty)
         assertThat(
-            jdbc.queryForObject("SELECT client_type FROM refresh_sessions WHERE account_id=?", String::class.java, account.id)
-        ).isEqualTo("NATIVE")
+            jdbc.queryForObject("SELECT COUNT(*) FROM refresh_sessions WHERE account_id=? AND client_type='NATIVE' AND revoked_at IS NULL", Int::class.java, account.id)
+        ).isEqualTo(1)
 
         redeem(code).andExpect(status().isBadRequest)
+    }
+
+    @Test
+    fun anAccessTokenOrANativeOrSignedOutSessionCannotStartAHandoff() {
+        val account = accounts.save(Account(status = AccountStatus.ACTIVE))
+
+        // A bearer access token is not a credential for this endpoint, and the old route is gone.
+        mockMvc.perform(
+            post("/api/auth/native-handoff")
+                .header("Authorization", "Bearer ${jwt.generateAccessToken(account.id)}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"codeChallenge":"$challenge"}""")
+        ).andExpect(status().isUnauthorized)
+        mockMvc.perform(
+            post("/api/users/me/native-handoff")
+                .header("Authorization", "Bearer ${jwt.generateAccessToken(account.id)}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"codeChallenge":"$challenge"}""")
+        ).andExpect(status().is4xxClientError)
+        create(jwt.generateAccessToken(account.id)).andExpect(status().isUnauthorized)
+
+        // A native session is refused and left alone.
+        val native = refreshTokens.issue(account.id!!, SessionClient.NATIVE)
+        create(native).andExpect(status().isUnauthorized)
+        assertThat(revokedSessions(account, SessionClient.NATIVE)).isZero()
+
+        // A signed-out Web session is refused.
+        val signedOut = webSession(account)
+        refreshTokens.revoke(signedOut)
+        create(signedOut).andExpect(status().isUnauthorized)
+
+        // A refresh token that was already rotated is a replay: the session is revoked for good.
+        val replayed = webSession(account)
+        val rotated = refreshTokens.rotate(replayed).refreshToken
+        create(replayed).andExpect(status().isUnauthorized)
+        create(rotated).andExpect(status().isUnauthorized)
     }
 
     @Test
@@ -88,11 +138,13 @@ class NativeLoginHandoffIntegrationTest {
         jdbc.update("UPDATE native_login_handoffs SET expires_at = NOW(6) - INTERVAL 1 MINUTE WHERE consumed_at IS NULL")
         redeem(late).andExpect(status().isBadRequest)
 
-        // Only signed-in, fully signed-up accounts can hand off, and only with a real challenge.
-        create(account, codeChallenge = "short").andExpect(status().isBadRequest)
-        create(accounts.save(Account(status = AccountStatus.PENDING_PROFILE))).andExpect(status().isForbidden)
-        mockMvc.perform(
-            post("/api/users/me/native-handoff").contentType(MediaType.APPLICATION_JSON).content("""{"codeChallenge":"$challenge"}""")
-        ).andExpect(status().isUnauthorized)
+        // A malformed challenge or an unfinished signup is refused without spending the Web session.
+        val web = webSession(account)
+        create(web, codeChallenge = "short").andExpect(status().isBadRequest)
+        val pending = accounts.save(Account(status = AccountStatus.PENDING_PROFILE))
+        val pendingWeb = webSession(pending)
+        create(pendingWeb).andExpect(status().isForbidden)
+        assertThat(revokedSessions(pending, SessionClient.WEB)).isZero()
+        create(web).andExpect(status().isOk)
     }
 }
