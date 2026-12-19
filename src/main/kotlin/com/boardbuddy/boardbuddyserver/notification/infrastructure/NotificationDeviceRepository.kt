@@ -15,4 +15,12 @@ interface NotificationDeviceRepository : JpaRepository<NotificationDevice, Long>
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from NotificationDevice device where device.installationId = :installationId and device.account.id = :accountId")
     fun deleteOwned(@Param("installationId") installationId: String, @Param("accountId") accountId: Long): Int
+
+    /**
+     * Deletes a row only while it still belongs to [accountId]. Rows read earlier in the transaction are
+     * not locked, so another account may have claimed the installation in the meantime; that row is left alone.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from NotificationDevice device where device.id = :id and device.account.id = :accountId")
+    fun deleteIfOwnedBy(@Param("id") id: Long, @Param("accountId") accountId: Long): Int
 }
