@@ -99,8 +99,8 @@ class GuestInvitationService(
         val now = LocalDateTime.now(clock)
         val recent = PageRequest.of(0, RECENT_HISTORY)
         val open = PageRequest.of(0, MAX_OPEN_LISTED)
-        // Every link that can still be revoked, plus the latest history: newer revoked or used links must
-        // not push an older live one off the list.
+        // Every link that can still be revoked (for SEASON that includes used ones, see revoke), plus the
+        // latest history: newer revoked or finished links must not push an older live one off the list.
         val rows = when (targetType) {
             GuestInvitationTargetType.SEASON -> {
                 val targetCrewId = crewId ?: throw IllegalArgumentException("crewId is required")
