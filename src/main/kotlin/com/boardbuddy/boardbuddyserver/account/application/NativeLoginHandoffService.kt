@@ -56,7 +56,10 @@ class NativeLoginHandoffService(
         // Checked before the session is spent, so a malformed request costs the member nothing.
         require(CHALLENGE.matches(challenge)) { "code_challenge must be a base64url SHA-256" }
         val account = refreshTokens.consumeForHandoff(refreshToken) {
-            if (it.status != AccountStatus.ACTIVE) throw ForbiddenException("Finish signing up before returning to the app")
+            // A legacy GENERAL profile must pick Student or General on the Web first; the app has no such screen.
+            if (it.status != AccountStatus.ACTIVE || it.userType == AccountType.GENERAL) {
+                throw ForbiddenException("Finish signing up before returning to the app")
+            }
         }
 
         val now = LocalDateTime.now(clock)
@@ -83,7 +86,7 @@ class NativeLoginHandoffService(
         require(MessageDigest.isEqual(expected.toByteArray(), handoff.codeChallenge.toByteArray())) { INVALID }
 
         val account = accounts.findById(handoff.accountId).orElseThrow { IllegalArgumentException(INVALID) }
-        if (account.status != AccountStatus.ACTIVE) throw IllegalArgumentException(INVALID)
+        if (account.status != AccountStatus.ACTIVE || account.userType == AccountType.GENERAL) throw IllegalArgumentException(INVALID)
         return Redeemed(
             accountId = account.id!!,
             status = account.status,
