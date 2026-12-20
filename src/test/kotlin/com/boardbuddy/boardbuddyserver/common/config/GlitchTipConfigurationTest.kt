@@ -5,6 +5,7 @@ import io.sentry.Hint
 import io.sentry.JsonObjectWriter
 import io.sentry.NoOpLogger
 import io.sentry.SentryEvent
+import io.sentry.protocol.Mechanism
 import io.sentry.protocol.Message
 import io.sentry.protocol.OperatingSystem
 import io.sentry.protocol.Request
@@ -44,7 +45,7 @@ class GlitchTipConfigurationTest {
     }
 
     @Test
-    fun `scrubs PII from exception messages, breadcrumbs, extras, user, request, message, and non-runtime contexts`() {
+    fun `strips all unapproved metadata including tags, transaction, fingerprints, serverName, dist, mechanism metadata, frame context, and PII`() {
         val validUuid = "550e8400-e29b-41d4-a716-446655440000"
         MDC.put(GlitchTipConfiguration.REQUEST_ID_KEY, validUuid)
 
@@ -55,11 +56,22 @@ class GlitchTipConfigurationTest {
             lineno = 88
             isInApp = true
             vars = mapOf("phone" to "010-1234-5678", "guestName" to "홍길동")
+            contextLine = "val secret = \"frame-context-secret\""
+            preContext = listOf("val pre = \"pre-context-secret\"")
+            postContext = listOf("val post = \"post-context-secret\"")
         }
         val exception = SentryException().apply {
             type = "IllegalStateException"
             module = "java.lang"
             value = "Booking failed for rider@example.com / 070-0000-0000 / 010-9999-8888 / 홍길동 / inviteToken=inv-secret-999"
+            mechanism = Mechanism().apply {
+                type = "SpringWebMvc"
+                isHandled = false
+                description = "Mechanism description leaking mechanism-desc@example.com"
+                helpLink = "https://internal.example.test/secret-help"
+                data = mapOf("invite" to "mech-data-secret")
+                meta = mapOf("signal" to mapOf("secret" to "mech-meta-secret"))
+            }
             stacktrace = SentryStackTrace(listOf(frame))
         }
         val cause = SentryException().apply {
@@ -69,6 +81,13 @@ class GlitchTipConfigurationTest {
         }
 
         val event = SentryEvent().apply {
+            setTag("email", "upstream-tag@example.com")
+            setTag("user_phone", "010-7777-8888")
+            setTag(GlitchTipConfiguration.REQUEST_ID_KEY, "forged-upstream-id")
+            transaction = "GET /api/season-house-invitations/txn-token-secret/preview"
+            fingerprints = listOf("fp-secret-user@example.com", "fp-booking-token")
+            serverName = "internal-prod-host-01.vpc.local"
+            dist = "dist-secret-tag"
             user = User().apply {
                 id = "42"
                 email = "tester@example.com"
@@ -89,8 +108,17 @@ class GlitchTipConfigurationTest {
             })
             setExtra("sqlParams", "홍길동 / 070-0000-0000 / inv-secret-999")
             exceptions = listOf(exception, cause)
-            contexts.setRuntime(SentryRuntime().apply { name = "JVM"; version = "25" })
-            contexts.setOperatingSystem(OperatingSystem().apply { name = "Linux" })
+            contexts.setRuntime(SentryRuntime().apply {
+                name = "JVM"
+                version = "25"
+                rawDescription = "runtime-raw-secret"
+            })
+            contexts.setOperatingSystem(OperatingSystem().apply {
+                name = "Linux"
+                version = "6.8"
+                kernelVersion = "kernel-secret-info"
+                rawDescription = "os-raw-secret"
+            })
             contexts.setResponse(Response().apply { headers = mapOf("Set-Cookie" to "session=secret") })
             contexts["custom_sensitive"] = mapOf("phone" to "010-9999-8888")
         }
@@ -99,36 +127,78 @@ class GlitchTipConfigurationTest {
 
         assertSame(event, sanitized)
         assertNotNull(sanitized)
+        assertNull(sanitized.transaction)
+        assertNull(sanitized.fingerprints)
+        assertNull(sanitized.serverName)
+        assertNull(sanitized.dist)
         assertNull(sanitized.user)
         assertNull(sanitized.request)
         assertNull(sanitized.breadcrumbs)
         assertNull(sanitized.message)
         assertNull(sanitized.extras)
-        assertEquals(validUuid, sanitized.getTag(GlitchTipConfiguration.REQUEST_ID_KEY))
+        assertEquals(mapOf(GlitchTipConfiguration.REQUEST_ID_KEY to validUuid), sanitized.tags)
 
-        // Preserve runtime and OS contexts, strip response and custom contexts.
+        // Preserve only safe runtime and OS name/version, stripping extra runtime/OS metadata and other contexts.
         assertEquals("JVM", sanitized.contexts.runtime?.name)
+        assertEquals("25", sanitized.contexts.runtime?.version)
+        assertNull(sanitized.contexts.runtime?.rawDescription)
         assertEquals("Linux", sanitized.contexts.operatingSystem?.name)
+        assertEquals("6.8", sanitized.contexts.operatingSystem?.version)
+        assertNull(sanitized.contexts.operatingSystem?.kernelVersion)
+        assertNull(sanitized.contexts.operatingSystem?.rawDescription)
         assertNull(sanitized.contexts.response)
         assertNull(sanitized.contexts["custom_sensitive"])
 
-        // Preserve exception type, module, and in-app stacktrace while redacting exception messages & frame vars.
+        // Preserve exception type, module, mechanism type/handled, and frame location while stripping sensitive data.
         val sanitizedExceptions = sanitized.exceptions
         assertNotNull(sanitizedExceptions)
         assertEquals(2, sanitizedExceptions.size)
         assertEquals("IllegalStateException", sanitizedExceptions[0].type)
         assertEquals("java.lang", sanitizedExceptions[0].module)
         assertEquals(GlitchTipConfiguration.REDACTED_EXCEPTION_VALUE, sanitizedExceptions[0].value)
-        assertEquals(1, sanitizedExceptions[0].stacktrace?.frames?.size)
-        assertEquals("createReservation", sanitizedExceptions[0].stacktrace?.frames?.first()?.function)
-        assertEquals(true, sanitizedExceptions[0].stacktrace?.frames?.first()?.isInApp)
-        assertNull(sanitizedExceptions[0].stacktrace?.frames?.first()?.vars)
+
+        val sanitizedMechanism = sanitizedExceptions[0].mechanism
+        assertNotNull(sanitizedMechanism)
+        assertEquals("SpringWebMvc", sanitizedMechanism.type)
+        assertEquals(false, sanitizedMechanism.isHandled)
+        assertNull(sanitizedMechanism.description)
+        assertNull(sanitizedMechanism.helpLink)
+        assertNull(sanitizedMechanism.data)
+        assertNull(sanitizedMechanism.meta)
+
+        val sanitizedFrame = sanitizedExceptions[0].stacktrace?.frames?.single()
+        assertNotNull(sanitizedFrame)
+        assertEquals("createReservation", sanitizedFrame.function)
+        assertEquals(true, sanitizedFrame.isInApp)
+        assertNull(sanitizedFrame.vars)
+        assertNull(sanitizedFrame.contextLine)
+        assertNull(sanitizedFrame.preContext)
+        assertNull(sanitizedFrame.postContext)
+
         assertEquals("DataIntegrityViolationException", sanitizedExceptions[1].type)
         assertEquals(GlitchTipConfiguration.REDACTED_EXCEPTION_VALUE, sanitizedExceptions[1].value)
 
-        // Verify serialized JSON contains none of the synthetic PII values.
+        // Verify serialized JSON contains none of the upstream tags, transaction, fingerprints, mechanism metadata, or PII.
         val serialized = serializeEvent(sanitized)
         val forbiddenFragments = listOf(
+            "upstream-tag@example.com",
+            "010-7777-8888",
+            "forged-upstream-id",
+            "txn-token-secret",
+            "fp-secret-user@example.com",
+            "fp-booking-token",
+            "internal-prod-host-01.vpc.local",
+            "dist-secret-tag",
+            "mechanism-desc@example.com",
+            "secret-help",
+            "mech-data-secret",
+            "mech-meta-secret",
+            "frame-context-secret",
+            "pre-context-secret",
+            "post-context-secret",
+            "runtime-raw-secret",
+            "kernel-secret-info",
+            "os-raw-secret",
             "rider@example.com",
             "tester@example.com",
             "secret@boardbuddy.kr",
@@ -157,7 +227,7 @@ class GlitchTipConfigurationTest {
     }
 
     @Test
-    fun `attaches requestId tag only for strict lowercase 36-char UUIDs and strips forged values`() {
+    fun `attaches requestId tag only for strict lowercase 36-char UUIDs and strips all pre-existing tags`() {
         val invalidMdcValues = listOf(
             null,
             "",
@@ -178,17 +248,20 @@ class GlitchTipConfigurationTest {
             }
             val event = SentryEvent().apply {
                 setTag(GlitchTipConfiguration.REQUEST_ID_KEY, "pre-existing-forged-tag")
+                setTag("email", "upstream@example.com")
             }
             val sanitized = callback.execute(event, Hint())
             assertNull(
                 sanitized?.getTag(GlitchTipConfiguration.REQUEST_ID_KEY),
                 "Expected no requestId tag for MDC value '$invalid'",
             )
+            assertNull(sanitized?.getTag("email"))
+            assertNull(sanitized?.tags)
         }
 
         val canonical = "123e4567-e89b-12d3-a456-426614174000"
         MDC.put(GlitchTipConfiguration.REQUEST_ID_KEY, canonical)
-        val sanitized = callback.execute(SentryEvent(), Hint())
-        assertEquals(canonical, sanitized?.getTag(GlitchTipConfiguration.REQUEST_ID_KEY))
+        val sanitized = callback.execute(SentryEvent().apply { setTag("extra", "drop-me") }, Hint())
+        assertEquals(mapOf(GlitchTipConfiguration.REQUEST_ID_KEY to canonical), sanitized?.tags)
     }
 }

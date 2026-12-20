@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.slf4j.MDC
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
 import kotlin.test.Test
@@ -23,6 +25,14 @@ class RequestIdFilterTest {
     @AfterEach
     fun clearMdc() {
         MDC.remove(RequestIdFilter.MDC_KEY)
+    }
+
+    @Test
+    fun `declares explicit high-precedence filter order`() {
+        val orderAnnotation = RequestIdFilter::class.java.getAnnotation(Order::class.java)
+        assertNotNull(orderAnnotation)
+        assertEquals(Ordered.HIGHEST_PRECEDENCE + 10, RequestIdFilter.FILTER_ORDER)
+        assertEquals(RequestIdFilter.FILTER_ORDER, orderAnnotation.value)
     }
 
     @Test
@@ -50,6 +60,7 @@ class RequestIdFilterTest {
             "070-0000-0000",
             "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
             "  550e8400-e29b-41d4-a716-446655440000  ",
+            "\t550e8400-e29b-41d4-a716-446655440000\t",
             "550e8400-e29b-41d4-a716-446655440000\r\nX-Injected: true",
             "req-12345",
             "",
