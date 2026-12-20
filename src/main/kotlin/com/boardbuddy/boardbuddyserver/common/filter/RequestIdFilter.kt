@@ -6,9 +6,9 @@ import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.MDC
 import org.springframework.stereotype.Component
-import org.springframework.util.StringUtils
 import org.springframework.web.filter.OncePerRequestFilter
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 
 @Component
@@ -20,21 +20,28 @@ class RequestIdFilter : OncePerRequestFilter() {
         response: HttpServletResponse,
         filterChain: FilterChain
     ) {
-        var requestId = request.getHeader(HEADER)
-        if (!StringUtils.hasText(requestId)) {
-            requestId = UUID.randomUUID().toString()
-        }
+        val requestId = resolveRequestId(request.getHeader(HEADER))
 
-        MDC.put("requestId", requestId)
+        MDC.put(MDC_KEY, requestId)
         response.setHeader(HEADER, requestId)
         try {
             filterChain.doFilter(request, response)
         } finally {
-            MDC.remove("requestId")
+            MDC.remove(MDC_KEY)
         }
     }
 
     companion object {
         const val HEADER = "X-Request-Id"
+        const val MDC_KEY = "requestId"
+        private val CANONICAL_UUID =
+            Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+
+        fun resolveRequestId(rawHeader: String?): String =
+            if (rawHeader != null && CANONICAL_UUID.matches(rawHeader)) {
+                rawHeader.lowercase(Locale.ROOT)
+            } else {
+                UUID.randomUUID().toString()
+            }
     }
 }
