@@ -5,6 +5,7 @@ import io.sentry.Hint
 import io.sentry.JsonObjectWriter
 import io.sentry.NoOpLogger
 import io.sentry.SentryEvent
+import io.sentry.SentryLevel
 import io.sentry.protocol.Mechanism
 import io.sentry.protocol.Message
 import io.sentry.protocol.OperatingSystem
@@ -14,6 +15,7 @@ import io.sentry.protocol.SentryException
 import io.sentry.protocol.SentryRuntime
 import io.sentry.protocol.SentryStackFrame
 import io.sentry.protocol.SentryStackTrace
+import io.sentry.protocol.SentryThread
 import io.sentry.protocol.User
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -23,8 +25,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class GlitchTipConfigurationTest {
@@ -53,7 +55,10 @@ class GlitchTipConfigurationTest {
             module = "com.boardbuddy.boardbuddyserver.reservation.ReservationService"
             function = "createReservation"
             filename = "ReservationService.kt"
+            absPath = "/Users/AliceKey/App.kt"
+            rawFunction = "rawSecretFunction"
             lineno = 88
+            colno = 14
             isInApp = true
             vars = mapOf("phone" to "010-1234-5678", "guestName" to "홍길동")
             contextLine = "val secret = \"frame-context-secret\""
@@ -72,7 +77,9 @@ class GlitchTipConfigurationTest {
                 data = mapOf("invite" to "mech-data-secret")
                 meta = mapOf("signal" to mapOf("secret" to "mech-meta-secret"))
             }
-            stacktrace = SentryStackTrace(listOf(frame))
+            stacktrace = SentryStackTrace(listOf(frame)).apply {
+                registers = mapOf("r0" to "registerSecret")
+            }
         }
         val cause = SentryException().apply {
             type = "DataIntegrityViolationException"
@@ -81,6 +88,10 @@ class GlitchTipConfigurationTest {
         }
 
         val event = SentryEvent().apply {
+            level = SentryLevel.ERROR
+            environment = "staging"
+            release = "boardbuddy-backend@1.2.0"
+            platform = "java"
             setTag("email", "upstream-tag@example.com")
             setTag("user_phone", "010-7777-8888")
             setTag(GlitchTipConfiguration.REQUEST_ID_KEY, "forged-upstream-id")
@@ -88,6 +99,13 @@ class GlitchTipConfigurationTest {
             fingerprints = listOf("fp-secret-user@example.com", "fp-booking-token")
             serverName = "internal-prod-host-01.vpc.local"
             dist = "dist-secret-tag"
+            setModules(mapOf("app" to "moduleSecret"))
+            threads = listOf(
+                SentryThread().apply {
+                    id = 7L
+                    name = "rider@example.test"
+                }
+            )
             user = User().apply {
                 id = "42"
                 email = "tester@example.com"
@@ -125,8 +143,16 @@ class GlitchTipConfigurationTest {
 
         val sanitized = callback.execute(event, Hint())
 
-        assertSame(event, sanitized)
         assertNotNull(sanitized)
+        assertNotSame(event, sanitized)
+        assertEquals(event.eventId, sanitized.eventId)
+        assertEquals(event.timestamp, sanitized.timestamp)
+        assertEquals(SentryLevel.ERROR, sanitized.level)
+        assertEquals("staging", sanitized.environment)
+        assertEquals("boardbuddy-backend@1.2.0", sanitized.release)
+        assertEquals("java", sanitized.platform)
+        assertNull(sanitized.threads)
+        assertNull(sanitized.getModule("app"))
         assertNull(sanitized.transaction)
         assertNull(sanitized.fingerprints)
         assertNull(sanitized.serverName)
@@ -166,10 +192,19 @@ class GlitchTipConfigurationTest {
         assertNull(sanitizedMechanism.data)
         assertNull(sanitizedMechanism.meta)
 
-        val sanitizedFrame = sanitizedExceptions[0].stacktrace?.frames?.single()
+        val sanitizedStacktrace = sanitizedExceptions[0].stacktrace
+        assertNotNull(sanitizedStacktrace)
+        assertNull(sanitizedStacktrace.registers)
+        val sanitizedFrame = sanitizedStacktrace.frames?.single()
         assertNotNull(sanitizedFrame)
+        assertEquals("com.boardbuddy.boardbuddyserver.reservation.ReservationService", sanitizedFrame.module)
+        assertEquals("ReservationService.kt", sanitizedFrame.filename)
         assertEquals("createReservation", sanitizedFrame.function)
+        assertEquals(88, sanitizedFrame.lineno)
+        assertEquals(14, sanitizedFrame.colno)
         assertEquals(true, sanitizedFrame.isInApp)
+        assertNull(sanitizedFrame.absPath)
+        assertNull(sanitizedFrame.rawFunction)
         assertNull(sanitizedFrame.vars)
         assertNull(sanitizedFrame.contextLine)
         assertNull(sanitizedFrame.preContext)
@@ -178,7 +213,7 @@ class GlitchTipConfigurationTest {
         assertEquals("DataIntegrityViolationException", sanitizedExceptions[1].type)
         assertEquals(GlitchTipConfiguration.REDACTED_EXCEPTION_VALUE, sanitizedExceptions[1].value)
 
-        // Verify serialized JSON contains none of the upstream tags, transaction, fingerprints, mechanism metadata, or PII.
+        // Verify serialized JSON contains none of the upstream tags, threads, modules, abs_path, registers, or PII.
         val serialized = serializeEvent(sanitized)
         val forbiddenFragments = listOf(
             "upstream-tag@example.com",
@@ -200,6 +235,12 @@ class GlitchTipConfigurationTest {
             "kernel-secret-info",
             "os-raw-secret",
             "rider@example.com",
+            "rider@example.test",
+            "AliceKey",
+            "/Users/AliceKey/App.kt",
+            "rawSecretFunction",
+            "registerSecret",
+            "moduleSecret",
             "tester@example.com",
             "secret@boardbuddy.kr",
             "070-0000-0000",

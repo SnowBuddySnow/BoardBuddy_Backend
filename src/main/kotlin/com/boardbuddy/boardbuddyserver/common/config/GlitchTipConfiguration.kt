@@ -1,22 +1,26 @@
 package com.boardbuddy.boardbuddyserver.common.config
 
+import io.sentry.SentryEvent
 import io.sentry.SentryOptions
 import io.sentry.protocol.Mechanism
 import io.sentry.protocol.OperatingSystem
+import io.sentry.protocol.SentryException
 import io.sentry.protocol.SentryRuntime
 import io.sentry.protocol.SentryStackFrame
+import io.sentry.protocol.SentryStackTrace
 import org.slf4j.MDC
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 
 /**
- * Strips all unapproved metadata from error reports sent to GlitchTip so PII, tokens, and
- * arbitrary upstream tags/transactions/fingerprints/contexts never leave the backend.
+ * Reconstructs a brand-new, strictly allowlisted [SentryEvent] inside `beforeSend` so PII,
+ * tokens, threads, loaded modules, absolute paths, frame locals/registers, and arbitrary upstream
+ * tags/transactions/fingerprints/contexts never leave the backend.
  *
- * Framework-captured exceptions remain useful through their exception types, modules,
- * redacted stack traces, mechanism type/handled flag, release, environment, safe runtime/OS
- * name+version contexts, and strictly validated UUID request correlation ID. Log-derived
- * events are discarded to avoid duplicate/flooding issues; logs are collected separately.
+ * Framework-captured exceptions remain useful through their event metadata, exception types,
+ * modules, reconstructed stack traces, mechanism type/handled flag, safe runtime/OS name+version
+ * contexts, and strictly validated UUID request correlation ID. Log-derived events are discarded
+ * to avoid duplicate/flooding issues; logs are collected separately.
  */
 @Configuration
 class GlitchTipConfiguration {
@@ -27,56 +31,56 @@ class GlitchTipConfiguration {
             if (event.logger != null) {
                 null
             } else {
-                event.tags?.clear()
-                event.tags = null
-                event.transaction = null
-                event.fingerprints = null
-                event.serverName = null
-                event.dist = null
-                event.user = null
-                event.request = null
-                event.breadcrumbs = null
-                event.message = null
-                event.debugMeta = null
-                event.extras?.clear()
-                event.setExtras(null)
-                event.unknown = null
+                SentryEvent().apply {
+                    eventId = event.eventId
+                    timestamp = event.timestamp
+                    level = event.level
+                    environment = event.environment
+                    release = event.release
+                    platform = event.platform
 
-                val safeRuntime = sanitizeRuntime(event.contexts.runtime)
-                val safeOperatingSystem = sanitizeOperatingSystem(event.contexts.operatingSystem)
-                event.contexts.clear()
-                safeRuntime?.let { event.contexts.setRuntime(it) }
-                safeOperatingSystem?.let { event.contexts.setOperatingSystem(it) }
-
-                event.exceptions?.forEach { exception ->
-                    exception.value = REDACTED_EXCEPTION_VALUE
-                    exception.unknown = null
-                    exception.mechanism = exception.mechanism?.let { existing ->
-                        Mechanism().apply {
-                            type = existing.type
-                            isHandled = existing.isHandled
-                        }
+                    validRequestId(MDC.get(REQUEST_ID_KEY))?.let { requestId ->
+                        setTag(REQUEST_ID_KEY, requestId)
                     }
-                    exception.stacktrace?.let { stacktrace ->
-                        stacktrace.unknown = null
-                        stacktrace.frames?.forEach(::scrubFrame)
+
+                    sanitizeRuntime(event.contexts.runtime)?.let { contexts.setRuntime(it) }
+                    sanitizeOperatingSystem(event.contexts.operatingSystem)?.let { contexts.setOperatingSystem(it) }
+
+                    event.exceptions?.let { originalExceptions ->
+                        exceptions = originalExceptions.map(::reconstructException)
                     }
                 }
-                event.threads?.forEach { thread ->
-                    thread.unknown = null
-                    thread.heldLocks = null
-                    thread.stacktrace?.let { stacktrace ->
-                        stacktrace.unknown = null
-                        stacktrace.frames?.forEach(::scrubFrame)
-                    }
-                }
-
-                validRequestId(MDC.get(REQUEST_ID_KEY))?.let { requestId ->
-                    event.setTag(REQUEST_ID_KEY, requestId)
-                }
-                event
             }
         }
+
+    private fun reconstructException(original: SentryException): SentryException =
+        SentryException().apply {
+            type = original.type
+            module = original.module
+            value = REDACTED_EXCEPTION_VALUE
+            mechanism = original.mechanism?.let { existing ->
+                Mechanism().apply {
+                    type = existing.type
+                    isHandled = existing.isHandled
+                }
+            }
+            stacktrace = reconstructStackTrace(original.stacktrace)
+        }
+
+    private fun reconstructStackTrace(original: SentryStackTrace?): SentryStackTrace? {
+        if (original == null) return null
+        val reconstructedFrames = original.frames?.map { frame ->
+            SentryStackFrame().apply {
+                module = frame.module
+                filename = frame.filename
+                function = frame.function
+                lineno = frame.lineno
+                colno = frame.colno
+                isInApp = frame.isInApp
+            }
+        }
+        return SentryStackTrace(reconstructedFrames)
+    }
 
     private fun sanitizeRuntime(runtime: SentryRuntime?): SentryRuntime? {
         if (runtime == null) return null
@@ -98,14 +102,6 @@ class GlitchTipConfiguration {
             this.name = name
             this.version = version
         }
-    }
-
-    private fun scrubFrame(frame: SentryStackFrame) {
-        frame.vars = null
-        frame.contextLine = null
-        frame.preContext = null
-        frame.postContext = null
-        frame.unknown = null
     }
 
     private fun validRequestId(raw: String?): String? =
