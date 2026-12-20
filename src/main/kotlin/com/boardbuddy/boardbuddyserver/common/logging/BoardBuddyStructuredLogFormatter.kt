@@ -198,16 +198,13 @@ class BoardBuddyStructuredLogFormatter(
             """(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"""
         )
         private val QUERY_SECRET_REGEX = Regex(
-            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\s,;"}\\]+)"""
-        )
-        private val EMAIL_REGEX = Regex(
-            """[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""
+            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^&\s,;"}\\]+)"""
         )
         private val PHONE_REGEX = Regex(
             """(?:\+82[- ]?|0)(?:1[016789]|70)[- ]?[0-9]{3,4}[- ]?[0-9]{4}"""
         )
         private val IDENTIFIER_KV_REGEX = Regex(
-            """(?i)\b((?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\s*[:=]\s*)[^,;\s"}\\]+"""
+            """(?i)\b((?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\s*[:=]\s*)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^,;\s"}\\]+)"""
         )
         private val IPV4_REGEX = Regex(
             """\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b"""
@@ -216,7 +213,7 @@ class BoardBuddyStructuredLogFormatter(
             """(?i)\b((?:authorization|cookie|set-cookie)\s*[:=]\s*)[^\r\n"}\\]+"""
         )
         private val SECRET_KV_REGEX = Regex(
-            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*\s*[:=]\s*)[^,;\s"}\\]+"""
+            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*\s*[:=]\s*)(?:"[^"\r\n]*"?|'[^'\r\n]*'?|[^,;\s"}\\]+)"""
         )
 
         internal fun utf8ByteSize(text: String): Int = text.toByteArray(StandardCharsets.UTF_8).size
@@ -249,7 +246,7 @@ class BoardBuddyStructuredLogFormatter(
             redacted = QUERY_SECRET_REGEX.replace(redacted) { match ->
                 "${match.groupValues[1]}=[REDACTED]"
             }
-            redacted = EMAIL_REGEX.replace(redacted, "[REDACTED_EMAIL]")
+            redacted = redactEmailsLinear(redacted)
             redacted = PHONE_REGEX.replace(redacted, "[REDACTED_PHONE]")
             redacted = IDENTIFIER_KV_REGEX.replace(redacted) { match ->
                 "${match.groupValues[1]}[REDACTED]"
@@ -326,7 +323,9 @@ class BoardBuddyStructuredLogFormatter(
                     v++
                 }
             }
-            return -1
+            // Unterminated/truncated JSON secret value: redact through remaining input.
+            out.append('"').append(key).append("\":\"[REDACTED]\"")
+            return len
         }
 
         private fun tryRedactEscapedJsonPair(text: String, startSlash: Int, out: StringBuilder): Int {
@@ -372,8 +371,56 @@ class BoardBuddyStructuredLogFormatter(
                     v++
                 }
             }
-            return -1
+            // Unterminated/truncated escaped-JSON secret value: redact through remaining input.
+            out.append("\\\"").append(key).append("\\\":\\\"[REDACTED]\\\"")
+            return len
         }
+
+        /**
+         * Linear O(n) `@`-anchored email scanner avoiding quadratic regex backtracking on long
+         * unmatched ASCII strings without `@`.
+         */
+        internal fun redactEmailsLinear(text: String): String {
+            if ('@' !in text) return text
+            val len = text.length
+            val out = StringBuilder(len)
+            var cursor = 0
+            var search = 0
+            while (search < len) {
+                val at = text.indexOf('@', search)
+                if (at == -1) break
+                var localStart = at
+                while (localStart > cursor && isEmailLocalChar(text[localStart - 1])) {
+                    localStart--
+                }
+                var domainEnd = at + 1
+                while (domainEnd < len && isEmailDomainChar(text[domainEnd])) {
+                    domainEnd++
+                }
+                val domain = text.substring(at + 1, domainEnd)
+                val dot = domain.lastIndexOf('.')
+                val validLocal = at > localStart
+                val validDomain = dot > 0 && domain.length - dot - 1 >= 2 &&
+                    domain.substring(dot + 1).all { it in 'A'..'Z' || it in 'a'..'z' }
+                if (validLocal && validDomain) {
+                    out.append(text, cursor, localStart)
+                    out.append("[REDACTED_EMAIL]")
+                    cursor = domainEnd
+                    search = domainEnd
+                } else {
+                    search = at + 1
+                }
+            }
+            if (cursor == 0) return text
+            out.append(text, cursor, len)
+            return out.toString()
+        }
+
+        private fun isEmailLocalChar(ch: Char): Boolean =
+            ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '_' || ch == '%' || ch == '+' || ch == '-'
+
+        private fun isEmailDomainChar(ch: Char): Boolean =
+            ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '-'
 
         private fun isPrecededByOddBackslashes(text: String, index: Int): Boolean {
             var count = 0

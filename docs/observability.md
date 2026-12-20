@@ -122,21 +122,22 @@ external logging dependencies) via `BoardBuddyLogEncoder`,
   by `LOGGING_FILE_NAME` (`/var/log/boardbuddy/application.log` on the canonical
   backend container and `/var/log/boardbuddy/application-candidate.log` on the
   temporary bridged deployment candidate so concurrent containers never contend
-  on active or rotated files). Each JSON line is enforced to at most **768 UTF-8
-  bytes** (including the trailing newline) so multi-byte Korean messages and
-  exceptions never exceed Alloy's 768-byte drop limit or produce invalid JSON:
+  on active or rotated files). Each JSON line is enforced to at most **720 UTF-8
+  bytes** (including the trailing newline, leaving 48 bytes of headroom below
+  Alloy's 768-byte drop limit) so multi-byte Korean messages and exceptions
+  never exceed Alloy's 768-byte drop limit or produce invalid JSON:
   - `timestamp` (ISO-8601 UTC)
   - `level` (`INFO`, `WARN`, `ERROR`, etc.)
   - `logger` (abbreviated to stay concise)
   - `message` (single-line sanitized, shrunk at Unicode code-point boundaries only
-    after `exception` if needed to satisfy the 768-byte UTF-8 budget)
+    after `exception` if needed to satisfy the 720-byte UTF-8 budget)
   - `requestId` (canonical lowercase UUID from `MDC["requestId"]`, omitted when
     outside a request)
   - `environment` (`OBSERVABILITY_ENVIRONMENT`)
   - `revision` (`APP_REVISION`)
   - `exception` (optional concise single-line class, message, top frames, and
     root cause, shrunk first at Unicode code-point boundaries to fit the
-    768-byte UTF-8 budget)
+    720-byte UTF-8 budget)
 - **Rolling-file bounds**: `application.yaml` preserves the bounded
   `SizeAndTimeBasedRollingPolicy` (`10MB` max file size, `7` daily archives,
   `200MB` total cap, `clean-history-on-start: true`), writing `application.log`

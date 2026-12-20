@@ -421,6 +421,23 @@ class StructuredLoggingConfigurationTest {
         )
     }
 
+    @Test
+    fun `redacts quoted key-value secrets, unterminated json secrets, and scans 16k unmatched chars in linear time`() {
+        val redacted = BoardBuddyStructuredLogFormatter.redactSensitive(
+            """accessToken="dummyValue" password="dummyValue2" {"accessToken":"unterminatedSecret"""
+        )
+        assertFalse(redacted.contains("dummyValue"), "Quoted accessToken must be redacted: $redacted")
+        assertFalse(redacted.contains("dummyValue2"), "Quoted password must be redacted: $redacted")
+        assertFalse(redacted.contains("unterminatedSecret"), "Unterminated JSON secret must be redacted: $redacted")
+
+        val longUnmatched = "a".repeat(16_000)
+        val startNs = System.nanoTime()
+        val unchanged = BoardBuddyStructuredLogFormatter.redactSensitive(longUnmatched)
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
+        assertEquals(longUnmatched, unchanged)
+        assertTrue(elapsedMs < 200, "Linear email redaction must stay fast on 16k unmatched chars, took ${elapsedMs}ms")
+    }
+
     private fun assertValidBoundedJson(serialized: String, expectedLevel: String, expectedRequestId: String) {
         assertTrue(serialized.endsWith("\n"), "Expected trailing newline")
         assertEquals(1, serialized.trimEnd('\n').lines().size, "Expected single-line JSON")
