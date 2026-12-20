@@ -8,9 +8,9 @@ import org.slf4j.MDC
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
-import org.springframework.util.StringUtils
 import org.springframework.web.filter.OncePerRequestFilter
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 
 @Component
@@ -35,18 +35,19 @@ class RequestIdFilter : OncePerRequestFilter() {
     }
 
     private fun resolveRequestId(headerValue: String?): String {
-        val candidate = headerValue?.trim()
-        if (!StringUtils.hasText(candidate) || candidate!!.length > MAX_REQUEST_ID_LENGTH) {
-            return UUID.randomUUID().toString()
+        val candidate = headerValue?.trim(' ', '\t')
+        if (candidate != null && CANONICAL_UUID_REGEX.matches(candidate)) {
+            return candidate.lowercase(Locale.ROOT)
         }
-        val valid = candidate.all { ch -> ch in '!'..'~' }
-        return if (valid) candidate else UUID.randomUUID().toString()
+        return UUID.randomUUID().toString()
     }
 
     companion object {
         const val HEADER = "X-Request-Id"
         const val MDC_KEY = "requestId"
         const val FILTER_ORDER = Ordered.HIGHEST_PRECEDENCE + 10
-        private const val MAX_REQUEST_ID_LENGTH = 128
+        internal val CANONICAL_UUID_REGEX = Regex(
+            "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        )
     }
 }

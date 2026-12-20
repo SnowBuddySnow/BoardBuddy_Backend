@@ -10,14 +10,17 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.annotation.Order
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import org.springframework.web.servlet.HandlerMapping
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
  * Emits a compact, PII-safe HTTP access summary after each request completes.
  *
- * Logs only method, URI path (never query parameters), HTTP status, duration in milliseconds,
- * and requestId. Headers, cookies, tokens, client IPs, and request/response bodies are never logged.
+ * Logs only method, matched Spring MVC route pattern (or a fixed safe placeholder such as
+ * `<unmatched>`, `<rejected>`, or `<unresolved>` — never the raw request URI or query parameters),
+ * HTTP status, duration in milliseconds, and canonical UUID requestId. Headers, cookies, tokens,
+ * client IPs, and request/response bodies are never logged.
  */
 @Component
 @Order(HttpAccessLogFilter.FILTER_ORDER)
@@ -51,16 +54,17 @@ class HttpAccessLogFilter internal constructor(
                 response.status
             }
             val method = sanitizeToken(request.method)
-            val path = sanitizePath(request.requestURI)
+            val path = resolveLoggedPath(request, status)
             val requestId = MDC.get(RequestIdFilter.MDC_KEY)
                 ?: response.getHeader(RequestIdFilter.HEADER)
                 ?: "-"
 
-            logSummary(method, path, status, durationMs, requestId)
+            logSummary(request, method, path, status, durationMs, requestId)
         }
     }
 
     private fun logSummary(
+        request: HttpServletRequest,
         method: String,
         path: String,
         status: Int,
@@ -72,11 +76,31 @@ class HttpAccessLogFilter internal constructor(
                 log.error(LOG_FORMAT, method, path, status, durationMs, requestId)
             status >= HttpServletResponse.SC_BAD_REQUEST ->
                 log.warn(LOG_FORMAT, method, path, status, durationMs, requestId)
-            isQuietActuatorPath(path) ->
+            isQuietActuatorRequest(request, path) ->
                 log.debug(LOG_FORMAT, method, path, status, durationMs, requestId)
             else ->
                 log.info(LOG_FORMAT, method, path, status, durationMs, requestId)
         }
+    }
+
+    private fun resolveLoggedPath(request: HttpServletRequest, status: Int): String {
+        val matchedPattern = sanitizePattern(
+            request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)?.toString()
+        )
+        if (matchedPattern != null && matchedPattern != CATCH_ALL_PATTERN) {
+            return matchedPattern
+        }
+        return when (status) {
+            HttpServletResponse.SC_NOT_FOUND -> UNMATCHED_PATH
+            HttpServletResponse.SC_UNAUTHORIZED, HttpServletResponse.SC_FORBIDDEN -> REJECTED_PATH
+            else -> UNRESOLVED_PATH
+        }
+    }
+
+    private fun isQuietActuatorRequest(request: HttpServletRequest, resolvedPath: String): Boolean {
+        if (isQuietActuatorPath(resolvedPath)) return true
+        val rawUri = request.requestURI?.substringBefore('?')?.substringBefore('#') ?: return false
+        return isQuietActuatorPath(rawUri) && !rawUri.contains("..")
     }
 
     private fun isQuietActuatorPath(path: String): Boolean =
@@ -84,17 +108,16 @@ class HttpAccessLogFilter internal constructor(
             path.startsWith(ACTUATOR_HEALTH_PREFIX) ||
             path == ACTUATOR_PROMETHEUS_PATH
 
-    private fun sanitizePath(rawUri: String?): String {
-        if (rawUri.isNullOrBlank()) return "/"
-        val withoutQuery = rawUri.substringBefore('?').substringBefore('#')
-        val cleaned = buildString(withoutQuery.length) {
-            for (ch in withoutQuery) {
+    private fun sanitizePattern(rawPattern: String?): String? {
+        if (rawPattern.isNullOrBlank()) return null
+        val cleaned = buildString(rawPattern.length) {
+            for (ch in rawPattern) {
                 if (ch != '\r' && ch != '\n' && ch != '\t') {
                     append(ch)
                 }
             }
-        }
-        return cleaned.ifBlank { "/" }
+        }.trim()
+        return cleaned.ifBlank { null }
     }
 
     private fun sanitizeToken(raw: String?): String {
@@ -104,6 +127,10 @@ class HttpAccessLogFilter internal constructor(
 
     companion object {
         const val FILTER_ORDER = RequestIdFilter.FILTER_ORDER + 1
+        const val UNMATCHED_PATH = "<unmatched>"
+        const val REJECTED_PATH = "<rejected>"
+        const val UNRESOLVED_PATH = "<unresolved>"
+        private const val CATCH_ALL_PATTERN = "/**"
         private const val ACTUATOR_HEALTH_PATH = "/actuator/health"
         private const val ACTUATOR_HEALTH_PREFIX = "/actuator/health/"
         private const val ACTUATOR_PROMETHEUS_PATH = "/actuator/prometheus"

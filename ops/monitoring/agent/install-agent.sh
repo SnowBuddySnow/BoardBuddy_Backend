@@ -156,7 +156,7 @@ fi
 readonly backend_logs_dir=/var/lib/docker/volumes/boardbuddy_backend_logs/_data
 setfacl -m u:boardbuddy-alloy:--x /var/lib/docker/volumes /var/lib/docker/volumes/boardbuddy_backend_logs
 find "${backend_logs_dir}" -type d -exec setfacl -m u:boardbuddy-alloy:r-x,d:u:boardbuddy-alloy:r-x {} +
-find "${backend_logs_dir}" -type f -name 'application.log*' -exec setfacl -m u:boardbuddy-alloy:r-- {} +
+find "${backend_logs_dir}" -type f -name 'application*.log*' -exec setfacl -m u:boardbuddy-alloy:r-- {} +
 if [[ -d /var/log/caddy ]]; then
   setfacl -m u:boardbuddy-alloy:r-x,d:u:boardbuddy-alloy:r-x /var/log/caddy
   find /var/log/caddy -type f -exec setfacl -m u:boardbuddy-alloy:r-- {} +

@@ -150,6 +150,85 @@ class StructuredLoggingConfigurationTest {
         assertNull(json.get("exception"))
     }
 
+    @Test
+    fun `structured formatter enforces 768 UTF-8 byte budget for long Korean messages and exceptions without corrupting JSON`() {
+        val formatter = BoardBuddyStructuredLogFormatter("staging", "sha-20261220")
+        val context = LoggerFactory.getILoggerFactory() as LoggerContext
+        val requestId = "550e8400-e29b-41d4-a716-446655440000"
+        MDC.put(RequestIdFilter.MDC_KEY, requestId)
+
+        // 1. Short message + long multi-byte Korean exception -> shrinks exception first while preserving message
+        val koreanException = IllegalStateException(
+            "시즌방 예약 처리 중 데이터베이스 연결 오류가 발생했습니다: ".repeat(12),
+            RuntimeException("네트워크 소켓 타임아웃이 반복적으로 발생했습니다".repeat(6))
+        )
+        val exceptionOverflowEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.reservation.application.ReservationService"),
+            Level.ERROR,
+            "예약 저장 실패",
+            koreanException,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val exceptionOverflowLine = formatter.format(exceptionOverflowEvent)
+        assertValidBoundedJson(exceptionOverflowLine, "ERROR", requestId)
+        val exceptionOverflowJson = objectMapper.readTree(exceptionOverflowLine)
+        assertEquals("예약 저장 실패", exceptionOverflowJson.get("message").asString())
+        assertTrue(exceptionOverflowJson.get("exception").asString().endsWith("..."))
+
+        // 2. Long multi-byte Korean message + long multi-byte Korean exception + JSON quotes/backslashes + 4-byte emoji surrogates
+        val longMessage = ("한글 로그 메시지 \"인용\" \\경로\\ 🔥 ".repeat(40))
+        val emojiKoreanException = IllegalArgumentException("예외 메시지 🔥 \"특수문자\" ".repeat(25))
+        val bothOverflowEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.event.application.EventService"),
+            Level.WARN,
+            longMessage,
+            emojiKoreanException,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val bothOverflowLine = formatter.format(bothOverflowEvent)
+        assertValidBoundedJson(bothOverflowLine, "WARN", requestId)
+        val bothOverflowJson = objectMapper.readTree(bothOverflowLine)
+        assertTrue(bothOverflowJson.get("message").asString().endsWith("..."))
+        assertNull(bothOverflowJson.get("exception"))
+        // Verify no lone/unpaired UTF-16 surrogates remain in parsed string fields
+        assertNoUnpairedSurrogates(bothOverflowJson.get("message").asString())
+    }
+
+    private fun assertValidBoundedJson(serialized: String, expectedLevel: String, expectedRequestId: String) {
+        assertTrue(serialized.endsWith("\n"), "Expected trailing newline")
+        assertEquals(1, serialized.trimEnd('\n').lines().size, "Expected single-line JSON")
+        val byteSize = serialized.toByteArray(StandardCharsets.UTF_8).size
+        assertTrue(
+            byteSize <= BoardBuddyStructuredLogFormatter.MAX_LOG_LINE_BYTES,
+            "Expected serialized UTF-8 byte size <= 768, got $byteSize: $serialized"
+        )
+        val json = objectMapper.readTree(serialized)
+        assertNotNull(json.get("timestamp").asString())
+        assertEquals(expectedLevel, json.get("level").asString())
+        assertNotNull(json.get("logger").asString())
+        assertEquals(expectedRequestId, json.get("requestId").asString())
+        assertEquals("staging", json.get("environment").asString())
+        assertEquals("sha-20261220", json.get("revision").asString())
+    }
+
+    private fun assertNoUnpairedSurrogates(text: String) {
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (Character.isHighSurrogate(ch)) {
+                assertTrue(i + 1 < text.length && Character.isLowSurrogate(text[i + 1]), "Unpaired high surrogate at $i")
+                i += 2
+            } else {
+                assertFalse(Character.isLowSurrogate(ch), "Unpaired low surrogate at $i")
+                i++
+            }
+        }
+    }
+
     private fun initializeLogging(env: MockEnvironment): LoggerContext {
         loggingSystem.cleanUp()
         loggingSystem.initialize(LoggingInitializationContext(env), null, LogFile.get(env))

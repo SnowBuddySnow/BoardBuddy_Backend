@@ -84,6 +84,40 @@ class IncidentToolTests(unittest.TestCase):
         for value in ["JsonSecret", "BearerSecret", "QuerySecret", "person@example.com", "010-1234-5678", "203.0.113.9"]:
             self.assertNotIn(value, line)
 
+    def test_alloy_backend_pipeline_parses_json_levels_tails_candidate_logs_and_preserves_json_on_redaction(self):
+        root = Path(__file__).resolve().parents[3]
+        config = (root / "ops/monitoring/agent/config.alloy").read_text()
+        self.assertIn('/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log', config)
+        self.assertIn('stage.json {', config)
+        self.assertIn('level = "level"', config)
+        self.assertIn('parsed_level!~"(?i)^(WARN|ERROR|FATAL)$"', config)
+        self.assertIn('{service="system"} !~ "(?i)\\\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\\\b"', config)
+
+        structured_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.b.c.f.HttpAccessLogFilter",
+            "message": "authorization: Bearer SecretTok token=QuerySecret user_id=42 person@example.com 010-1234-5678 203.0.113.9",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted = structured_line
+        for stage in re.findall(r"stage\.replace\s*\{(.*?)\n\s*\}", config, re.S):
+            pattern = json.loads(re.search(r'expression\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            replacement = json.loads(re.search(r'replace\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            compiled = re.compile(pattern)
+            def replace_capture(match):
+                begin, end = match.span(1)
+                return match.group(0)[:begin - match.start()] + replacement + match.group(0)[end - match.start():]
+            redacted = compiled.sub(replace_capture, redacted)
+        parsed = json.loads(redacted)
+        self.assertEqual(parsed["level"], "ERROR")
+        self.assertEqual(parsed["requestId"], "550e8400-e29b-41d4-a716-446655440000")
+        self.assertEqual(parsed["revision"], "abc123")
+        for secret in ["SecretTok", "QuerySecret", "person@example.com", "010-1234-5678", "203.0.113.9"]:
+            self.assertNotIn(secret, redacted)
+
     def test_metric_selectors_quote_environment_values(self):
         for templates in METRIC_QUERIES.values():
             for template in templates:

@@ -119,35 +119,53 @@ external logging dependencies) via `BoardBuddyLogEncoder`,
   create stray log files.
 - **`staging` and `production`** (`OBSERVABILITY_ENVIRONMENT=staging|production`):
   emits single-line JSON to both stdout and the bounded rolling file configured
-  by `LOGGING_FILE_NAME=/var/log/boardbuddy/application.log`. Each JSON line
-  contains:
+  by `LOGGING_FILE_NAME` (`/var/log/boardbuddy/application.log` on the canonical
+  backend container and `/var/log/boardbuddy/application-candidate.log` on the
+  temporary bridged deployment candidate so concurrent containers never contend
+  on active or rotated files). Each JSON line is enforced to at most **768 UTF-8
+  bytes** (including the trailing newline) so multi-byte Korean messages and
+  exceptions never exceed Alloy's 768-byte drop limit or produce invalid JSON:
   - `timestamp` (ISO-8601 UTC)
   - `level` (`INFO`, `WARN`, `ERROR`, etc.)
   - `logger` (abbreviated to stay concise)
-  - `message` (single-line sanitized)
-  - `requestId` (from `MDC["requestId"]`, omitted when outside a request)
+  - `message` (single-line sanitized, shrunk at Unicode code-point boundaries only
+    after `exception` if needed to satisfy the 768-byte UTF-8 budget)
+  - `requestId` (canonical lowercase UUID from `MDC["requestId"]`, omitted when
+    outside a request)
   - `environment` (`OBSERVABILITY_ENVIRONMENT`)
   - `revision` (`APP_REVISION`)
   - `exception` (optional concise single-line class, message, top frames, and
-    root cause capped so WARN/ERROR lines stay under Alloy's 768-byte drop limit)
+    root cause, shrunk first at Unicode code-point boundaries to fit the
+    768-byte UTF-8 budget)
 - **Rolling-file bounds**: `application.yaml` preserves the bounded
   `SizeAndTimeBasedRollingPolicy` (`10MB` max file size, `7` daily archives,
-  `200MB` total cap, `clean-history-on-start: true`), writing `application.log*`
-  into the `boardbuddy_backend_logs` Docker volume tailed by
-  `ops/monitoring/agent/config.alloy`.
+  `200MB` total cap, `clean-history-on-start: true`), writing `application.log`
+  (canonical) and `application-candidate.log` (bridged candidate) into the
+  `boardbuddy_backend_logs` Docker volume. `ops/monitoring/agent/config.alloy`
+  discovers `application*.log`, parses JSON `level` via `stage.json`, and keeps
+  only `WARN`/`ERROR`/`FATAL` JSON entries (with raw-line severity fallback for
+  non-JSON JVM startup output) without corrupting JSON during redaction.
 
 ### Request ID correlation and PII-safe HTTP access summary
 
 - `RequestIdFilter` (`Ordered.HIGHEST_PRECEDENCE + 10`) runs before Spring
-  Security so even 401/403 responses carry a correlation ID. It validates an
-  incoming `X-Request-Id` header (rejecting blank, overlong, or control/newline
-  values in favor of a fresh UUID), stores it in `MDC["requestId"]`, echoes
-  `X-Request-Id` on the response, and clears the MDC key in `finally`.
+  Security so even 401/403 responses carry a correlation ID. It accepts an
+  incoming `X-Request-Id` header **only** when it strictly matches a canonical
+  UUID (normalized to 36-character lowercase); missing, arbitrary, PII-like, or
+  malformed values are replaced with a fresh `UUID.randomUUID()`. It stores the
+  ID in `MDC["requestId"]`, echoes `X-Request-Id` on the response, and clears
+  the MDC key in `finally`.
 - `HttpAccessLogFilter` (`RequestIdFilter.FILTER_ORDER + 1`) logs one compact
   summary line after every request completes:
-  `http_access method=<METHOD> path=<URI_PATH> status=<CODE> durationMs=<MS> requestId=<ID>`.
+  `http_access method=<METHOD> path=<ROUTE_PATTERN_OR_TOKEN> status=<CODE> durationMs=<MS> requestId=<UUID>`.
+  - **Matched route templates only**: `path` is resolved strictly from Spring
+    MVC's `HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE` (for example
+    `/api/season-house-invitations/{token}/preview`). When no controller pattern
+    matches (unmatched 404 or Spring Security 401/403 before MVC dispatch), it
+    logs a fixed placeholder (`<unmatched>`, `<rejected>`, or `<unresolved>`)
+    and **never** logs the raw `requestURI`.
   - **Log levels**: `INFO` for `< 400`, `WARN` for `400..499`, `ERROR` for
-    `>= 500` (including uncaught exceptions). This lets Alloy's `WARN`/`ERROR`
+    `>= 500` (including uncaught exceptions). This lets Alloy's parsed `level`
     filter ship request failures to Grafana Cloud Loki without flooding the Free
     tier with routine `2xx` traffic.
   - **Health/scrape noise suppression**: healthy (`< 400`) requests to
@@ -155,9 +173,11 @@ external logging dependencies) via `BoardBuddyLogEncoder`,
     logged at `DEBUG` only (skipped at `INFO`). Failing (`>= 400`) probes or
     unauthorized scrapes are still logged at `WARN`/`ERROR`.
   - **Zero-PII guarantee**: `HttpAccessLogFilter` logs only the HTTP method,
-    sanitized URI path, status code, duration, and `requestId`. It **never** logs
-    query strings, request/response headers, cookies, bearer/OAuth tokens, phone
-    numbers, email addresses, client IPs, or request/response bodies.
+    matched MVC route template (or fixed placeholder), status code, duration,
+    and canonical UUID `requestId`. It **never** logs raw URI paths, invitation
+    tokens, query strings, request/response headers, cookies, bearer/OAuth
+    tokens, phone numbers, email addresses, client IPs, or request/response
+    bodies.
 
 ### Live-host Alloy rollout and retention checklist
 
@@ -177,7 +197,7 @@ recorded in [the live audit](observability-audit-2026-12-01.md)):
    standard deploy), and update the host container-metrics collector.
 3. **Install and verify Alloy on staging first, then production**: run
    `ops/monitoring/agent/install-agent.sh` on staging, confirm JSON `WARN`/`ERROR`
-   lines from `/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application.log*`
+   lines from `/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log`
    and Prometheus scrapes arrive in Grafana Cloud with `requestId`, `environment`,
    and `revision` intact, and only then repeat on production.
 4. **Verify 3-month access-log retention separately from Grafana Cloud Free**:

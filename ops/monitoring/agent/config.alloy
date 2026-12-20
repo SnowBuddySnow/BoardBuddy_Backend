@@ -97,16 +97,51 @@ prometheus.remote_write "grafana" {
 	}
 }
 
-loki.source.file "backend" {
-	targets = [{
-		"__path__"    = "/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application.log*",
+local.file_match "backend_logs" {
+	path_targets = [{
+		"__path__"    = "/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log",
 		"environment" = sys.env("OBSERVABILITY_ENVIRONMENT"),
 		"host"        = sys.env("OBSERVABILITY_HOST"),
 		"service"     = "boardbuddy-backend",
 		"job"         = "boardbuddy-backend",
 	}]
+	sync_period = "10s"
+}
+
+loki.source.file "backend" {
+	targets       = local.file_match.backend_logs.targets
 	tail_from_end = true
-	forward_to    = [loki.process.privacy.receiver]
+	forward_to    = [loki.process.backend.receiver]
+}
+
+loki.process "backend" {
+	stage.json {
+		expressions = {
+			level = "level",
+		}
+	}
+
+	stage.labels {
+		values = {
+			parsed_level = "level",
+		}
+	}
+
+	stage.match {
+		selector = `{parsed_level=~".+", parsed_level!~"(?i)^(WARN|ERROR|FATAL)$"}`
+		action   = "drop"
+	}
+
+	stage.match {
+		selector = `{parsed_level=""} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
+		action   = "drop"
+	}
+
+	stage.label_drop {
+		values = ["parsed_level"]
+	}
+
+	forward_to = [loki.process.privacy.receiver]
 }
 
 loki.source.journal "caddy" {
@@ -160,7 +195,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|code|state)=([^&\\s,;]+)"
+		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|code|state)=([^&\\s,;\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -175,7 +210,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s]+)"
+		expression = "(?i)(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -185,12 +220,12 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:authorization|cookie|set-cookie|password|passwd|secret|token)\\s*[:=]\\s*([^\\r\\n]+)"
+		expression = "(?i)(?:authorization|cookie|set-cookie|password|passwd|secret|token)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.match {
-		selector = `{service=~".+"} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
+		selector = `{service="system"} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
 		action   = "drop"
 	}
 

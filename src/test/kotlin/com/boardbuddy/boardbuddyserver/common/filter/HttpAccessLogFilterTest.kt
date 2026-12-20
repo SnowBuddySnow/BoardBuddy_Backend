@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.mock.web.MockHttpServletResponse
+import org.springframework.web.servlet.HandlerMapping
 import java.util.concurrent.TimeUnit
 
 class HttpAccessLogFilterTest {
@@ -52,66 +53,203 @@ class HttpAccessLogFilterTest {
     }
 
     @Test
-    fun `logs 2xx requests at INFO with duration and correlated requestId`() {
+    fun `normalizes valid uppercase UUID X-Request-Id to lowercase and logs matched MVC pattern at INFO`() {
         val filter = fixedDurationFilter(27)
+        val rawUuid = "550E8400-E29B-41D4-A716-446655440000"
+        val normalizedUuid = "550e8400-e29b-41d4-a716-446655440000"
         val request = MockHttpServletRequest("GET", "/api/events").apply {
-            addHeader(RequestIdFilter.HEADER, "req-200-abc")
+            addHeader(RequestIdFilter.HEADER, "  $rawUuid  ")
         }
         val response = MockHttpServletResponse()
 
-        runWithRequestId(filter, request, response) { _, res ->
+        runWithRequestId(filter, request, response) { req, res ->
+            req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/events")
             res.status = 200
         }
 
-        assertEquals("req-200-abc", response.getHeader(RequestIdFilter.HEADER))
+        assertEquals(normalizedUuid, response.getHeader(RequestIdFilter.HEADER))
         assertNull(MDC.get(RequestIdFilter.MDC_KEY))
         assertEquals(1, appender.list.size)
         val event = appender.list.single()
         assertEquals(Level.INFO, event.level)
-        assertEquals("req-200-abc", event.mdcPropertyMap[RequestIdFilter.MDC_KEY])
+        assertEquals(normalizedUuid, event.mdcPropertyMap[RequestIdFilter.MDC_KEY])
         assertEquals(
-            "http_access method=GET path=/api/events status=200 durationMs=27 requestId=req-200-abc",
+            "http_access method=GET path=/api/events status=200 durationMs=27 requestId=$normalizedUuid",
             event.formattedMessage
         )
     }
 
     @Test
-    fun `logs 4xx requests at WARN`() {
-        val filter = fixedDurationFilter(12)
-        val request = MockHttpServletRequest("POST", "/api/events/42/applications")
-        val response = MockHttpServletResponse()
+    fun `replaces arbitrary strings emails phones tokens and control chars in X-Request-Id with a fresh lowercase UUID`() {
+        val filter = fixedDurationFilter(5)
+        val rejectedInputs = listOf(
+            "req-200-abc",
+            "user@example.com",
+            "010-1234-5678",
+            "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            "550e8400e29b41d4a716446655440000",
+            "550e8400-e29b-41d4-a716-446655440000-extra",
+            "550e8400-e29b-41d4-a716-446655440000\r\n",
+            "bad-id\r\nFAKE LOG LINE",
+            "a".repeat(128)
+        )
 
-        runWithRequestId(filter, request, response) { _, res ->
-            res.status = 404
+        for (rawHeader in rejectedInputs) {
+            appender.list.clear()
+            val request = MockHttpServletRequest("GET", "/api/events").apply {
+                addHeader(RequestIdFilter.HEADER, rawHeader)
+            }
+            val response = MockHttpServletResponse()
+
+            runWithRequestId(filter, request, response) { req, res ->
+                req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/events")
+                res.status = 200
+            }
+
+            val emittedId = response.getHeader(RequestIdFilter.HEADER)
+            assertNotNull(emittedId, "Expected generated UUID for input: $rawHeader")
+            assertNotEquals(rawHeader, emittedId)
+            assertTrue(
+                LOWERCASE_UUID_REGEX.matches(emittedId!!),
+                "Expected canonical 36-char lowercase UUID, got: $emittedId"
+            )
+            val message = appender.list.single().formattedMessage
+            assertFalse(message.contains(rawHeader.trim()), "Leaked raw X-Request-Id input into log: $message")
+            assertTrue(message.contains("requestId=$emittedId"))
+            assertNull(MDC.get(RequestIdFilter.MDC_KEY))
         }
-
-        val generatedRequestId = response.getHeader(RequestIdFilter.HEADER)
-        assertNotNull(generatedRequestId)
-        assertEquals(1, appender.list.size)
-        val event = appender.list.single()
-        assertEquals(Level.WARN, event.level)
-        assertEquals(generatedRequestId, event.mdcPropertyMap[RequestIdFilter.MDC_KEY])
-        assertTrue(event.formattedMessage.contains("method=POST"))
-        assertTrue(event.formattedMessage.contains("path=/api/events/42/applications"))
-        assertTrue(event.formattedMessage.contains("status=404"))
-        assertTrue(event.formattedMessage.contains("durationMs=12"))
-        assertTrue(event.formattedMessage.contains("requestId=$generatedRequestId"))
     }
 
     @Test
-    fun `logs 5xx responses and uncaught exceptions at ERROR`() {
+    fun `logs matched route template and never logs raw invitation tokens or URL-encoded credentials`() {
+        val filter = fixedDurationFilter(9)
+        val invitationRequest = MockHttpServletRequest(
+            "GET",
+            "/api/season-house-invitations/secret-tok-123/preview"
+        ).apply {
+            queryString = "token=jwt-secret&phone=010-1234-5678&email=user@example.com"
+            addHeader("Authorization", "Bearer super-secret-jwt")
+            addHeader("Cookie", "SESSION=cookie-secret")
+            addHeader(RequestIdFilter.HEADER, "11111111-2222-3333-4444-555555555555")
+            setContent("""{"phone":"010-9999-8888","email":"body@example.com"}""".toByteArray())
+        }
+        val invitationResponse = MockHttpServletResponse()
+
+        runWithRequestId(filter, invitationRequest, invitationResponse) { req, res ->
+            req.setAttribute(
+                HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
+                "/api/season-house-invitations/{token}/preview"
+            )
+            res.status = 200
+        }
+
+        val message = appender.list.single().formattedMessage
+        assertEquals(
+            "http_access method=GET path=/api/season-house-invitations/{token}/preview status=200 durationMs=9 requestId=11111111-2222-3333-4444-555555555555",
+            message
+        )
+        for (secret in listOf(
+            "secret-tok-123",
+            "?",
+            "jwt-secret",
+            "010-1234-5678",
+            "010-9999-8888",
+            "user@example.com",
+            "body@example.com",
+            "super-secret-jwt",
+            "cookie-secret"
+        )) {
+            assertFalse(message.contains(secret), "Log message leaked '$secret': $message")
+        }
+
+        appender.list.clear()
+        val encodedCredRequest = MockHttpServletRequest(
+            "GET",
+            "/api/auth/callback/user%3Apass%40secret-token-999"
+        )
+        val encodedCredResponse = MockHttpServletResponse()
+
+        runWithRequestId(filter, encodedCredRequest, encodedCredResponse) { _, res ->
+            res.status = 404
+        }
+
+        val unmatchedMsg = appender.list.single().formattedMessage
+        assertTrue(unmatchedMsg.contains("path=<unmatched> status=404"))
+        assertFalse(unmatchedMsg.contains("user%3A"))
+        assertFalse(unmatchedMsg.contains("secret-token-999"))
+    }
+
+    @Test
+    fun `logs unmatched 404 requests with fixed unmatched token and never raw path`() {
+        val filter = fixedDurationFilter(12)
+        val missingAttrRequest = MockHttpServletRequest("GET", "/api/season-house-invitations/probe-secret-404/accept")
+        val missingAttrResponse = MockHttpServletResponse()
+
+        runWithRequestId(filter, missingAttrRequest, missingAttrResponse) { _, res ->
+            res.status = 404
+        }
+
+        val catchAllRequest = MockHttpServletRequest("GET", "/nonexistent/probe-catchall-secret")
+        val catchAllResponse = MockHttpServletResponse()
+        runWithRequestId(filter, catchAllRequest, catchAllResponse) { req, res ->
+            req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/**")
+            res.status = 404
+        }
+
+        assertEquals(2, appender.list.size)
+        for ((event, leaked) in listOf(
+            appender.list[0] to "probe-secret-404",
+            appender.list[1] to "probe-catchall-secret"
+        )) {
+            assertEquals(Level.WARN, event.level)
+            assertTrue(event.formattedMessage.contains("path=<unmatched>"))
+            assertTrue(event.formattedMessage.contains("status=404"))
+            assertFalse(event.formattedMessage.contains(leaked))
+        }
+    }
+
+    @Test
+    fun `logs 401 and 403 security rejections without MVC pattern as fixed rejected token`() {
+        val filter = fixedDurationFilter(7)
+
+        for (status in listOf(401, 403)) {
+            appender.list.clear()
+            val request = MockHttpServletRequest(
+                "POST",
+                "/api/season-house-invitations/secret-rejected-$status/accept"
+            )
+            val response = MockHttpServletResponse()
+
+            runWithRequestId(filter, request, response) { _, res ->
+                res.status = status
+            }
+
+            assertEquals(1, appender.list.size)
+            val event = appender.list.single()
+            assertEquals(Level.WARN, event.level)
+            assertTrue(event.formattedMessage.contains("path=<rejected> status=$status"))
+            assertFalse(event.formattedMessage.contains("secret-rejected-$status"))
+            assertFalse(event.formattedMessage.contains("season-house-invitations"))
+        }
+    }
+
+    @Test
+    fun `logs 5xx responses and uncaught exceptions at ERROR and falls back to unresolved when unmatched`() {
         val filter = fixedDurationFilter(85)
-        val request503 = MockHttpServletRequest("GET", "/api/reservations").apply {
-            addHeader(RequestIdFilter.HEADER, "req-503")
+        val uuid503 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+        val request503 = MockHttpServletRequest("GET", "/api/reservations/secret-99").apply {
+            addHeader(RequestIdFilter.HEADER, uuid503)
         }
         val response503 = MockHttpServletResponse()
 
-        runWithRequestId(filter, request503, response503) { _, res ->
+        runWithRequestId(filter, request503, response503) { req, res ->
+            req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/reservations/{id}")
             res.status = 503
         }
 
-        val requestBoom = MockHttpServletRequest("DELETE", "/api/reservations/9").apply {
-            addHeader(RequestIdFilter.HEADER, "req-boom")
+        val uuidBoom = "12345678-1234-1234-1234-1234567890ab"
+        val requestBoom = MockHttpServletRequest("DELETE", "/api/reservations/secret-boom").apply {
+            addHeader(RequestIdFilter.HEADER, uuidBoom)
         }
         val responseBoom = MockHttpServletResponse()
 
@@ -123,85 +261,49 @@ class HttpAccessLogFilterTest {
 
         assertEquals(2, appender.list.size)
         assertEquals(Level.ERROR, appender.list[0].level)
-        assertTrue(appender.list[0].formattedMessage.contains("status=503"))
+        assertTrue(appender.list[0].formattedMessage.contains("path=/api/reservations/{id} status=503"))
+        assertFalse(appender.list[0].formattedMessage.contains("secret-99"))
+
         assertEquals(Level.ERROR, appender.list[1].level)
-        assertTrue(appender.list[1].formattedMessage.contains("status=500"))
-        assertTrue(appender.list[1].formattedMessage.contains("requestId=req-boom"))
+        assertTrue(appender.list[1].formattedMessage.contains("path=<unresolved> status=500"))
+        assertTrue(appender.list[1].formattedMessage.contains("requestId=$uuidBoom"))
+        assertFalse(appender.list[1].formattedMessage.contains("secret-boom"))
     }
 
     @Test
-    fun `strips query string and never logs headers cookies tokens or PII`() {
-        val filter = fixedDurationFilter(9)
-        val request = MockHttpServletRequest("GET", "/api/users/me").apply {
-            queryString = "token=jwt-secret&phone=010-1234-5678&email=user@example.com"
-            addHeader("Authorization", "Bearer super-secret-jwt")
-            addHeader("Cookie", "SESSION=cookie-secret")
-            addHeader(RequestIdFilter.HEADER, "req-pii-check")
-            setContent("""{"phone":"010-9999-8888","email":"body@example.com"}""".toByteArray())
-        }
-        val response = MockHttpServletResponse()
-
-        runWithRequestId(filter, request, response) { _, res ->
-            res.status = 200
-        }
-
-        assertEquals(1, appender.list.size)
-        val message = appender.list.single().formattedMessage
-        assertEquals(
-            "http_access method=GET path=/api/users/me status=200 durationMs=9 requestId=req-pii-check",
-            message
-        )
-        assertFalse(message.contains("?"))
-        assertFalse(message.contains("jwt-secret"))
-        assertFalse(message.contains("010-1234-5678"))
-        assertFalse(message.contains("010-9999-8888"))
-        assertFalse(message.contains("user@example.com"))
-        assertFalse(message.contains("body@example.com"))
-        assertFalse(message.contains("super-secret-jwt"))
-        assertFalse(message.contains("cookie-secret"))
-    }
-
-    @Test
-    fun `strips defensive query fragment or newline embedded in raw requestURI`() {
-        val filter = fixedDurationFilter(3)
-        val request = MockHttpServletRequest("GET", "/api/auth/callback?code=secret-code#frag")
-        val response = MockHttpServletResponse()
-
-        runWithRequestId(filter, request, response) { _, res ->
-            res.status = 200
-        }
-
-        val message = appender.list.single().formattedMessage
-        assertTrue(message.contains("path=/api/auth/callback "))
-        assertFalse(message.contains("secret-code"))
-        assertFalse(message.contains("frag"))
-    }
-
-    @Test
-    fun `skips healthy actuator health and prometheus endpoints at INFO and logs them at DEBUG only`() {
+    fun `skips healthy actuator health and prometheus endpoints at INFO and logs them at DEBUG without raw URI`() {
         val filter = fixedDurationFilter(4)
-        val quietPaths = listOf(
-            "/actuator/health",
-            "/actuator/health/liveness",
-            "/actuator/health/readiness",
-            "/actuator/prometheus"
+        val quietRequests = listOf(
+            "/actuator/health" to "/actuator/health",
+            "/actuator/health/liveness" to "/actuator/health/{*path}",
+            "/actuator/health/readiness" to "/actuator/health/{*path}",
+            "/actuator/prometheus" to "/actuator/prometheus",
+            "/actuator/health/custom" to null
         )
 
-        for (path in quietPaths) {
-            runWithRequestId(filter, MockHttpServletRequest("GET", path), MockHttpServletResponse()) { _, res ->
+        for ((rawUri, pattern) in quietRequests) {
+            runWithRequestId(filter, MockHttpServletRequest("GET", rawUri), MockHttpServletResponse()) { req, res ->
+                if (pattern != null) {
+                    req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, pattern)
+                }
                 res.status = 200
             }
         }
         assertTrue(appender.list.isEmpty(), "Expected no INFO logs for healthy actuator paths")
 
         accessLogger.level = Level.DEBUG
-        for (path in quietPaths) {
-            runWithRequestId(filter, MockHttpServletRequest("GET", path), MockHttpServletResponse()) { _, res ->
+        for ((rawUri, pattern) in quietRequests) {
+            runWithRequestId(filter, MockHttpServletRequest("GET", rawUri), MockHttpServletResponse()) { req, res ->
+                if (pattern != null) {
+                    req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, pattern)
+                }
                 res.status = 200
             }
         }
-        assertEquals(quietPaths.size, appender.list.size)
+        assertEquals(quietRequests.size, appender.list.size)
         assertTrue(appender.list.all { it.level == Level.DEBUG })
+        assertTrue(appender.list.last().formattedMessage.contains("path=<unresolved>"))
+        assertFalse(appender.list.last().formattedMessage.contains("/actuator/health/custom"))
     }
 
     @Test
@@ -218,32 +320,16 @@ class HttpAccessLogFilterTest {
             filter,
             MockHttpServletRequest("GET", "/actuator/health/readiness"),
             MockHttpServletResponse()
-        ) { _, res -> res.status = 503 }
+        ) { req, res ->
+            req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/actuator/health/{*path}")
+            res.status = 503
+        }
 
         assertEquals(2, appender.list.size)
         assertEquals(Level.WARN, appender.list[0].level)
-        assertTrue(appender.list[0].formattedMessage.contains("path=/actuator/prometheus status=401"))
+        assertTrue(appender.list[0].formattedMessage.contains("path=<rejected> status=401"))
         assertEquals(Level.ERROR, appender.list[1].level)
-        assertTrue(appender.list[1].formattedMessage.contains("path=/actuator/health/readiness status=503"))
-    }
-
-    @Test
-    fun `replaces header injection in X-Request-Id with a fresh UUID`() {
-        val filter = fixedDurationFilter(5)
-        val request = MockHttpServletRequest("GET", "/api/events").apply {
-            addHeader(RequestIdFilter.HEADER, "bad-id\r\nFAKE LOG LINE")
-        }
-        val response = MockHttpServletResponse()
-
-        runWithRequestId(filter, request, response) { _, res ->
-            res.status = 200
-        }
-
-        val emittedId = response.getHeader(RequestIdFilter.HEADER)
-        assertNotNull(emittedId)
-        assertNotEquals("bad-id\r\nFAKE LOG LINE", emittedId)
-        assertFalse(emittedId!!.contains('\n'))
-        assertFalse(appender.list.single().formattedMessage.contains("FAKE LOG LINE"))
+        assertTrue(appender.list[1].formattedMessage.contains("path=/actuator/health/{*path} status=503"))
     }
 
     private fun fixedDurationFilter(durationMs: Long): HttpAccessLogFilter {
@@ -267,5 +353,11 @@ class HttpAccessLogFilterTest {
             accessFilter.doFilter(req, res, innerChain)
         }
         requestIdFilter.doFilter(request, response, outerChain)
+    }
+
+    companion object {
+        private val LOWERCASE_UUID_REGEX = Regex(
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        )
     }
 }
