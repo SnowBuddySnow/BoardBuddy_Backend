@@ -422,12 +422,17 @@ class StructuredLoggingConfigurationTest {
     }
 
     @Test
-    fun `redacts quoted key-value secrets, unterminated json secrets, and scans 16k unmatched chars in linear time`() {
+    fun `redacts quoted key-value secrets, unterminated json secrets, trailing-dot emails, and scans 16k unmatched chars in linear time`() {
         val redacted = BoardBuddyStructuredLogFormatter.redactSensitive(
-            """accessToken="dummyValue" password="dummyValue2" {"accessToken":"unterminatedSecret"""
+            """accessToken="dummyValue" password="one \"two\"" password = "three four" Contact rider@example.com. {"accessToken":"unterminatedSecret"""
         )
         assertFalse(redacted.contains("dummyValue"), "Quoted accessToken must be redacted: $redacted")
-        assertFalse(redacted.contains("dummyValue2"), "Quoted password must be redacted: $redacted")
+        assertFalse(redacted.contains("one"), "Quoted escaped password must be redacted: $redacted")
+        assertFalse(redacted.contains("two"), "Quoted escaped password tail must be redacted: $redacted")
+        assertFalse(redacted.contains("three"), "Quoted multi-word password must be redacted: $redacted")
+        assertFalse(redacted.contains("four"), "Quoted multi-word password tail must be redacted: $redacted")
+        assertFalse(redacted.contains("rider@example.com"), "Email before sentence period must be redacted: $redacted")
+        assertTrue(redacted.contains("[REDACTED_EMAIL]."), "Sentence period after email should stay intact: $redacted")
         assertFalse(redacted.contains("unterminatedSecret"), "Unterminated JSON secret must be redacted: $redacted")
 
         val longUnmatched = "a".repeat(16_000)

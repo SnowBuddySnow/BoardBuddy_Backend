@@ -240,6 +240,7 @@ class BoardBuddyStructuredLogFormatter(
         internal fun redactSensitive(text: String): String {
             if (text.isEmpty()) return text
             var redacted = redactJsonSecrets(text)
+            redacted = redactQuotedKvSecrets(redacted)
             redacted = AUTH_SCHEME_TOKEN_REGEX.replace(redacted) { match ->
                 "${match.groupValues[1]} [REDACTED]"
             }
@@ -259,6 +260,88 @@ class BoardBuddyStructuredLogFormatter(
                 "${match.groupValues[1]}[REDACTED]"
             }
             return redacted
+        }
+
+        /**
+         * Linear O(n), zero-recursion scanner for quoted key-value secrets such as
+         * `password="one \"two\""`, `accessToken = 'foo bar'`, or unterminated `password="secret`.
+         */
+        internal fun redactQuotedKvSecrets(text: String): String {
+            if ('"' !in text && '\'' !in text) return text
+            val len = text.length
+            val out = StringBuilder(len)
+            var i = 0
+            while (i < len) {
+                if (isKvKeyStart(text, i)) {
+                    val nextIdx = tryRedactQuotedKv(text, i, out)
+                    if (nextIdx != -1) {
+                        i = nextIdx
+                        continue
+                    }
+                }
+                out.append(text[i])
+                i++
+            }
+            return out.toString()
+        }
+
+        private fun isKvKeyStart(text: String, idx: Int): Boolean {
+            val ch = text[idx]
+            if (!(ch in 'A'..'Z' || ch in 'a'..'z' || ch == '_')) return false
+            if (idx == 0) return true
+            val prev = text[idx - 1]
+            return !(prev in 'A'..'Z' || prev in 'a'..'z' || prev in '0'..'9' || prev == '_' || prev == '-')
+        }
+
+        private fun tryRedactQuotedKv(text: String, keyStart: Int, out: StringBuilder): Int {
+            val len = text.length
+            var keyEnd = keyStart
+            while (keyEnd < len && keyEnd - keyStart <= MAX_SECRET_KEY_LENGTH) {
+                val ch = text[keyEnd]
+                if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '_' || ch == '-') {
+                    keyEnd++
+                } else {
+                    break
+                }
+            }
+            if (keyEnd == keyStart) return -1
+            val key = text.substring(keyStart, keyEnd)
+            val isSensitive = SENSITIVE_JSON_KEY_REGEX.matches(key) ||
+                key.equals("code", ignoreCase = true) ||
+                key.equals("state", ignoreCase = true)
+            if (!isSensitive) return -1
+
+            var pos = skipWhitespace(text, keyEnd)
+            if (pos >= len || (text[pos] != '=' && text[pos] != ':')) return -1
+            val sep = text[pos]
+            if ((key.equals("code", ignoreCase = true) || key.equals("state", ignoreCase = true)) && sep != '=') {
+                return -1
+            }
+            pos = skipWhitespace(text, pos + 1)
+            if (pos >= len) return -1
+            val quote = text[pos]
+            if (quote != '"' && quote != '\'') return -1
+
+            var v = pos + 1
+            while (v < len) {
+                val ch = text[v]
+                if (ch == '\\' && v + 1 < len) {
+                    v += 2
+                } else if (ch == quote) {
+                    out.append(text, keyStart, pos)
+                    out.append(quote).append("[REDACTED]").append(quote)
+                    return v + 1
+                } else if (ch == '\r' || ch == '\n') {
+                    out.append(text, keyStart, pos)
+                    out.append(quote).append("[REDACTED]").append(quote)
+                    return v
+                } else {
+                    v++
+                }
+            }
+            out.append(text, keyStart, pos)
+            out.append(quote).append("[REDACTED]").append(quote)
+            return len
         }
 
         /**
@@ -396,6 +479,9 @@ class BoardBuddyStructuredLogFormatter(
                 var domainEnd = at + 1
                 while (domainEnd < len && isEmailDomainChar(text[domainEnd])) {
                     domainEnd++
+                }
+                while (domainEnd > at + 1 && text[domainEnd - 1] == '.') {
+                    domainEnd--
                 }
                 val domain = text.substring(at + 1, domainEnd)
                 val dot = domain.lastIndexOf('.')
