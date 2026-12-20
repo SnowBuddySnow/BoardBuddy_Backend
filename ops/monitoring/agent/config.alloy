@@ -185,7 +185,7 @@ loki.source.journal "r2_backup" {
 
 loki.process "privacy" {
 	stage.replace {
-		expression = "(?i)\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
+		expression = "(?i)\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)(?:\"|$)"
 		replace    = "[REDACTED]"
 	}
 
@@ -200,7 +200,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\\s,;\"}\\\\]+)"
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=(?:\"?([^&\\s,;\"}\\\\]+)\"?)"
 		replace    = "[REDACTED]"
 	}
 
@@ -230,7 +230,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*(?:\"?([^,;\\s\"}\\\\]+)\"?)"
 		replace    = "[REDACTED]"
 	}
 
