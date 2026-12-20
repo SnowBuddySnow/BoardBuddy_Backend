@@ -180,6 +180,40 @@ class IncidentToolTests(unittest.TestCase):
         self.assertLessEqual(len(after_alloy.encode("utf-8")), 768)
         self.assertEqual(json.loads(after_alloy)["level"], "WARN")
 
+        # 4. camelCase compound secret keys redact cleanly while 764-byte `zipcode=x` does NOT trigger `code=` redaction
+        camel_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.Auth",
+            "message": '{"accessToken":"secret123","refreshToken":"secret456"} accessToken=q1 refreshToken=q2',
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted_camel = apply_stages(camel_line)
+        self.assertNotIn("secret123", redacted_camel)
+        self.assertNotIn("secret456", redacted_camel)
+        self.assertNotIn("=q1", redacted_camel)
+        self.assertNotIn("=q2", redacted_camel)
+        self.assertEqual(json.loads(redacted_camel)["level"], "ERROR")
+
+        zip_obj = {
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "WARN",
+            "logger": "c.b.Auth",
+            "message": "zipcode=x ",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        }
+        zip_obj["message"] += "z" * (764 - len(json.dumps(zip_obj).encode("utf-8")))
+        zip_line_764 = json.dumps(zip_obj)
+        self.assertEqual(len(zip_line_764.encode("utf-8")), 764)
+        after_alloy_zip = apply_stages(zip_line_764)
+        self.assertEqual(after_alloy_zip, zip_line_764)
+        self.assertLessEqual(len(after_alloy_zip.encode("utf-8")), 768)
+        self.assertIn("zipcode=x ", after_alloy_zip)
+
     def test_metric_selectors_quote_environment_values(self):
         for templates in METRIC_QUERIES.values():
             for template in templates:

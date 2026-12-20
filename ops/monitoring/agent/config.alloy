@@ -185,22 +185,22 @@ loki.source.journal "r2_backup" {
 
 loki.process "privacy" {
 	stage.replace {
-		expression = "(?i)\"(?:authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
+		expression = "(?i)\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)\\\\\"(?:authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\\\\\"\\s*:\\s*\\\\\"((?:\\\\\\\\\\\\\"|\\\\\\\\[^\"]|[^\\\\\"])*)\\\\\""
+		expression = "(?i)\\\\\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\\\\"\\s*:\\s*\\\\\"((?:\\\\\\\\\\\\\"|\\\\\\\\[^\"]|[^\\\\\"])*)\\\\\""
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:bearer|basic)\\s+([A-Za-z0-9._~+/=-]+)"
+		expression = "(?i)\\b(?:bearer|basic)\\s+([A-Za-z0-9._~+/=-]+)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|client_secret|code|state|bookingToken|inviteToken)=([^&\\s,;\"}\\\\]+)"
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\\s,;\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -215,7 +215,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
+		expression = "(?i)\\b(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -225,12 +225,12 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:authorization|cookie|set-cookie)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
+		expression = "(?i)\\b(?:authorization|cookie|set-cookie)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:password|passwd|secret|token)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 

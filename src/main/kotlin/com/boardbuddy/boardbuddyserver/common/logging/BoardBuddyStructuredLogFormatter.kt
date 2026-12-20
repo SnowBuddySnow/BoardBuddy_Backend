@@ -11,9 +11,9 @@ import java.time.Instant
 
 /**
  * Zero-dependency Spring Boot 4 [StructuredLogFormatter] that emits compact, single-line JSON logs
- * redacted prior to JSON serialization and bounded to at most 768 UTF-8 bytes (including the
- * trailing newline) so WARN/ERROR lines stay safely under Grafana Alloy's 768B drop limit without
- * corrupting JSON or multi-byte characters.
+ * redacted prior to JSON serialization and bounded to at most 720 UTF-8 bytes (including the
+ * trailing newline) so WARN/ERROR lines retain 48B of headroom below Grafana Alloy's 768B drop
+ * limit without corrupting JSON or multi-byte characters.
  */
 class BoardBuddyStructuredLogFormatter(
     environment: String,
@@ -175,7 +175,7 @@ class BoardBuddyStructuredLogFormatter(
     }
 
     companion object {
-        const val MAX_LOG_LINE_BYTES = 768
+        const val MAX_LOG_LINE_BYTES = 720
         const val MAX_ENVIRONMENT_LENGTH = 24
         const val MAX_REVISION_LENGTH = 40
         private const val DEFAULT_VALUE = "local"
@@ -183,6 +183,7 @@ class BoardBuddyStructuredLogFormatter(
         private const val MAX_LOGGER_LENGTH = 40
         private const val MAX_STACK_FRAMES = 3
         private const val MAX_EXCEPTION_LENGTH = 280
+        private const val MAX_SECRET_KEY_LENGTH = 64
         private const val ULTIMATE_FALLBACK_LINE = "{\"timestamp\":\"1970-01-01T00:00:00Z\",\"level\":\"ERROR\"}\n"
 
         private val ALLOWED_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL")
@@ -190,17 +191,14 @@ class BoardBuddyStructuredLogFormatter(
             "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         )
 
-        private val JSON_SECRET_REGEX = Regex(
-            """(?i)"(authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)"\s*:\s*"((?:[^"\\]|\\.)*)""""
-        )
-        private val ESCAPED_JSON_SECRET_REGEX = Regex(
-            """(?i)\\"(authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\\"\s*:\s*\\"((?:\\\\\\"|\\\\[^"]|[^\\"])*)\\""""
+        private val SENSITIVE_JSON_KEY_REGEX = Regex(
+            """(?i)^(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)$"""
         )
         private val AUTH_SCHEME_TOKEN_REGEX = Regex(
             """(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"""
         )
         private val QUERY_SECRET_REGEX = Regex(
-            """(?i)\b(password|passwd|secret|token|access_token|refresh_token|client_secret|code|state|bookingToken|inviteToken)=([^&\s,;"}\\]+)"""
+            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\s,;"}\\]+)"""
         )
         private val EMAIL_REGEX = Regex(
             """[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""
@@ -218,7 +216,7 @@ class BoardBuddyStructuredLogFormatter(
             """(?i)\b((?:authorization|cookie|set-cookie)\s*[:=]\s*)[^\r\n"}\\]+"""
         )
         private val SECRET_KV_REGEX = Regex(
-            """(?i)\b((?:password|passwd|secret|token)\s*[:=]\s*)[^,;\s"}\\]+"""
+            """(?i)\b([A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*\s*[:=]\s*)[^,;\s"}\\]+"""
         )
 
         internal fun utf8ByteSize(text: String): Int = text.toByteArray(StandardCharsets.UTF_8).size
@@ -244,13 +242,7 @@ class BoardBuddyStructuredLogFormatter(
 
         internal fun redactSensitive(text: String): String {
             if (text.isEmpty()) return text
-            var redacted = text
-            redacted = JSON_SECRET_REGEX.replace(redacted) { match ->
-                "\"${match.groupValues[1]}\":\"[REDACTED]\""
-            }
-            redacted = ESCAPED_JSON_SECRET_REGEX.replace(redacted) { match ->
-                "\\\"${match.groupValues[1]}\\\":\\\"[REDACTED]\\\""
-            }
+            var redacted = redactJsonSecrets(text)
             redacted = AUTH_SCHEME_TOKEN_REGEX.replace(redacted) { match ->
                 "${match.groupValues[1]} [REDACTED]"
             }
@@ -270,6 +262,135 @@ class BoardBuddyStructuredLogFormatter(
                 "${match.groupValues[1]}[REDACTED]"
             }
             return redacted
+        }
+
+        /**
+         * Linear O(n), zero-recursion scanner for JSON (`"key":"value"`) and escaped-JSON
+         * (`\"key\":\"value\"`) secret string values. Replaces backtracking regex alternation so
+         * 10,000+ character token values never trigger JVM regex [StackOverflowError].
+         */
+        internal fun redactJsonSecrets(text: String): String {
+            if ('"' !in text) return text
+            val len = text.length
+            val out = StringBuilder(len)
+            var i = 0
+            while (i < len) {
+                if (text[i] == '\\' && i + 1 < len && text[i + 1] == '"' && !isPrecededByOddBackslashes(text, i)) {
+                    val nextIdx = tryRedactEscapedJsonPair(text, i, out)
+                    if (nextIdx != -1) {
+                        i = nextIdx
+                        continue
+                    }
+                }
+                if (text[i] == '"' && !isPrecededByOddBackslashes(text, i)) {
+                    val nextIdx = tryRedactJsonPair(text, i, out)
+                    if (nextIdx != -1) {
+                        i = nextIdx
+                        continue
+                    }
+                }
+                out.append(text[i])
+                i++
+            }
+            return out.toString()
+        }
+
+        private fun tryRedactJsonPair(text: String, startQuote: Int, out: StringBuilder): Int {
+            val len = text.length
+            val keyStart = startQuote + 1
+            var keyEnd = keyStart
+            while (keyEnd < len && keyEnd - keyStart <= MAX_SECRET_KEY_LENGTH) {
+                val ch = text[keyEnd]
+                if (ch == '"') break
+                if (ch == '\\' || ch.isWhitespace()) return -1
+                keyEnd++
+            }
+            if (keyEnd >= len || text[keyEnd] != '"') return -1
+            val key = text.substring(keyStart, keyEnd)
+            if (!SENSITIVE_JSON_KEY_REGEX.matches(key)) return -1
+
+            var pos = skipWhitespace(text, keyEnd + 1)
+            if (pos >= len || text[pos] != ':') return -1
+            pos = skipWhitespace(text, pos + 1)
+            if (pos >= len || text[pos] != '"') return -1
+
+            var v = pos + 1
+            while (v < len) {
+                val ch = text[v]
+                if (ch == '\\') {
+                    v += 2
+                } else if (ch == '"') {
+                    out.append('"').append(key).append("\":\"[REDACTED]\"")
+                    return v + 1
+                } else {
+                    v++
+                }
+            }
+            return -1
+        }
+
+        private fun tryRedactEscapedJsonPair(text: String, startSlash: Int, out: StringBuilder): Int {
+            val len = text.length
+            val keyStart = startSlash + 2
+            var keyEnd = keyStart
+            while (keyEnd + 1 < len && keyEnd - keyStart <= MAX_SECRET_KEY_LENGTH) {
+                val ch = text[keyEnd]
+                if (ch == '\\' && text[keyEnd + 1] == '"') break
+                if (ch == '\\' || ch == '"' || ch.isWhitespace()) return -1
+                keyEnd++
+            }
+            if (keyEnd + 1 >= len || text[keyEnd] != '\\' || text[keyEnd + 1] != '"') return -1
+            val key = text.substring(keyStart, keyEnd)
+            if (!SENSITIVE_JSON_KEY_REGEX.matches(key)) return -1
+
+            var pos = skipWhitespace(text, keyEnd + 2)
+            if (pos >= len || text[pos] != ':') return -1
+            pos = skipWhitespace(text, pos + 1)
+            if (pos + 1 >= len || text[pos] != '\\' || text[pos + 1] != '"') return -1
+
+            var v = pos + 2
+            while (v < len) {
+                val ch = text[v]
+                if (ch == '"') return -1
+                if (ch == '\\') {
+                    var bs = 0
+                    while (v < len && text[v] == '\\') {
+                        bs++
+                        v++
+                    }
+                    if (v < len && text[v] == '"') {
+                        if (bs % 2 == 0) return -1
+                        if (bs % 4 == 1) {
+                            out.append("\\\"").append(key).append("\\\":\\\"[REDACTED]\\\"")
+                            return v + 1
+                        }
+                        v++
+                    } else if (v < len) {
+                        v++
+                    }
+                } else {
+                    v++
+                }
+            }
+            return -1
+        }
+
+        private fun isPrecededByOddBackslashes(text: String, index: Int): Boolean {
+            var count = 0
+            var idx = index - 1
+            while (idx >= 0 && text[idx] == '\\') {
+                count++
+                idx--
+            }
+            return (count and 1) == 1
+        }
+
+        private fun skipWhitespace(text: String, start: Int): Int {
+            var pos = start
+            while (pos < text.length && text[pos].isWhitespace()) {
+                pos++
+            }
+            return pos
         }
 
         internal fun abbreviateLogger(loggerName: String?): String {

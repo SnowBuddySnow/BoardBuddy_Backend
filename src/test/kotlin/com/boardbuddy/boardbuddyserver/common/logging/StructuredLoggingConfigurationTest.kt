@@ -104,7 +104,7 @@ class StructuredLoggingConfigurationTest {
         assertEquals(1, lines.size, "Expected exactly one single-line JSON log entry")
 
         val rawLine = lines.single()
-        assertTrue(rawLine.toByteArray(StandardCharsets.UTF_8).size <= 768, "Expected concise JSON line under Alloy 768B cap, got ${rawLine.length} chars: $rawLine")
+        assertTrue(rawLine.toByteArray(StandardCharsets.UTF_8).size <= BoardBuddyStructuredLogFormatter.MAX_LOG_LINE_BYTES, "Expected concise JSON line under 720B formatter budget, got ${rawLine.length} chars: $rawLine")
 
         val json = objectMapper.readTree(rawLine)
         assertNotNull(json.get("timestamp").asString())
@@ -152,7 +152,7 @@ class StructuredLoggingConfigurationTest {
     }
 
     @Test
-    fun `structured formatter enforces 768 UTF-8 byte budget for long Korean messages and exceptions without corrupting JSON`() {
+    fun `structured formatter enforces 720 UTF-8 byte budget for long Korean messages and exceptions without corrupting JSON`() {
         val formatter = BoardBuddyStructuredLogFormatter("staging", "sha-20261220")
         val context = LoggerFactory.getILoggerFactory() as LoggerContext
         val requestId = "550e8400-e29b-41d4-a716-446655440000"
@@ -231,7 +231,7 @@ class StructuredLoggingConfigurationTest {
             val byteSize = serialized.toByteArray(StandardCharsets.UTF_8).size
             assertTrue(
                 byteSize <= BoardBuddyStructuredLogFormatter.MAX_LOG_LINE_BYTES,
-                "Expected <= 768 UTF-8 bytes even with 1000-char revision & invalid requestId, got $byteSize"
+                "Expected <= 720 UTF-8 bytes even with 1000-char revision & invalid requestId, got $byteSize"
             )
             val json = objectMapper.readTree(serialized)
             assertNull(json.get("requestId"), "Expected non-UUID MDC requestId '$badId' to be omitted")
@@ -316,13 +316,118 @@ class StructuredLoggingConfigurationTest {
         assertFalse(nearCapLine.contains("code=x"))
     }
 
+    @Test
+    fun `structured formatter redacts camelCase compound keys and 10000-char JSON tokens without StackOverflowError and preserves zipcode=x within 720B and 768B Alloy cap`() {
+        val formatter = BoardBuddyStructuredLogFormatter("staging", "sha-20261220")
+        val context = LoggerFactory.getILoggerFactory() as LoggerContext
+        val requestId = "550e8400-e29b-41d4-a716-446655440000"
+        MDC.put(RequestIdFilter.MDC_KEY, requestId)
+
+        // 1. camelCase & compound secret keys in JSON, escaped JSON, and key=value forms
+        val camelCaseMsg =
+            """Auth payload {"accessToken":"secret123","refreshToken":"secret456","idToken":"idSecret789","sessionToken":"sessSecret000","apiKey":"apiSecret111","secretKey":"skSecret222"} {\"accessToken\":\"escSecret333\"} accessToken=qSecret444 refreshToken=qSecret555"""
+        val camelCaseEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.auth.AuthService"),
+            Level.ERROR,
+            camelCaseMsg,
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val camelCaseLine = formatter.format(camelCaseEvent)
+        assertValidBoundedJson(camelCaseLine, "ERROR", requestId)
+        for (secret in listOf(
+            "secret123",
+            "secret456",
+            "idSecret789",
+            "sessSecret000",
+            "apiSecret111",
+            "skSecret222",
+            "escSecret333",
+            "qSecret444",
+            "qSecret555"
+        )) {
+            assertFalse(camelCaseLine.contains(secret), "Structured JSON log leaked '$secret': $camelCaseLine")
+        }
+
+        // 2. 10,000+ char JSON and escaped-JSON token values must redact linearly without StackOverflowError
+        val hugeToken = "T".repeat(10_500)
+        val hugeJsonMsg = """{"accessToken":"$hugeToken","refreshToken":"a\"${"B".repeat(10_500)}"}"""
+        val hugeEscapedJsonMsg = """{\"accessToken\":\"$hugeToken\",\"refreshToken\":\"a\\\"${"C".repeat(10_500)}\"}"""
+
+        val redactedHugeJson = BoardBuddyStructuredLogFormatter.redactSensitive(hugeJsonMsg)
+        assertEquals("""{"accessToken":"[REDACTED]","refreshToken":"[REDACTED]"}""", redactedHugeJson)
+
+        val redactedHugeEscaped = BoardBuddyStructuredLogFormatter.redactSensitive(hugeEscapedJsonMsg)
+        assertEquals("""{\"accessToken\":\"[REDACTED]\",\"refreshToken\":\"[REDACTED]\"}""", redactedHugeEscaped)
+
+        val hugeEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.auth.AuthService"),
+            Level.ERROR,
+            "Token dump: $hugeJsonMsg",
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+        val hugeLine = formatter.format(hugeEvent)
+        assertValidBoundedJson(hugeLine, "ERROR", requestId)
+        assertFalse(hugeLine.contains("TTTTTT"), "Huge token leaked into formatted line: $hugeLine")
+
+        // 3. 764-byte payload containing `zipcode=x` must NOT falsely trigger `code=` redaction,
+        //    must be bounded <= 720 UTF-8 bytes by the formatter, and must stay <= 768 bytes after Alloy simulation.
+        val zipBaseEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.Auth"),
+            Level.WARN,
+            "zipcode=x ",
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+        val zipBaseBytes = formatter.format(zipBaseEvent).toByteArray(StandardCharsets.UTF_8).size
+        val zipPadding = maxOf(0, 764 - zipBaseBytes)
+        val zipEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.Auth"),
+            Level.WARN,
+            "zipcode=x " + "z".repeat(zipPadding),
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val zipFormatted = formatter.format(zipEvent)
+        assertValidBoundedJson(zipFormatted, "WARN", requestId)
+        val zipFormattedBytes = zipFormatted.toByteArray(StandardCharsets.UTF_8).size
+        assertTrue(zipFormattedBytes <= 720, "Expected <= 720 UTF-8 bytes, got $zipFormattedBytes")
+        val zipMessage = objectMapper.readTree(zipFormatted).get("message").asString()
+        assertTrue(zipMessage.startsWith("zipcode=x "), "Expected zipcode=x to remain unredacted, got: $zipMessage")
+        assertFalse(zipMessage.contains("[REDACTED]"), "zipcode=x must not trigger code= redaction: $zipMessage")
+
+        // Simulate Alloy privacy query-secret stage (`\b(...|code|state)=...`) on formatted line and on raw 764B line
+        val alloyQueryRegex = Regex(
+            """(?i)\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\s,;"}\\]+)"""
+        )
+        val afterAlloyZip = alloyQueryRegex.replace(zipFormatted) { match ->
+            match.value.replaceRange(
+                match.groups[1]!!.range.first - match.range.first,
+                match.groups[1]!!.range.last - match.range.first + 1,
+                "[REDACTED]"
+            )
+        }
+        assertEquals(zipFormatted, afterAlloyZip, "Alloy privacy rules must not rewrite zipcode=x")
+        assertTrue(
+            afterAlloyZip.toByteArray(StandardCharsets.UTF_8).size <= 768,
+            "Formatted line after Alloy simulation must stay <= 768 UTF-8 bytes"
+        )
+    }
+
     private fun assertValidBoundedJson(serialized: String, expectedLevel: String, expectedRequestId: String) {
         assertTrue(serialized.endsWith("\n"), "Expected trailing newline")
         assertEquals(1, serialized.trimEnd('\n').lines().size, "Expected single-line JSON")
         val byteSize = serialized.toByteArray(StandardCharsets.UTF_8).size
         assertTrue(
             byteSize <= BoardBuddyStructuredLogFormatter.MAX_LOG_LINE_BYTES,
-            "Expected serialized UTF-8 byte size <= 768, got $byteSize: $serialized"
+            "Expected serialized UTF-8 byte size <= 720, got $byteSize: $serialized"
         )
         val json = objectMapper.readTree(serialized)
         assertNotNull(json.get("timestamp").asString())
