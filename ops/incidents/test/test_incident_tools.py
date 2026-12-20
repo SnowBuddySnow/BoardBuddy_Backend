@@ -118,6 +118,68 @@ class IncidentToolTests(unittest.TestCase):
         for secret in ["SecretTok", "QuerySecret", "person@example.com", "010-1234-5678", "203.0.113.9"]:
             self.assertNotIn(secret, redacted)
 
+    def test_alloy_replacements_handle_escaped_json_tokens_escaped_quotes_and_pre_redacted_764b_lines(self):
+        root = Path(__file__).resolve().parents[3]
+        config = (root / "ops/monitoring/agent/config.alloy").read_text()
+        stages = []
+        for stage in re.findall(r"stage\.replace\s*\{(.*?)\n\s*\}", config, re.S):
+            pattern = json.loads(re.search(r'expression\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            replacement = json.loads(re.search(r'replace\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            stages.append((re.compile(pattern), replacement))
+
+        def apply_stages(raw):
+            out = raw
+            for compiled, replacement in stages:
+                def replace_capture(match):
+                    begin, end = match.span(1)
+                    return match.group(0)[:begin - match.start()] + replacement + match.group(0)[end - match.start():]
+                out = compiled.sub(replace_capture, out)
+            return out
+
+        # 1. Escaped JSON tokens & escaped quotes inside JSON values must redact without corrupting outer JSON
+        escaped_json_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.Auth",
+            "message": 'Upstream body {"token":"my\\"JsonSecret","password":"p\\"Secret"}',
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted_escaped = apply_stages(escaped_json_line)
+        parsed_escaped = json.loads(redacted_escaped)
+        self.assertEqual(parsed_escaped["level"], "ERROR")
+        self.assertNotIn("JsonSecret", redacted_escaped)
+        self.assertNotIn("p\\\"Secret", redacted_escaped)
+        self.assertNotIn("Secret", redacted_escaped)
+
+        # 2. Direct JSON object containing escaped quotes inside a secret value must remain valid JSON
+        direct_json_line = '{"token":"my\\"DirectSecret","level":"ERROR"}'
+        redacted_direct = apply_stages(direct_json_line)
+        parsed_direct = json.loads(redacted_direct)
+        self.assertEqual(parsed_direct["token"], "[REDACTED]")
+        self.assertNotIn("DirectSecret", redacted_direct)
+
+        # 3. Pre-redacted 764-byte backend JSON entry containing `code=[REDACTED]` must stay idempotent and <= 768B
+        prefix_obj = {
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "WARN",
+            "logger": "c.b.Auth",
+            "message": "code=[REDACTED] ",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        }
+        pad_len = 764 - len(json.dumps(prefix_obj).encode("utf-8"))
+        prefix_obj["message"] += "a" * pad_len
+        line_764 = json.dumps(prefix_obj)
+        self.assertEqual(len(line_764.encode("utf-8")), 764)
+
+        after_alloy = apply_stages(line_764)
+        self.assertEqual(after_alloy, line_764)
+        self.assertLessEqual(len(after_alloy.encode("utf-8")), 768)
+        self.assertEqual(json.loads(after_alloy)["level"], "WARN")
+
     def test_metric_selectors_quote_environment_values(self):
         for templates in METRIC_QUERIES.values():
             for template in templates:

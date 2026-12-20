@@ -11,8 +11,9 @@ import java.time.Instant
 
 /**
  * Zero-dependency Spring Boot 4 [StructuredLogFormatter] that emits compact, single-line JSON logs
- * bounded to at most 768 UTF-8 bytes (including the trailing newline) so WARN/ERROR lines stay
- * safely under Grafana Alloy's 768B drop limit without corrupting JSON or multi-byte characters.
+ * redacted prior to JSON serialization and bounded to at most 768 UTF-8 bytes (including the
+ * trailing newline) so WARN/ERROR lines stay safely under Grafana Alloy's 768B drop limit without
+ * corrupting JSON or multi-byte characters.
  */
 class BoardBuddyStructuredLogFormatter(
     environment: String,
@@ -43,8 +44,13 @@ class BoardBuddyStructuredLogFormatter(
         val exception: String?
     )
 
-    private val normalizedEnvironment = environment.trim().ifBlank { DEFAULT_VALUE }
-    private val normalizedRevision = revision.trim().ifBlank { DEFAULT_VALUE }
+    private data class MinimalLogRecord(
+        val timestamp: String,
+        val level: String
+    )
+
+    private val normalizedEnvironment = normalizeAsciiBound(environment, MAX_ENVIRONMENT_LENGTH)
+    private val normalizedRevision = normalizeAsciiBound(revision, MAX_REVISION_LENGTH)
 
     private val writer: JsonWriter<StructuredLogRecord> = JsonWriter.of<StructuredLogRecord> { members ->
         members.add("timestamp", StructuredLogRecord::timestamp)
@@ -57,23 +63,32 @@ class BoardBuddyStructuredLogFormatter(
         members.add("exception", StructuredLogRecord::exception).whenNotNull()
     }.withNewLineAtEnd()
 
+    private val minimalWriter: JsonWriter<MinimalLogRecord> = JsonWriter.of<MinimalLogRecord> { members ->
+        members.add("timestamp", MinimalLogRecord::timestamp)
+        members.add("level", MinimalLogRecord::level)
+    }.withNewLineAtEnd()
+
     override fun format(event: ILoggingEvent): String {
+        val timestamp = Instant.ofEpochMilli(event.timeStamp).toString()
+        val level = normalizeLevel(event.level?.levelStr)
         val record = StructuredLogRecord(
-            timestamp = Instant.ofEpochMilli(event.timeStamp).toString(),
-            level = event.level?.levelStr ?: "INFO",
+            timestamp = timestamp,
+            level = level,
             logger = abbreviateLogger(event.loggerName),
-            message = sanitizeSingleLine(event.formattedMessage.orEmpty()),
-            requestId = event.mdcPropertyMap?.get(RequestIdFilter.MDC_KEY)?.takeIf { it.isNotBlank() },
+            message = redactSensitive(sanitizeSingleLine(event.formattedMessage.orEmpty())),
+            requestId = normalizeRequestId(event.mdcPropertyMap?.get(RequestIdFilter.MDC_KEY)),
             environment = normalizedEnvironment,
             revision = normalizedRevision,
             exception = formatConciseException(event.throwableProxy)
         )
 
         val initial = writer.writeToString(record)
-        if (utf8ByteSize(initial) <= MAX_LOG_LINE_BYTES) {
-            return initial
+        val candidate = if (utf8ByteSize(initial) <= MAX_LOG_LINE_BYTES) {
+            initial
+        } else {
+            fitWithinByteBudget(record)
         }
-        return fitWithinByteBudget(record)
+        return ensureByteBudget(candidate, timestamp, level)
     }
 
     private fun fitWithinByteBudget(record: StructuredLogRecord): String {
@@ -101,7 +116,7 @@ class BoardBuddyStructuredLogFormatter(
             return fittedMessage
         }
 
-        // 3. Final safeguard for unusually long dotless logger names when even empty message overflows.
+        // 3. Safeguard for unusually long logger names when even empty message overflows.
         val emptyMessageRecord = current.copy(message = "")
         val emptyMessageJson = writer.writeToString(emptyMessageRecord)
         if (utf8ByteSize(emptyMessageJson) <= MAX_LOG_LINE_BYTES) {
@@ -110,6 +125,17 @@ class BoardBuddyStructuredLogFormatter(
         return fitStringField(emptyMessageRecord.logger) { candidate ->
             writer.writeToString(emptyMessageRecord.copy(logger = candidate))
         } ?: writer.writeToString(emptyMessageRecord.copy(logger = ""))
+    }
+
+    private fun ensureByteBudget(rendered: String, timestamp: String, level: String): String {
+        if (utf8ByteSize(rendered) <= MAX_LOG_LINE_BYTES) {
+            return rendered
+        }
+        val minimal = minimalWriter.writeToString(MinimalLogRecord(timestamp, level))
+        if (utf8ByteSize(minimal) <= MAX_LOG_LINE_BYTES) {
+            return minimal
+        }
+        return ULTIMATE_FALLBACK_LINE
     }
 
     /**
@@ -150,23 +176,111 @@ class BoardBuddyStructuredLogFormatter(
 
     companion object {
         const val MAX_LOG_LINE_BYTES = 768
+        const val MAX_ENVIRONMENT_LENGTH = 24
+        const val MAX_REVISION_LENGTH = 40
         private const val DEFAULT_VALUE = "local"
         private const val TRUNCATION_SUFFIX = "..."
         private const val MAX_LOGGER_LENGTH = 40
         private const val MAX_STACK_FRAMES = 3
         private const val MAX_EXCEPTION_LENGTH = 280
+        private const val ULTIMATE_FALLBACK_LINE = "{\"timestamp\":\"1970-01-01T00:00:00Z\",\"level\":\"ERROR\"}\n"
+
+        private val ALLOWED_LEVELS = setOf("TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL")
+        private val STRICT_LOWERCASE_UUID_REGEX = Regex(
+            "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        )
+
+        private val JSON_SECRET_REGEX = Regex(
+            """(?i)"(authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)"\s*:\s*"((?:[^"\\]|\\.)*)""""
+        )
+        private val ESCAPED_JSON_SECRET_REGEX = Regex(
+            """(?i)\\"(authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\\"\s*:\s*\\"((?:\\\\\\"|\\\\[^"]|[^\\"])*)\\""""
+        )
+        private val AUTH_SCHEME_TOKEN_REGEX = Regex(
+            """(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"""
+        )
+        private val QUERY_SECRET_REGEX = Regex(
+            """(?i)\b(password|passwd|secret|token|access_token|refresh_token|client_secret|code|state|bookingToken|inviteToken)=([^&\s,;"}\\]+)"""
+        )
+        private val EMAIL_REGEX = Regex(
+            """[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"""
+        )
+        private val PHONE_REGEX = Regex(
+            """(?:\+82[- ]?|0)(?:1[016789]|70)[- ]?[0-9]{3,4}[- ]?[0-9]{4}"""
+        )
+        private val IDENTIFIER_KV_REGEX = Regex(
+            """(?i)\b((?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\s*[:=]\s*)[^,;\s"}\\]+"""
+        )
+        private val IPV4_REGEX = Regex(
+            """\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b"""
+        )
+        private val HEADER_SECRET_KV_REGEX = Regex(
+            """(?i)\b((?:authorization|cookie|set-cookie)\s*[:=]\s*)[^\r\n"}\\]+"""
+        )
+        private val SECRET_KV_REGEX = Regex(
+            """(?i)\b((?:password|passwd|secret|token)\s*[:=]\s*)[^,;\s"}\\]+"""
+        )
 
         internal fun utf8ByteSize(text: String): Int = text.toByteArray(StandardCharsets.UTF_8).size
 
+        internal fun normalizeAsciiBound(raw: String?, maxLength: Int): String {
+            if (raw.isNullOrBlank()) return DEFAULT_VALUE
+            val cleaned = buildString(minOf(raw.length, maxLength)) {
+                for (ch in raw.trim()) {
+                    if (ch in '!'..'~' && ch != '"' && ch != '\\') {
+                        append(ch)
+                        if (length >= maxLength) break
+                    }
+                }
+            }
+            return cleaned.ifEmpty { DEFAULT_VALUE }
+        }
+
+        internal fun normalizeRequestId(raw: String?): String? =
+            raw?.takeIf { STRICT_LOWERCASE_UUID_REGEX.matches(it) }
+
+        internal fun normalizeLevel(raw: String?): String =
+            raw?.takeIf { it in ALLOWED_LEVELS } ?: "INFO"
+
+        internal fun redactSensitive(text: String): String {
+            if (text.isEmpty()) return text
+            var redacted = text
+            redacted = JSON_SECRET_REGEX.replace(redacted) { match ->
+                "\"${match.groupValues[1]}\":\"[REDACTED]\""
+            }
+            redacted = ESCAPED_JSON_SECRET_REGEX.replace(redacted) { match ->
+                "\\\"${match.groupValues[1]}\\\":\\\"[REDACTED]\\\""
+            }
+            redacted = AUTH_SCHEME_TOKEN_REGEX.replace(redacted) { match ->
+                "${match.groupValues[1]} [REDACTED]"
+            }
+            redacted = QUERY_SECRET_REGEX.replace(redacted) { match ->
+                "${match.groupValues[1]}=[REDACTED]"
+            }
+            redacted = EMAIL_REGEX.replace(redacted, "[REDACTED_EMAIL]")
+            redacted = PHONE_REGEX.replace(redacted, "[REDACTED_PHONE]")
+            redacted = IDENTIFIER_KV_REGEX.replace(redacted) { match ->
+                "${match.groupValues[1]}[REDACTED]"
+            }
+            redacted = IPV4_REGEX.replace(redacted, "[REDACTED_IP]")
+            redacted = HEADER_SECRET_KV_REGEX.replace(redacted) { match ->
+                "${match.groupValues[1]}[REDACTED]"
+            }
+            redacted = SECRET_KV_REGEX.replace(redacted) { match ->
+                "${match.groupValues[1]}[REDACTED]"
+            }
+            return redacted
+        }
+
         internal fun abbreviateLogger(loggerName: String?): String {
             if (loggerName.isNullOrBlank()) return "root"
-            if (loggerName.length <= MAX_LOGGER_LENGTH) return loggerName
+            if (loggerName.codePointCount(0, loggerName.length) <= MAX_LOGGER_LENGTH) return loggerName
             val parts = loggerName.split('.')
             if (parts.size <= 1) return loggerName
             val abbreviated = buildString {
                 for (i in 0 until parts.lastIndex) {
                     if (parts[i].isNotEmpty()) {
-                        append(parts[i][0])
+                        appendCodePoint(parts[i].codePointAt(0))
                         append('.')
                     }
                 }
@@ -180,7 +294,7 @@ class BoardBuddyStructuredLogFormatter(
             val parts = mutableListOf<String>()
             val header = buildString {
                 append(throwable.className)
-                val msg = sanitizeSingleLine(throwable.message.orEmpty())
+                val msg = redactSensitive(sanitizeSingleLine(throwable.message.orEmpty()))
                 if (msg.isNotEmpty()) {
                     append(": ")
                     append(msg)
@@ -190,7 +304,7 @@ class BoardBuddyStructuredLogFormatter(
 
             val rootCause = findRootCause(throwable)
             if (rootCause != null && rootCause !== throwable) {
-                val rootMsg = sanitizeSingleLine(rootCause.message.orEmpty())
+                val rootMsg = redactSensitive(sanitizeSingleLine(rootCause.message.orEmpty()))
                 val rootSummary = if (rootMsg.isNotEmpty()) {
                     "caused by ${rootCause.className}: $rootMsg"
                 } else {
@@ -207,7 +321,7 @@ class BoardBuddyStructuredLogFormatter(
                 parts.add("at ${frames.joinToString(" <- ")}")
             }
 
-            val combined = parts.joinToString(" | ")
+            val combined = redactSensitive(parts.joinToString(" | "))
             return truncateCodePoints(combined, MAX_EXCEPTION_LENGTH)
         }
 

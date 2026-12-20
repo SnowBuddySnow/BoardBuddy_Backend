@@ -53,7 +53,7 @@ class HttpAccessLogFilter internal constructor(
             } else {
                 response.status
             }
-            val method = sanitizeToken(request.method)
+            val method = sanitizeMethod(request.method)
             val path = resolveLoggedPath(request, status)
             val requestId = MDC.get(RequestIdFilter.MDC_KEY)
                 ?: response.getHeader(RequestIdFilter.HEADER)
@@ -120,16 +120,25 @@ class HttpAccessLogFilter internal constructor(
         return cleaned.ifBlank { null }
     }
 
-    private fun sanitizeToken(raw: String?): String {
-        if (raw.isNullOrBlank()) return "UNKNOWN"
-        return raw.filter { it in '!'..'~' }.ifBlank { "UNKNOWN" }
-    }
+    private fun sanitizeMethod(raw: String?): String =
+        if (raw != null && raw in ALLOWED_HTTP_METHODS) raw else UNKNOWN_METHOD
 
     companion object {
         const val FILTER_ORDER = RequestIdFilter.FILTER_ORDER + 1
         const val UNMATCHED_PATH = "<unmatched>"
         const val REJECTED_PATH = "<rejected>"
         const val UNRESOLVED_PATH = "<unresolved>"
+        const val UNKNOWN_METHOD = "UNKNOWN"
+        private val ALLOWED_HTTP_METHODS = setOf(
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD",
+            "OPTIONS",
+            "TRACE"
+        )
         private const val CATCH_ALL_PATTERN = "/**"
         private const val ACTUATOR_HEALTH_PATH = "/actuator/health"
         private const val ACTUATOR_HEALTH_PREFIX = "/actuator/health/"

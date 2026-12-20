@@ -34,14 +34,6 @@ class RequestIdFilter : OncePerRequestFilter() {
         }
     }
 
-    private fun resolveRequestId(headerValue: String?): String {
-        val candidate = headerValue?.trim(' ', '\t')
-        if (candidate != null && CANONICAL_UUID_REGEX.matches(candidate)) {
-            return candidate.lowercase(Locale.ROOT)
-        }
-        return UUID.randomUUID().toString()
-    }
-
     companion object {
         const val HEADER = "X-Request-Id"
         const val MDC_KEY = "requestId"
@@ -49,5 +41,12 @@ class RequestIdFilter : OncePerRequestFilter() {
         internal val CANONICAL_UUID_REGEX = Regex(
             "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
         )
+
+        fun resolveRequestId(rawHeader: String?): String =
+            if (rawHeader != null && CANONICAL_UUID_REGEX.matches(rawHeader)) {
+                rawHeader.lowercase(Locale.ROOT)
+            } else {
+                UUID.randomUUID().toString()
+            }
     }
 }

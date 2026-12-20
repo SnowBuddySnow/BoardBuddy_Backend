@@ -96,7 +96,8 @@ class StructuredLoggingConfigurationTest {
         assertTrue(fileAppender.isStarted, "FILE appender should be active when logging.file.name is set")
 
         val testLogger = context.getLogger("com.boardbuddy.boardbuddyserver.event.application.EventService")
-        MDC.put(RequestIdFilter.MDC_KEY, "req-stg-456")
+        val validRequestId = "550e8400-e29b-41d4-a716-446655440456"
+        MDC.put(RequestIdFilter.MDC_KEY, validRequestId)
         testLogger.error("Failed to process event", IllegalStateException("database timeout", RuntimeException("socket closed")))
 
         val lines = Files.readAllLines(logFilePath, StandardCharsets.UTF_8)
@@ -110,7 +111,7 @@ class StructuredLoggingConfigurationTest {
         assertEquals("ERROR", json.get("level").asString())
         assertEquals("c.b.b.e.a.EventService", json.get("logger").asString())
         assertEquals("Failed to process event", json.get("message").asString())
-        assertEquals("req-stg-456", json.get("requestId").asString())
+        assertEquals(validRequestId, json.get("requestId").asString())
         assertEquals("staging", json.get("environment").asString())
         assertEquals("sha-20261219", json.get("revision").asString())
 
@@ -196,6 +197,123 @@ class StructuredLoggingConfigurationTest {
         assertNull(bothOverflowJson.get("exception"))
         // Verify no lone/unpaired UTF-16 surrogates remain in parsed string fields
         assertNoUnpairedSurrogates(bothOverflowJson.get("message").asString())
+    }
+
+    @Test
+    fun `structured formatter bounds environment and revision, omits non-UUID requestId, and abbreviates supplementary-plane loggers by code point`() {
+        val formatter = BoardBuddyStructuredLogFormatter(
+            environment = "staging-\"quote\"\\slash-" + "e".repeat(100),
+            revision = "rev-한글-" + "r".repeat(1000)
+        )
+        val context = LoggerFactory.getILoggerFactory() as LoggerContext
+
+        val invalidRequestIds = listOf(
+            "req-not-a-uuid",
+            "rider@example.com",
+            "550E8400-E29B-41D4-A716-446655440000",
+            " 550e8400-e29b-41d4-a716-446655440000 ",
+            "x".repeat(600)
+        )
+        val supplementaryLoggerName = "🔥alpha.🚀beta.🌊gamma.🏂delta.❄️epsilon.EventService"
+
+        for (badId in invalidRequestIds) {
+            MDC.put(RequestIdFilter.MDC_KEY, badId)
+            val event = LoggingEvent(
+                Logger.FQCN,
+                context.getLogger(supplementaryLoggerName),
+                Level.ERROR,
+                "Event with absurd metadata",
+                null,
+                null
+            ).apply { prepareForDeferredProcessing() }
+
+            val serialized = formatter.format(event)
+            val byteSize = serialized.toByteArray(StandardCharsets.UTF_8).size
+            assertTrue(
+                byteSize <= BoardBuddyStructuredLogFormatter.MAX_LOG_LINE_BYTES,
+                "Expected <= 768 UTF-8 bytes even with 1000-char revision & invalid requestId, got $byteSize"
+            )
+            val json = objectMapper.readTree(serialized)
+            assertNull(json.get("requestId"), "Expected non-UUID MDC requestId '$badId' to be omitted")
+            val envValue = json.get("environment").asString()
+            val revValue = json.get("revision").asString()
+            assertTrue(envValue.length <= BoardBuddyStructuredLogFormatter.MAX_ENVIRONMENT_LENGTH)
+            assertTrue(revValue.length <= BoardBuddyStructuredLogFormatter.MAX_REVISION_LENGTH)
+            assertTrue(envValue.all { it in '!'..'~' })
+            assertTrue(revValue.all { it in '!'..'~' })
+
+            val loggerValue = json.get("logger").asString()
+            assertEquals("🔥.🚀.🌊.🏂.❄.EventService", loggerValue)
+            assertNoUnpairedSurrogates(loggerValue)
+        }
+    }
+
+    @Test
+    fun `structured formatter redacts secrets and escaped JSON tokens before serialization and keeps 764-byte code=x entry within 768 bytes`() {
+        val formatter = BoardBuddyStructuredLogFormatter("staging", "sha-20261220")
+        val context = LoggerFactory.getILoggerFactory() as LoggerContext
+        val requestId = "550e8400-e29b-41d4-a716-446655440000"
+        MDC.put(RequestIdFilter.MDC_KEY, requestId)
+
+        // 1. Escaped JSON tokens, escaped quotes inside JSON values, Bearer, query params, emails, phones in both message and exception
+        val sensitiveMsg =
+            """Upstream failed: {"token":"my\"JsonSecret"} {\"token\":\"EscapedSecret\"} Bearer BearerSecret99 code=oauthCode password=PassSecret rider@example.com 010-1234-5678"""
+        val sensitiveEx = IllegalStateException(
+            """Auth error {"password":"ex\"Secret"} token=ExToken99 070-0000-0000 victim@example.com"""
+        )
+        val secretEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.boardbuddyserver.auth.AuthService"),
+            Level.ERROR,
+            sensitiveMsg,
+            sensitiveEx,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val redactedLine = formatter.format(secretEvent)
+        assertValidBoundedJson(redactedLine, "ERROR", requestId)
+        for (secret in listOf(
+            "JsonSecret",
+            "EscapedSecret",
+            "BearerSecret99",
+            "oauthCode",
+            "PassSecret",
+            "rider@example.com",
+            "010-1234-5678",
+            "ex\"Secret",
+            "ExToken99",
+            "070-0000-0000",
+            "victim@example.com"
+        )) {
+            assertFalse(redactedLine.contains(secret), "Structured JSON log leaked '$secret': $redactedLine")
+        }
+
+        // 2. Entry whose unredacted JSON would be ~764 bytes and contains `code=x` (which expands on redaction)
+        val baseEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.Auth"),
+            Level.WARN,
+            "code=x ",
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+        val baseBytes = formatter.format(baseEvent).toByteArray(StandardCharsets.UTF_8).size
+        // Build a message that would sit right at 764B if unredacted, so expanding `code=x` -> `code=[REDACTED]` would overflow 768B if done post-budget
+        val paddingLength = maxOf(0, 764 - (baseBytes - "[REDACTED]".length + "x".length))
+        val nearCapEvent = LoggingEvent(
+            Logger.FQCN,
+            context.getLogger("com.boardbuddy.Auth"),
+            Level.WARN,
+            "code=x " + "a".repeat(paddingLength),
+            null,
+            null
+        ).apply { prepareForDeferredProcessing() }
+
+        val nearCapLine = formatter.format(nearCapEvent)
+        assertValidBoundedJson(nearCapLine, "WARN", requestId)
+        val nearCapJson = objectMapper.readTree(nearCapLine)
+        assertTrue(nearCapJson.get("message").asString().startsWith("code=[REDACTED] "))
+        assertFalse(nearCapLine.contains("code=x"))
     }
 
     private fun assertValidBoundedJson(serialized: String, expectedLevel: String, expectedRequestId: String) {

@@ -58,7 +58,7 @@ class HttpAccessLogFilterTest {
         val rawUuid = "550E8400-E29B-41D4-A716-446655440000"
         val normalizedUuid = "550e8400-e29b-41d4-a716-446655440000"
         val request = MockHttpServletRequest("GET", "/api/events").apply {
-            addHeader(RequestIdFilter.HEADER, "  $rawUuid  ")
+            addHeader(RequestIdFilter.HEADER, rawUuid)
         }
         val response = MockHttpServletResponse()
 
@@ -88,6 +88,8 @@ class HttpAccessLogFilterTest {
             "010-1234-5678",
             "eyJhbGciOiJIUzI1NiJ9.payload.sig",
             "550e8400e29b41d4a716446655440000",
+            "  550e8400-e29b-41d4-a716-446655440000  ",
+            "\t550e8400-e29b-41d4-a716-446655440000\t",
             "550e8400-e29b-41d4-a716-446655440000-extra",
             "550e8400-e29b-41d4-a716-446655440000\r\n",
             "bad-id\r\nFAKE LOG LINE",
@@ -108,7 +110,7 @@ class HttpAccessLogFilterTest {
 
             val emittedId = response.getHeader(RequestIdFilter.HEADER)
             assertNotNull(emittedId, "Expected generated UUID for input: $rawHeader")
-            assertNotEquals(rawHeader, emittedId)
+            assertNotEquals(rawHeader.trim().lowercase(), emittedId)
             assertTrue(
                 LOWERCASE_UUID_REGEX.matches(emittedId!!),
                 "Expected canonical 36-char lowercase UUID, got: $emittedId"
@@ -117,6 +119,48 @@ class HttpAccessLogFilterTest {
             assertFalse(message.contains(rawHeader.trim()), "Leaked raw X-Request-Id input into log: $message")
             assertTrue(message.contains("requestId=$emittedId"))
             assertNull(MDC.get(RequestIdFilter.MDC_KEY))
+        }
+    }
+
+    @Test
+    fun `emits method=UNKNOWN for non-standard or sensitive HTTP methods and preserves allowlisted methods`() {
+        val filter = fixedDurationFilter(3)
+
+        val allowedMethods = listOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE")
+        for (method in allowedMethods) {
+            appender.list.clear()
+            val request = MockHttpServletRequest(method, "/api/events")
+            val response = MockHttpServletResponse()
+            runWithRequestId(filter, request, response) { req, res ->
+                req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/events")
+                res.status = 200
+            }
+            assertTrue(appender.list.single().formattedMessage.contains("method=$method "))
+        }
+
+        val rejectedMethods = listOf(
+            "SECRET_TOKEN_METHOD",
+            "rider@example.com",
+            "010-1234-5678",
+            "PROPFIND",
+            "get",
+            " GET ",
+            "GET\r\nFAKE",
+            ""
+        )
+        for (method in rejectedMethods) {
+            appender.list.clear()
+            val request = MockHttpServletRequest(method, "/api/events")
+            val response = MockHttpServletResponse()
+            runWithRequestId(filter, request, response) { req, res ->
+                req.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/api/events")
+                res.status = 405
+            }
+            val message = appender.list.single().formattedMessage
+            assertTrue(message.contains("method=UNKNOWN "), "Expected method=UNKNOWN for '$method', got: $message")
+            if (method.isNotBlank()) {
+                assertFalse(message.contains(method.trim()), "Leaked arbitrary method '$method': $message")
+            }
         }
     }
 

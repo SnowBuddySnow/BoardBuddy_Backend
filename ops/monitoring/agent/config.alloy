@@ -185,17 +185,22 @@ loki.source.journal "r2_backup" {
 
 loki.process "privacy" {
 	stage.replace {
-		expression = "(?i)\"(?:authorization|cookie|set-cookie|password|secret|token|access_token|refresh_token|client_secret|email|phone|mobile|user_id|account_id|session_id)\"\\s*:\\s*\"([^\"]*)\""
+		expression = "(?i)\"(?:authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\""
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)bearer\\s+([A-Za-z0-9._~+/=-]+)"
+		expression = "(?i)\\\\\"(?:authorization|cookie|set-cookie|password|passwd|secret|token|access_token|refresh_token|client_secret|bookingToken|inviteToken|email|phone|mobile|user_id|account_id|session_id)\\\\\"\\s*:\\s*\\\\\"((?:\\\\\\\\\\\\\"|\\\\\\\\[^\"]|[^\\\\\"])*)\\\\\""
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|code|state)=([^&\\s,;\"}\\\\]+)"
+		expression = "(?i)(?:bearer|basic)\\s+([A-Za-z0-9._~+/=-]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|client_secret|code|state|bookingToken|inviteToken)=([^&\\s,;\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -205,7 +210,7 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "((?:\\+82[- ]?|0)1[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4})"
+		expression = "((?:\\+82[- ]?|0)(?:1[016789]|70)[- ]?[0-9]{3,4}[- ]?[0-9]{4})"
 		replace    = "[REDACTED_PHONE]"
 	}
 
@@ -220,7 +225,12 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:authorization|cookie|set-cookie|password|passwd|secret|token)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
+		expression = "(?i)(?:authorization|cookie|set-cookie)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)(?:password|passwd|secret|token)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
