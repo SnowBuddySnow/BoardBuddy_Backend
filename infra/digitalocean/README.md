@@ -39,41 +39,43 @@ Read-only inventory on 2026-09-28 found:
 | Storage | no attached block-storage volume |
 | Recovery | no Reserved IP; automated Droplet backups disabled |
 
-> **Approved staging resize target (2026-12-21, pending separate cutover authorization):**
+> **Approved staging resize target (2026-12-21 / 2026-12-22, compute-only `resize_disk = false`):**
 > To add staging memory headroom (including Grafana Alloy's `>= 256 MiB` available RAM and
-> `/opt >= 2 GiB` free disk preflight gates) without running a separate ops instance, the target
-> staging size is **`s-1vcpu-2gb`** (1 vCPU, 2 GB RAM, 50 GB disk, `$12/mo`).
+> `/opt >= 2 GiB` free disk preflight gates) without running a separate ops instance, the approved
+> staging target is **`s-1vcpu-2gb` with `resize_disk = false`** (1 vCPU, 2 GB RAM, **keeping the
+> existing 25 GB root disk reversible** at `$12/mo`). Production preserves `resize_disk = true`
+> (variable default) so production state has zero drift.
 >
 > **Important provider & data-safety warnings (`digitalocean` provider `v2.102.0`):**
-> - Resizing calls DigitalOcean `PowerOff` (**hard power-off**), waits for resize completion
->   (DigitalOcean estimates roughly ~1 minute per GB of used disk), and powers the host back on.
->   `graceful_shutdown` only applies to deletion and does **not** make resizing graceful.
+> - Resizing calls DigitalOcean `PowerOff` (**hard power-off**), waits for resize completion,
+>   and powers the host back on. `graceful_shutdown` only applies to deletion and does **not**
+>   make resizing graceful.
 > - Because MySQL's persistent Docker volume (`boardbuddy_backend_db_data`) lives on the Droplet
 >   root disk, a Terraform state backup does **not** back up database contents.
-> - `resize_disk` defaults to `true` (permanently expanding root disk 25 GB -> 50 GB, irreversible
->   without rebuilding). If compute-only reversible resizing (`resize_disk = false`, keeping 25 GB
->   at the same `$12/mo` price) is preferred instead, parameterize `resize_disk` (defaulting to
->   `true` to avoid production drift) and review that extra plan change before cutover.
+> - Because the imported state stores `resize_disk = true`, switching staging to `resize_disk = false`
+>   produces **two** reviewed in-place field changes on `digitalocean_droplet.app`:
+>   `size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"` and `resize_disk: true -> false`.
 >
 > **Required staging resize cutover sequence (do not skip):**
-> 1. Obtain separate owner authorization for live mutation, billing (`$6 -> $12/mo`), and disk
->    expansion policy (`resize_disk = true` vs `false`).
-> 2. Schedule a staging maintenance window and pause concurrent staging deployments.
+> 1. Confirm owner authorization for live mutation, billing (`$6 -> $12/mo`), and compute-only
+>    resizing (`resize_disk = false`, keeping 25 GB disk).
+> 2. Pause concurrent staging deployments during the maintenance window.
 > 3. Verify an off-device encrypted Terraform state backup (`scripts/backup-state.sh`) **and** take
 >    a separate, verified off-host MySQL backup before touching the Droplet.
 > 4. **Gracefully stop the BoardBuddy application and MySQL containers** on `boardbuddy-stg` before
 >    Terraform triggers `PowerOff`.
-> 5. Update the `staging` GitHub Environment variable `DO_DROPLET_SIZE` to `s-1vcpu-2gb` and run
->    the manual `DigitalOcean Terraform Plan` workflow (`environment=staging`). Because the
->    workflow fails closed on exit code `2`, an expected pre-apply resize produces a **red run**
->    whose summary shows **in-place `update` only** (`size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"`,
->    zero create/replace/destroy).
+> 5. Update the `staging` GitHub Environment variables `DO_DROPLET_SIZE=s-1vcpu-2gb` and
+>    `DO_RESIZE_DISK=false`, then run the manual `DigitalOcean Terraform Plan` workflow
+>    (`environment=staging`). Because the workflow fails closed on exit code `2`, an expected
+>    pre-apply resize produces a **red run** whose summary shows **in-place `update` only**
+>    (`size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"` and `resize_disk: true -> false`, zero
+>    create/replace/destroy).
 > 6. Because the hosted plan is not transferred to local `apply`, run manual apply from the
 >    reviewed Git revision with a fresh staging `TF_DATA_DIR`, exact backend key, verified Droplet
->    ID (`580147022`), and an explicitly updated local staging `.tfvars` (`s-1vcpu-2gb`) — **never
->    repeat `terraform import`**. Generate a local saved `.tfplan`, inspect it, and apply that
->    exact plan file.
-> 7. After boot, verify Droplet identity/IP/size, filesystem capacity (`df -h`, `/opt >= 2 GiB`),
+>    ID (`580147022`), and an explicitly updated local staging `.tfvars` (`droplet_size = "s-1vcpu-2gb"`,
+>    `resize_disk = false`) — **never repeat `terraform import`**. Generate a local saved `.tfplan`,
+>    inspect it, and apply that exact plan file.
+> 7. After boot, verify Droplet identity/IP/size, 25 GB filesystem capacity (`df -h`, `/opt >= 2 GiB`),
 >    available RAM (`>= 256 MiB`), MySQL integrity, container startup, `/actuator/health`,
 >    representative staging flows, and a **final green (zero-drift) hosted manual plan**.
 >    If the host fails to boot or MySQL fails to recover, use the DigitalOcean recovery console
@@ -137,6 +139,7 @@ for the successful run, credential scope and rotation deadlines.
 | `DO_DROPLET_NAME` | `boardbuddy-stg` |
 | `DO_REGION` | `sgp1` |
 | `DO_DROPLET_SIZE` | `s-1vcpu-1gb` *(last verified live value; approved cutover target: `s-1vcpu-2gb` — update only during authorized cutover)* |
+| `DO_RESIZE_DISK` | *(optional; defaults to `true`; set `false` on `staging` for compute-only 25 GB resize)* |
 | `DO_DROPLET_IMAGE` | `ubuntu-24-04-x64` |
 | `DO_VPC_UUID` | `48c16264-839e-466d-8321-6db37edb812c` |
 | `DO_IPV6_ENABLED` | `false` |

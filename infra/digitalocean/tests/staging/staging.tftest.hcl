@@ -36,6 +36,11 @@ run "staging_example_contract" {
   }
 
   assert {
+    condition     = digitalocean_droplet.app.resize_disk == false
+    error_message = "Staging example configuration must disable permanent disk expansion (resize_disk = false)."
+  }
+
+  assert {
     condition     = digitalocean_droplet.app.ipv6 == false
     error_message = "Staging configuration must preserve the current disabled IPv6 state."
   }

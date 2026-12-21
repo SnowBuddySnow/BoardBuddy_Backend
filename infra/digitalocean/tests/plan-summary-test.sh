@@ -76,11 +76,11 @@ resize_summary="$(jq -n '
     address: "digitalocean_droplet.app",
     change: {
       actions: ["update"],
-      before: {size: "s-1vcpu-1gb"},
-      after: {size: "s-1vcpu-2gb"}
+      before: {size: "s-1vcpu-1gb", resize_disk: true},
+      after: {size: "s-1vcpu-2gb", resize_disk: false}
     }
   }]}
 ' | jq -r -f "${summary_filter}")"
-test "${resize_summary}" = $'update\tdigitalocean_droplet.app\n  size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"'
+test "${resize_summary}" = $'update\tdigitalocean_droplet.app\n  size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"\n  resize_disk: true -> false'
 
 echo 'Plan summary contract passed.'

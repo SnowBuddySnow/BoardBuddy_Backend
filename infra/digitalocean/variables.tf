@@ -38,6 +38,12 @@ variable "droplet_size" {
   type        = string
 }
 
+variable "resize_disk" {
+  description = "Whether DigitalOcean should expand the root disk when resizing the Droplet. Keep true unless compute-only reversible resizing is explicitly approved."
+  type        = bool
+  default     = true
+}
+
 variable "droplet_image" {
   description = "Image ID or slug matching the existing Droplet's operating system; ignored for updates during adoption."
   type        = string
