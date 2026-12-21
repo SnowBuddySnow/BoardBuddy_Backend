@@ -456,3 +456,21 @@ Durable Object expiration is implemented in application code because the
 storage API has no native TTL option. Values expire immediately on reads, and
 an hourly alarm sweeps a bounded page of unused expired keys. Cleanup may lag
 logical expiration; budgets and cooldowns are enforced independently of cleanup.
+
+### Preparing an access-log retention change
+
+`python3 ops/monitoring/access_retention.py ENV SOURCE CANDIDATE --peak-mib-per-day PEAK --log-budget-mib BUDGET`
+writes a private review file for the observed 100 MiB Caddy configuration.
+Use the rounded-up peak daily uncompressed volume with growth headroom. Reserve
+space for backups, database growth, image rollback and temporary compression
+before assigning a log budget. The command refuses to overwrite an existing
+file and changes only the selected site's archive count and age.
+
+Compare the candidate privately, validate it with the installed Caddy version
+and preserve ownership, permissions and a rollback copy. For the same output
+filename, schedule the restart required by [Caddy file logging](https://caddyserver.com/docs/caddyfile/directives/log#file)
+or separately plan a filename cutover and expiration of old files. A reload
+alone cannot verify this change. Check real rotation, available space, oldest
+retained timestamps and expiry of low-volume files in staging before production.
+The 90-day sizing estimate cannot recover missing historical logs or guarantee
+per-record deletion times. Do not forward raw Caddy files to Loki.
