@@ -1,3 +1,4 @@
+import { postToForum } from "./discord.ts";
 import settings from "../config.json" with { type: "json" };
 
 const text = (value) => String(value);
@@ -52,7 +53,7 @@ export class ExpiringStorage {
   }
 }
 
-/** @typedef {{ PIPELINE_ENABLED?: string, GITHUB_DISPATCH_TOKEN?: string, GITHUB_OWNER: string, GITHUB_REPOSITORY: string, GITHUB_WORKFLOW: string, GITHUB_REF_STAGING: string, GITHUB_REF_PRODUCTION: string, GITHUB_API_VERSION: string }} Env */
+/** @typedef {{ DISCORD_MONITORING_WEBHOOK_URL?: string, PIPELINE_ENABLED?: string, GITHUB_DISPATCH_TOKEN?: string, GITHUB_OWNER: string, GITHUB_REPOSITORY: string, GITHUB_WORKFLOW: string, GITHUB_REF_STAGING: string, GITHUB_REF_PRODUCTION: string, GITHUB_API_VERSION: string }} Env */
 
 export class IncidentState {
   /** @param {DurableObjectState} state @param {Env} env */
@@ -75,6 +76,12 @@ export class IncidentState {
       }
       const ok = await this.investigationFinished(input?.incident_id, text(input?.run_id), text(input?.run_attempt), input?.succeeded);
       return Response.json({ ok }, { status: ok ? 200 : 409 });
+    }
+    if (path === "/forum") {
+      const { events } = await request.json();
+      await this.storage.setAlarm(Date.now() + 3600_000);
+      const ok = await postToForum(this.storage, this.env.DISCORD_MONITORING_WEBHOOK_URL, events);
+      return new Response(null, { status: ok ? 204 : 503 });
     }
     if (path !== "/accept") return new Response(null, { status: 404 });
     let input;

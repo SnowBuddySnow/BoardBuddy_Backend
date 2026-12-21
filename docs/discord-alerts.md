@@ -102,28 +102,35 @@ successful-run warning/error coverage.
 
 ## Grafana monitoring delivery
 
-Monitoring must also create a **new forum post per notification**, rather than
-appending comments to one shared post. The native Grafana Discord integration does
-not send `thread_name`: a forum webhook rejects it with Discord code 220001.
-Use a Webhook integration with a custom Discord payload containing `thread_name`,
-`embeds`/`content`, and `allowed_mentions: {"parse": []}` if Custom Payload is enabled
-on the stack. Custom Payload is not generally available on Grafana Cloud, so verify
-the UI before relying on it. Otherwise, a separately reviewed notification relay
-that adds `thread_name` is required; the disabled incident investigation pipeline
-is not a working Discord relay. Never work around this by pinning a `thread_id`.
+Keep the **BoardBuddy incident ingress** contact point, its HMAC authentication
+and resolved notifications. The Worker validates the signature, timestamp,
+alert name, environment and labels before it sends any post. The monitoring
+forum uses a separate Worker secret named `DISCORD_MONITORING_WEBHOOK_URL`.
+Use the bare HTTPS Discord forum webhook URL, without a query or a thread ID.
+Keep the URL out of Git, Terraform, Grafana contact fields and command history.
 
-Preserve the existing **BoardBuddy incident ingress** HMAC webhook and rule routing.
-Every rule explicitly selects that contact point: adding a separate notification
-policy alone does not fan out. Keep resolved notifications enabled; each resolved
-notification also creates its own post. Grafana grouping determines which alerts
-are included in each notification. No management credential renewal, relay
-deployment, rule regrouping or incident/AI activation is implied by this code change.
+Set `discord_monitoring_scope` to `off` (default), `staging` or `all` through
+the reviewed observability Terraform plan. First deploy with routing off,
+install the secret using Cloudflare's secret store, then enable staging only.
+Keep `worker_pipeline_enabled`, staging simulation and AI disabled. Review the
+plan for unintended changes to existing rules, HMAC settings and bindings.
+Avoid enabling a second native Discord contact for the same notifications.
 
-The companion Backend change preserves UI-managed webhook/discord configuration
-with `ignore_changes=[webhook, discord]`. Do not put a Discord URL in Terraform
-variables or source. A generic Webhook URL is not a secure Grafana field; inspect
-provider API/state redaction before any refresh/apply, and avoid persisting tokens
-in state.
+Grafana controls grouping. The Worker creates a fresh thread per batch and
+suppresses mentions. It sends only normalized status, severity, environment,
+alert name and start time. Firing and resolved batches have distinct identities.
+A ten-minute receipt cache suppresses retries of an identical set of incidents
+and statuses. The four-hour reminder interval exceeds this window. A lost
+response after delivery can still produce a duplicate. A rejected or missing
+receipt returns 503 to Grafana. The investigation response field
+`status: "disabled"` describes dispatch alone.
+
+Verify one controlled, recognized staging alert through Grafana. Record
+separate firing and resolved thread IDs, verify no investigation ran and check
+for unexpected data in the posts. A generic contact-point test may have an
+unknown alert name and be rejected. Enable `all` only after staging succeeds.
+To stop posts return the scope to `off`, leaving HMAC signing intact.
+See [monitoring architecture](monitoring-architecture.md) for the other checks.
 
 ## Verification
 

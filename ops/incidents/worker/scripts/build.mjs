@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(root, "src");
 const output = join(root, "build");
-const modules = ["index.ts", "state.ts", "security.ts", "payload.ts"];
+const modules = ["index.ts", "discord.ts", "state.ts", "security.ts", "payload.ts"];
 
 rmSync(output, { recursive: true, force: true });
 mkdirSync(join(output, "src"), { recursive: true });

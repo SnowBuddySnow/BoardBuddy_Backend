@@ -5,7 +5,7 @@ import { IncidentState } from "./state.ts";
 
 const MAX_CLAIM_BYTES = 4096;
 
-/** @typedef {{ GRAFANA_WEBHOOK_SECRET?: string, WORKFLOW_CLAIM_TOKEN?: string, PIPELINE_ENABLED?: string, ALLOW_STAGING_SIMULATION?: string, GITHUB_DISPATCH_TOKEN?: string, GITHUB_OWNER: string, GITHUB_REPOSITORY: string, GITHUB_WORKFLOW: string, GITHUB_REF_STAGING: string, GITHUB_REF_PRODUCTION: string, GITHUB_API_VERSION: string, INCIDENTS: { idFromName(name: string): unknown, get(id: unknown): { fetch(url: string, init?: RequestInit): Promise<Response> } } }} Env */
+/** @typedef {{ GRAFANA_WEBHOOK_SECRET?: string, DISCORD_MONITORING_SCOPE?: string, WORKFLOW_CLAIM_TOKEN?: string, PIPELINE_ENABLED?: string, ALLOW_STAGING_SIMULATION?: string, GITHUB_DISPATCH_TOKEN?: string, GITHUB_OWNER: string, GITHUB_REPOSITORY: string, GITHUB_WORKFLOW: string, GITHUB_REF_STAGING: string, GITHUB_REF_PRODUCTION: string, GITHUB_API_VERSION: string, INCIDENTS: { idFromName(name: string): unknown, get(id: unknown): { fetch(url: string, init?: RequestInit): Promise<Response> } } }} Env */
 
 /** @param {Env} env */
 function incidentObject(env) {
@@ -42,7 +42,23 @@ export default {
       try { payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)); } catch { return jsonResponse(400, "invalid_json"); }
       const events = await normalizeGrafanaPayload(payload, Date.now(), env.ALLOW_STAGING_SIMULATION === "true");
       if (!events) return jsonResponse(400, "invalid_payload");
-      if (env.PIPELINE_ENABLED !== "true") return Response.json({ accepted: 0, status: "disabled" }, { headers: { "cache-control": "no-store" } });
+      // Only authenticated, schema-checked notifications reach the independent forum route.
+      let delivered = true;
+      const scope = env.DISCORD_MONITORING_SCOPE ?? "off";
+      const notifications = scope === "staging" ? events.filter(e => e.environment === "staging") : events;
+      if (!["off", "staging", "all"].includes(scope)) delivered = false;
+      else if (scope !== "off" && notifications.length) {
+        try {
+          const receipt = await incidentObject(env).fetch("https://incident-state/forum", {
+            method: "POST", body: JSON.stringify({ events: notifications }),
+          });
+          delivered = receipt.ok;
+        } catch { delivered = false; }
+      }
+      if (env.PIPELINE_ENABLED !== "true") {
+        if (!delivered) return jsonResponse(503, "forum_unavailable");
+        return Response.json({ accepted: 0, status: "disabled" }, { headers: { "cache-control": "no-store" } });
+      }
 
       const replayKey = await bodyDigestHex(new TextEncoder().encode(`${timestamp}:${signature}`));
       const result = await incidentObject(env).fetch("https://incident-state/accept", {
@@ -51,6 +67,7 @@ export default {
         body: JSON.stringify({ events, replay_key: replayKey, now_ms: Date.now() }),
       });
       if (!result.ok) return jsonResponse(503, "temporarily_unavailable");
+      if (!delivered) return jsonResponse(503, "forum_unavailable");
       return Response.json(await result.json(), { status: 202, headers: { "cache-control": "no-store" } });
     }
 

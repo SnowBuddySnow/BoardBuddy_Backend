@@ -3,6 +3,10 @@ locals {
   worker_url        = "https://${var.worker_name}.${var.cloudflare_workers_dev_subdomain}.workers.dev"
 
   worker_files = {
+    "src/discord.js" = {
+      content_file = "${local.worker_build_root}/src/discord.js"
+      content_type = "application/javascript+module"
+    }
     "src/state.js" = {
       content_file = "${local.worker_build_root}/src/state.js"
       content_type = "application/javascript+module"
@@ -44,6 +48,11 @@ resource "cloudflare_workers_script" "incident_ingress" {
       name       = "INCIDENTS"
       type       = "durable_object_namespace"
       class_name = "IncidentState"
+    },
+    {
+      name = "DISCORD_MONITORING_SCOPE"
+      type = "plain_text"
+      text = var.discord_monitoring_scope
     },
     {
       name = "PIPELINE_ENABLED"
