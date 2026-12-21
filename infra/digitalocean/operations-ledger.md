@@ -825,6 +825,83 @@ service identity. An approval for one phase did not authorize later applies, sec
   extraction or an authentication-policy bypass. Browser commit IDs differ from local prepared IDs;
   exact file-content verification and hosted checks remain required before any develop merge.
 
+### 21. Staging 2 GB resize preparation — code/docs only, 2026-12-21, Asia/Seoul (apply pending)
+
+- **Entry ID / date:** 2026-12-21 19:45 Asia/Seoul (audit follow-up revision: 2026-12-22 01:40 Asia/Seoul).
+- **Actor:** agent via local Git (`chore/stg-droplet-2gb` branched from `origin/develop` `b84405f`).
+- **Approval:** owner approved the v1.2 infrastructure direction on 2026-12-21 (BoardBuddy Context `#1`
+  `PVTI_lADODtAIjs4Btl4OzhTc5GU`): keep DigitalOcean `sgp1` at `$36/mo` (`boardbuddy-prod`
+  `s-2vcpu-4gb` `$24/mo` + `boardbuddy-stg` upgraded to `s-1vcpu-2gb` `$12/mo`), zero extra ops
+  instances, OCI migration deferred until post-v1.2 stabilization; authorized preparing the
+  Terraform/docs PR branch and opening a `develop` PR only (no live resize, apply, or GitHub
+  Environment mutation).
+- **Target and before:** DigitalOcean `staging` Droplet `boardbuddy-stg` (`580147022`, `sgp1`),
+  last verified at `s-1vcpu-1gb` (1 vCPU, 1 GB RAM, 25 GB disk) in state
+  `boardbuddy/staging/terraform.tfstate`. The live-state table above is intentionally unchanged
+  until live resize verification succeeds.
+- **Action and after:** prepared Terraform example/contract/CI/documentation updates on local branch
+  `chore/stg-droplet-2gb`:
+  - `infra/digitalocean/terraform.tfvars.example`: `droplet_size = "s-1vcpu-2gb"`.
+  - `infra/digitalocean/tests/adoption.tftest.hcl`: updated staging size contract to `s-1vcpu-2gb`.
+  - `infra/digitalocean/tests/staging/staging.tftest.hcl` and `.github/workflows/terraform.yml`:
+    added staging example contract test (`terraform test -var-file=terraform.tfvars.example -test-directory=tests/staging`)
+    mirroring `tests/production/production.tftest.hcl` so CI exercises the real example file and
+    `backend.hcl.example` key.
+  - `infra/digitalocean/tests/plan-summary-test.sh`: added regression asserting `plan-summary.jq`
+    prints `size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"`.
+  - `infra/digitalocean/README.md`: documented the approved `s-1vcpu-2gb` target, provider hard
+    `PowerOff` / MySQL backup / graceful-stop / recovery runbook, `resize_disk` policy choice,
+    and red-then-green hosted plan expectation while preserving the 2026-09-28 baseline and last
+    verified `DO_DROPLET_SIZE` (`s-1vcpu-1gb`).
+  - **Unchanged / not executed:** `droplet.tf`, `variables.tf`, `production.tfvars.example`,
+    `tests/production/*`, live DigitalOcean resources, live R2 Terraform state, GitHub `staging`
+    Environment variable `DO_DROPLET_SIZE`, credentials, and Grafana Alloy installation.
+- **Credential metadata:** none read, created, or rotated. As of 2026-12-22:
+  - Production `DO_API_TOKEN` (`599372291`) is **past its recorded 2026-12-07 expiry** (rotation
+    status unverified in this turn).
+  - Production R2 state key expires **2027-01-05** (upcoming).
+  - Staging `DO_API_TOKEN` / `R2` key expiries and exact DO scopes remain unverified; verify them
+    independently before cutover without inferring staging status from production deadlines.
+- **Verification:**
+  - Executed locally (PASS): `bash -n scripts/*.sh tests/*.sh`, `tests/plan-summary-test.sh`
+    (including resize fixture), `tests/state-canonical-test.sh`, `tests/backup-state-test.sh`,
+    and `git diff --check`.
+  - Pending hosted CI (`.github/workflows/terraform.yml`, because `terraform` and `trivy` are not
+    installed locally): `terraform fmt -check -recursive`, `terraform init -backend=false`,
+    `terraform validate`, `terraform test`, staging/production example tests, provider lock check,
+    and Trivy scan.
+- **Risk and rollback:**
+  - Pinned `digitalocean` provider `v2.102.0` (`resource_droplet.go:639-690`) calls **`PowerOff`
+    (hard power-off)** during resize (`graceful_shutdown` only governs deletion), and MySQL's
+    persistent Docker volume (`boardbuddy_backend_db_data`) lives on the root disk. Terraform state
+    backups do **not** protect MySQL data. DigitalOcean recommends allowing ~1 minute of downtime
+    per GB of used disk space.
+  - `resize_disk` defaults to `true` (permanent 25 GB -> 50 GB root-disk expansion, not reversible
+    to 25 GB without rebuilding). If reversible 25 GB CPU/RAM-only resizing (`resize_disk = false`)
+    is preferred, parameterize `resize_disk` (default `true` for production safety) and review that
+    extra field change before apply.
+  - Recovery route: take a verified off-device encrypted Terraform state backup
+    (`scripts/backup-state.sh`) **and** a separate restorable off-host MySQL backup, then
+    gracefully stop the application and MySQL containers before apply. If the host fails to boot
+    or MySQL fails to recover, use DigitalOcean's recovery console and restore from the pre-resize
+    MySQL backup (and encrypted state archive if state mutation was interrupted).
+- **Follow-up (separate cutover gates — not yet authorized):**
+  1. Push `chore/stg-droplet-2gb`, open PR to `develop`, and require green hosted `terraform.yml` CI.
+  2. Obtain separate owner authorization for live mutation, billing (`$6 -> $12/mo`), and disk
+     expansion policy (`resize_disk = true` vs `false`).
+  3. Pause concurrent staging deploys, verify off-device Terraform state backup + restorable
+     off-host MySQL backup, and gracefully stop app/MySQL containers on `boardbuddy-stg`.
+  4. Update GitHub `staging` Environment `DO_DROPLET_SIZE=s-1vcpu-2gb` and run manual
+     `terraform-plan.yml` (`environment=staging`). Expect a **red run (exit code 2)** whose summary
+     shows **in-place `update` only** (`size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"`, 0 create/replace/destroy).
+  5. Run manual `terraform apply` from the reviewed revision with a fresh staging `TF_DATA_DIR`,
+     exact backend key, verified Droplet ID (`580147022`), and an explicitly updated local staging
+     `.tfvars` (`s-1vcpu-2gb`) using a locally saved `.tfplan` — **never repeat `terraform import`**.
+  6. Verify Droplet identity/IP/size, filesystem capacity (`df -h`, `/opt >= 2 GiB`), available RAM
+     (`>= 256 MiB`, both Grafana Alloy installer gates), MySQL integrity, container startup, API
+     `/actuator/health`, representative staging journeys, and a **final green (exit code 0) hosted
+     manual plan**, then append a verified completion entry updating the live-state table.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
