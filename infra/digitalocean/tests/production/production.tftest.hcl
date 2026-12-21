@@ -36,6 +36,11 @@ run "production_adoption_contract" {
   }
 
   assert {
+    condition     = digitalocean_droplet.app.resize_disk == true
+    error_message = "Production configuration must preserve the provider default resize_disk = true to avoid drift."
+  }
+
+  assert {
     condition     = digitalocean_droplet.app.ipv6 == true
     error_message = "Production already has IPv6 enabled; adoption must preserve it."
   }

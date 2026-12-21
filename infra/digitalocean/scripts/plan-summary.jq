@@ -7,7 +7,7 @@
       "\($resource.change.actions | join(","))\t\($resource.address)",
       (if $resource.address == "digitalocean_droplet.app" then
         $resource.change as $change
-        | ["name", "region", "size", "vpc_uuid", "ipv6", "monitoring", "backups", "graceful_shutdown", "tags"] as $fields
+        | ["name", "region", "size", "resize_disk", "vpc_uuid", "ipv6", "monitoring", "backups", "graceful_shutdown", "tags"] as $fields
         | ($fields[] as $field
            | select($change.before[$field] != $change.after[$field])
            | "  \($field): \($change.before[$field] | tojson) -> \($change.after[$field] | tojson)"),

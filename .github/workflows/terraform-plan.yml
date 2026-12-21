@@ -36,6 +36,7 @@ jobs:
       TF_VAR_droplet_name: ${{ vars.DO_DROPLET_NAME }}
       TF_VAR_region: ${{ vars.DO_REGION }}
       TF_VAR_droplet_size: ${{ vars.DO_DROPLET_SIZE }}
+      TF_VAR_resize_disk: ${{ vars.DO_RESIZE_DISK != '' && vars.DO_RESIZE_DISK || 'true' }}
       TF_VAR_droplet_image: ${{ vars.DO_DROPLET_IMAGE }}
       TF_VAR_vpc_uuid: ${{ vars.DO_VPC_UUID }}
       TF_VAR_ipv6_enabled: ${{ vars.DO_IPV6_ENABLED }}

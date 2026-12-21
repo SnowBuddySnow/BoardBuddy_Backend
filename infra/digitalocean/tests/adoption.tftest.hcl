@@ -5,7 +5,8 @@ variables {
   existing_droplet_id = "580147022"
   droplet_name        = "boardbuddy-stg"
   region              = "sgp1"
-  droplet_size        = "s-1vcpu-1gb"
+  droplet_size        = "s-1vcpu-2gb"
+  resize_disk         = false
   droplet_image       = "ubuntu-24-04-x64"
   vpc_uuid            = "48c16264-839e-466d-8321-6db37edb812c"
   tags                = ["stg"]
@@ -30,8 +31,13 @@ run "staging_adoption_contract" {
   }
 
   assert {
-    condition     = digitalocean_droplet.app.size == "s-1vcpu-1gb"
-    error_message = "Initial adoption must not resize the staging Droplet."
+    condition     = digitalocean_droplet.app.size == "s-1vcpu-2gb"
+    error_message = "The staging configuration must target the approved 1-vCPU, 2-GB size (s-1vcpu-2gb)."
+  }
+
+  assert {
+    condition     = digitalocean_droplet.app.resize_disk == false
+    error_message = "The staging resize must keep the 25 GB root disk reversible (resize_disk = false)."
   }
 
   assert {

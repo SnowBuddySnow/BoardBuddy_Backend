@@ -46,6 +46,9 @@ jobs:
       - name: Run Offline Contract Tests
         run: terraform test
 
+      - name: Test Staging Example Configuration
+        run: terraform test -var-file=terraform.tfvars.example -test-directory=tests/staging
+
       - name: Test Production Example Configuration
         run: terraform test -var-file=production.tfvars.example -test-directory=tests/production
 

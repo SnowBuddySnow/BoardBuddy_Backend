@@ -71,4 +71,16 @@ ipv6_summary="$(jq -n '
 ' | jq -r -f "${summary_filter}")"
 test "${ipv6_summary}" = $'update\tdigitalocean_droplet.app\n  ipv6: true -> false'
 
+resize_summary="$(jq -n '
+  {resource_changes: [{
+    address: "digitalocean_droplet.app",
+    change: {
+      actions: ["update"],
+      before: {size: "s-1vcpu-1gb", resize_disk: true},
+      after: {size: "s-1vcpu-2gb", resize_disk: false}
+    }
+  }]}
+' | jq -r -f "${summary_filter}")"
+test "${resize_summary}" = $'update\tdigitalocean_droplet.app\n  size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"\n  resize_disk: true -> false'
+
 echo 'Plan summary contract passed.'

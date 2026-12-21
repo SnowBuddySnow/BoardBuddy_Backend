@@ -825,6 +825,82 @@ service identity. An approval for one phase did not authorize later applies, sec
   extraction or an authentication-policy bypass. Browser commit IDs differ from local prepared IDs;
   exact file-content verification and hosted checks remain required before any develop merge.
 
+### 21. Staging 2 GB compute-only resize preparation (`resize_disk = false`) — code/docs only, 2026-12-21 / 2026-12-22, Asia/Seoul (apply pending)
+
+- **Entry ID / date:** 2026-12-21 19:45 Asia/Seoul (audit & `resize_disk = false` update: 2026-12-22 02:00 Asia/Seoul).
+- **Actor:** agent via local Git (`chore/stg-droplet-2gb` branched from `origin/develop` `b84405f`, PR #176).
+- **Approval:** owner approved the v1.2 infrastructure target on 2026-12-21 (BoardBuddy Context `#1`
+  `PVTI_lADODtAIjs4Btl4OzhTc5GU`) and confirmed **compute-only resizing without 50 GB disk expansion
+  (`resize_disk = false`, keeping 25 GB reversible)** on 2026-12-22 (`"50g 빼고 진행해"`).
+- **Target and before:** DigitalOcean `staging` Droplet `boardbuddy-stg` (`580147022`, `sgp1`),
+  last verified at `s-1vcpu-1gb` (1 vCPU, 1 GB RAM, 25 GB disk, imported `resize_disk = true`) in
+  state `boardbuddy/staging/terraform.tfstate`. The live-state table above is intentionally
+  unchanged until live resize verification succeeds.
+- **Action and after:** prepared Terraform configuration, tests, CI, and runbook updates on branch
+  `chore/stg-droplet-2gb` (PR #176):
+  - `infra/digitalocean/variables.tf` and `infra/digitalocean/droplet.tf`: added `resize_disk`
+    variable (default `true` to keep production zero-drift) wired to `digitalocean_droplet.app.resize_disk`.
+  - `.github/workflows/terraform-plan.yml`: passed optional `DO_RESIZE_DISK` (default `'true'`) to
+    `TF_VAR_resize_disk`.
+  - `infra/digitalocean/terraform.tfvars.example`: set `droplet_size = "s-1vcpu-2gb"` and
+    `resize_disk = false`.
+  - `infra/digitalocean/tests/adoption.tftest.hcl`, `infra/digitalocean/tests/staging/staging.tftest.hcl`,
+    `infra/digitalocean/tests/production/production.tftest.hcl`, and `.github/workflows/terraform.yml`:
+    asserted staging `s-1vcpu-2gb` + `resize_disk = false` (directly exercising `terraform.tfvars.example`
+    and `backend.hcl.example`) and production `resize_disk = true`.
+  - `infra/digitalocean/scripts/plan-summary.jq` and `infra/digitalocean/tests/plan-summary-test.sh`:
+    allowlisted `resize_disk` in plan summaries and added regression for
+    `size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"` + `resize_disk: true -> false`.
+  - `infra/digitalocean/README.md`: documented the approved `s-1vcpu-2gb` + `resize_disk = false`
+    cutover sequence, hard `PowerOff` / MySQL backup / graceful-stop / recovery runbook, and
+    red-then-green hosted plan expectation while preserving the 2026-09-28 baseline.
+  - **Unchanged / not executed yet in this PR commit:** `production.tfvars.example`, live
+    DigitalOcean resources, live R2 Terraform state, GitHub `staging` Environment variables,
+    credentials, and Grafana Alloy installation.
+- **Credential metadata:** none read, created, or rotated. As of 2026-12-22:
+  - Production `DO_API_TOKEN` (`599372291`) is **past its recorded 2026-12-07 expiry** (rotation
+    status unverified in this turn).
+  - Production R2 state key expires **2027-01-05** (upcoming).
+  - Staging `DO_API_TOKEN` / `R2` key expiries and exact DO scopes remain unverified until checked
+    during cutover.
+- **Verification:**
+  - Executed locally (PASS): `bash -n scripts/*.sh tests/*.sh`, `tests/plan-summary-test.sh`
+    (size + `resize_disk` fixture), `tests/state-canonical-test.sh`, `tests/backup-state-test.sh`,
+    and `git diff --check`.
+  - Hosted CI (`.github/workflows/terraform.yml` on PR #176): runs `terraform fmt -check -recursive`,
+    `terraform init -backend=false`, `terraform validate`, `terraform test`, staging/production
+    example tests, provider lock check, and Trivy scan.
+- **Risk and rollback:**
+  - Pinned `digitalocean` provider `v2.102.0` (`resource_droplet.go:639-690`) calls **`PowerOff`
+    (hard power-off)** during resize (`graceful_shutdown` only governs deletion), and MySQL's
+    persistent Docker volume (`boardbuddy_backend_db_data`) lives on the root disk. Terraform state
+    backups do **not** protect MySQL data.
+  - Because `resize_disk = false` preserves the 25 GB root disk, future downsizing back to
+    `s-1vcpu-1gb` remains possible via compute-only resize; verify `/opt >= 2 GiB` free space
+    remains satisfied on 25 GB before installing Grafana Alloy.
+  - Recovery route: take a verified off-device encrypted Terraform state backup
+    (`scripts/backup-state.sh`) **and** a separate restorable off-host MySQL backup, then
+    gracefully stop the application and MySQL containers before apply. If the host fails to boot
+    or MySQL fails to recover, use DigitalOcean's recovery console and restore from the pre-resize
+    MySQL backup (and encrypted state archive if state mutation was interrupted).
+- **Follow-up (live cutover steps after PR #176 green CI & merge):**
+  1. Verify PR #176 hosted CI passes and merge to `develop`.
+  2. Pause concurrent staging deploys, verify off-device Terraform state backup + restorable
+     off-host MySQL backup, and gracefully stop app/MySQL containers on `boardbuddy-stg`.
+  3. Update GitHub `staging` Environment `DO_DROPLET_SIZE=s-1vcpu-2gb` and `DO_RESIZE_DISK=false`,
+     then run manual `terraform-plan.yml` (`environment=staging`). Expect a **red run (exit code 2)**
+     whose summary shows **in-place `update` only** (`size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"` and
+     `resize_disk: true -> false`, 0 create/replace/destroy).
+  4. Run manual `terraform apply` from the reviewed revision with a fresh staging `TF_DATA_DIR`,
+     exact backend key, verified Droplet ID (`580147022`), and an explicitly updated local staging
+     `.tfvars` (`droplet_size = "s-1vcpu-2gb"`, `resize_disk = false`) using a locally saved
+     `.tfplan` — **never repeat `terraform import`**.
+  5. Verify Droplet identity/IP/size, 25 GB filesystem capacity (`df -h`, `/opt >= 2 GiB`),
+     available RAM (`>= 256 MiB`, both Grafana Alloy installer gates), MySQL integrity, container
+     startup, API `/actuator/health`, representative staging journeys, and a **final green
+     (exit code 0) hosted manual plan**, then append a verified completion entry updating the
+     live-state table.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
