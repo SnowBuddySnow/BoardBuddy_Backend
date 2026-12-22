@@ -77,6 +77,10 @@ class OperationTest(unittest.TestCase):
             with self.subTest(statement=statement):
                 self.assertFalse(any(kinds(statement)))
         self.assertTrue(all(kinds("ALTER TABLE `t` ADD COLUMN `partition` int NULL COMMENT 'PARTITION BY'")))
+        # A backslash before a newline inside a literal must not flip what counts as quoted.
+        self.assertFalse(any(kinds("ALTER TABLE `events` ADD COLUMN `note` varchar(50) DEFAULT 'a\\\n' "
+                                   "PARTITION BY RANGE COLUMNS(`note`) (PARTITION p0 VALUES LESS THAN ('z'))")))
+        self.assertTrue(all(kinds("ALTER TABLE `t` ADD COLUMN `a` varchar(50) DEFAULT 'a\\\nPARTITION'")))
 
     def test_more_than_one_statement_or_leading_comment_fails_closed(self):
         for statement in ['CREATE TABLE `a` (`id` int); DROP TABLE `users`', "CREATE TABLE `a` (`id` int DEFAULT 'x",

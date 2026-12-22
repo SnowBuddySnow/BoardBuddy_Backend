@@ -115,7 +115,7 @@ def _strip_comments(text):
 
 def _outside_quotes(text):
     """Text with quoted literals and identifiers blanked, for keyword searches."""
-    return re.sub(r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\")*\"|`(?:[^`]|``)*`", ' ', text)
+    return re.sub(r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\")*\"|`(?:[^`]|``)*`", ' ', text, flags=re.DOTALL)
 
 
 def normalize(text):
