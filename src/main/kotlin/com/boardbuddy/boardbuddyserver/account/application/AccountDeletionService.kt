@@ -105,6 +105,7 @@ class AccountDeletionService(
 
         accountErasureStore.deleteNotificationEndpoints(accountId)
         accountErasureStore.deleteRefreshSessions(accountId)
+        accountErasureStore.deleteConsentDrafts(accountId)
         schoolEmailVerificationChallengeRepository.deleteAllByAccountId(accountId)
         phoneVerificationChallengeRepository.deleteAllByRequestedAccountId(accountId)
         verifiedPhoneIdentityRepository.deleteByAccountId(accountId)

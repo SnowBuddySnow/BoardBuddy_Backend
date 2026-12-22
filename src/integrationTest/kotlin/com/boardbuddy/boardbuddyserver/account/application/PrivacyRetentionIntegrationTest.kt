@@ -288,6 +288,97 @@ class PrivacyRetentionIntegrationTest {
     }
 
     @Test
+    fun eventOnlyAnswersGoThirtyDaysAfterEachEventAndDraftsGoOnWithdrawal() {
+        val now = LocalDateTime.of(2026, 12, 9, 12, 0)
+        val hash = "6".repeat(64)
+        val member = accountRepository.save(Account(status = AccountStatus.ACTIVE)).id!!
+        fun id(table: String, code: String) =
+            jdbcTemplate.queryForObject("SELECT id FROM $table WHERE public_code = ?", Long::class.java, code)!!
+        jdbcTemplate.update("INSERT INTO event_organizer_groups (public_code, name) VALUES ('EG-ANS00001', '답변 보관 그룹')")
+        val group = id("event_organizer_groups", "EG-ANS00001")
+        jdbcTemplate.update(
+            "INSERT INTO non_member_profiles (public_code, normalized_phone_number, phone_fingerprint, phone_last_digits, name) VALUES ('NM-ANS00001', '+821055550001', ?, '0001', '비회원')",
+            "e".repeat(64)
+        )
+        val nonMember = id("non_member_profiles", "NM-ANS00001")
+        val categories = PrivacyRetentionService.EVENT_ONLY_ANSWER_CATEGORIES.map { it.name } + "OTHER"
+
+        /** One event with a member (submitted answers and drafts) and a non-member answering every category. */
+        fun event(n: Int, startsAt: LocalDateTime, endsAt: LocalDateTime?, status: String = "OPEN"): Long {
+            jdbcTemplate.update(
+                """
+                INSERT INTO events (public_code, title, activity_type, planning_mode, starts_at, ends_at, capacity,
+                    is_kusbf_associated, payment_required, status, visibility_type, join_policy, created_by_user_id, organizer_group_id)
+                VALUES (?, '답변 보관', 'GENERAL', 'MANAGER_PLANNED', ?, ?, 20, 0, 0, ?, 'PUBLIC', 'INSTANT', ?, ?)
+                """.trimIndent(),
+                "EV-ANS0000$n", Timestamp.valueOf(startsAt), endsAt?.let(Timestamp::valueOf), status, member, group
+            )
+            val eventId = id("events", "EV-ANS0000$n")
+            jdbcTemplate.update("INSERT INTO event_participants (public_code, event_id, user_id, status) VALUES (?, ?, ?, 'JOINED')", "EP-ANS0000$n", eventId, member)
+            jdbcTemplate.update(
+                "INSERT INTO event_non_member_participants (public_code, event_id, non_member_id, declared_school_name, declared_crew_name, status) VALUES (?, ?, ?, '학교', '크루', 'JOINED')",
+                "NP-ANS0000$n", eventId, nonMember
+            )
+            val participant = id("event_participants", "EP-ANS0000$n")
+            val guest = id("event_non_member_participants", "NP-ANS0000$n")
+            categories.forEachIndexed { i, category ->
+                jdbcTemplate.update(
+                    """
+                    INSERT INTO event_consent_items (public_code, event_id, category, title, content, content_hash, response_type, is_required, display_order, created_by_account_id)
+                    VALUES (?, ?, ?, '항목', '내용', ?, 'TEXT', 0, ?, ?)
+                    """.trimIndent(),
+                    "CI-ANS000$n$i", eventId, category, hash, i, member
+                )
+                val item = id("event_consent_items", "CI-ANS000$n$i")
+                listOf("event_participant_consents" to ("event_participant_id" to participant),
+                    "event_non_member_consents" to ("event_non_member_participant_id" to guest)).forEach { (table, owner) ->
+                    jdbcTemplate.update(
+                        """
+                        INSERT INTO $table (${owner.first}, consent_item_id, agreed, response_text, document_version, title_snapshot, content_snapshot, content_hash, responded_at)
+                        VALUES (?, ?, 1, ?, 1, '항목', '내용', ?, ?)
+                        """.trimIndent(),
+                        owner.second, item, category, hash, Timestamp.valueOf(startsAt.minusDays(3))
+                    )
+                }
+                jdbcTemplate.update(
+                    "INSERT INTO event_participant_consent_drafts (event_participant_id, consent_item_id, agreed, response_text, document_version, content_hash) VALUES (?, ?, 1, ?, 1, ?)",
+                    participant, item, category, hash
+                )
+            }
+            return eventId
+        }
+        fun kept(table: String, eventId: Long): List<String> = jdbcTemplate.queryForList(
+            "SELECT c.response_text FROM $table c JOIN event_consent_items i ON i.id = c.consent_item_id WHERE i.event_id = ? AND c.agreed = 1 AND c.response_text IS NOT NULL ORDER BY i.display_order",
+            String::class.java, eventId
+        )
+        val tables = listOf("event_participant_consents", "event_participant_consent_drafts", "event_non_member_consents")
+
+        val ended = event(1, now.minusDays(33), now.minusDays(30).minusSeconds(1))
+        val atLimit = event(2, now.minusDays(33), now.minusDays(30))
+        val noEnd = event(3, now.minusDays(31), null)
+        val canceled = event(4, now.minusDays(40), now.minusDays(38), "CANCELLED")
+
+        val summary = retentionService.runRetentionPass(now)
+
+        // Three events with four purged categories in three tables each.
+        assertThat(summary.purgedEventAnswers).isEqualTo(36)
+        tables.forEach { table ->
+            listOf(ended, noEnd, canceled).forEach { assertThat(kept(table, it)).containsExactly("OTHER") }
+            assertThat(kept(table, atLimit)).isEqualTo(categories)
+            // The agreement itself stays on record.
+            assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM $table c JOIN event_consent_items i ON i.id = c.consent_item_id WHERE i.event_id = ? AND c.agreed = 1",
+                Int::class.java, ended
+            )).isEqualTo(categories.size)
+        }
+        assertThat(retentionService.runRetentionPass(now).purgedEventAnswers).isZero()
+
+        accountDeletionService.deleteForFreshSignup(member)
+        assertThat(kept("event_participant_consent_drafts", atLimit)).isEmpty()
+        assertThat(kept("event_participant_consents", atLimit)).isEqualTo(categories)
+    }
+
+    @Test
     fun retentionPassRedactsSeasonHouseGuestsTwoYearsAfterTheirLastStay() {
         val now = LocalDateTime.of(2026, 12, 9, 12, 0)
         val host = accountRepository.save(Account(status = AccountStatus.ACTIVE))
