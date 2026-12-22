@@ -16,9 +16,12 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroup
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupMembership
+import com.boardbuddy.boardbuddyserver.event.domain.EventOrganizerGroupRole
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupMembershipRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
@@ -60,6 +63,7 @@ class GuestInvitationApiIntegrationTest {
     @Autowired private lateinit var crewRepository: CoreCrewRepository
     @Autowired private lateinit var membershipRepository: CrewMembershipRepository
     @Autowired private lateinit var organizerGroupRepository: EventOrganizerGroupRepository
+    @Autowired private lateinit var organizers: EventOrganizerGroupMembershipRepository
     @Autowired private lateinit var eventRepository: EventRepository
 
     private fun createAccount(name: String): Account {
@@ -229,23 +233,33 @@ class GuestInvitationApiIntegrationTest {
             )
         )
 
-        val firstToken = objectMapper.readTree(
-            mockMvc.perform(
-                post("/api/guest-invitations")
-                    .header("Authorization", bearer(inviter))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"targetType":"EVENT","eventId":${event.id}}""")
-            ).andExpect(status().isOk).andReturn().response.contentAsString
-        ).path("data").path("token").stringValue()
+        fun createAs(actor: Account) = mockMvc.perform(
+            post("/api/guest-invitations")
+                .header("Authorization", bearer(actor))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"targetType":"EVENT","eventId":${event.id}}""")
+        )
+        createAs(guestOne).andExpect(status().isForbidden)
+        createAs(inviter).andExpect(status().isForbidden) // creator alone is not a current manager
+        val manager = createAccount("Event Manager")
+        val crew = crewRepository.save(CoreCrew(name = "Host Crew", status = CrewStatus.ACTIVE, crewPin = "1234", crewPinHash = "hash"))
+        fun certify(actor: Account) {
+            membershipRepository.save(CrewMembership(crew = crew, account = actor, role = CrewRole.CREW_MANAGER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+            organizers.save(EventOrganizerGroupMembership(eventOrganizerGroup = organizerGroup, account = actor,
+                crew = crew, role = EventOrganizerGroupRole.EVENT_GROUP_MANAGER))
+        }
+        certify(inviter)
+        certify(manager)
+        val link = objectMapper.readTree(createAs(inviter).andExpect(status().isOk).andReturn().response.contentAsString).path("data")
+        val path = "/api/guest-invitations/${link.path("invitation").path("id").stringValue()}"
+        mockMvc.perform(delete(path).header("Authorization", bearer(guestOne))).andExpect(status().isForbidden)
+        mockMvc.perform(delete(path).header("Authorization", bearer(manager))).andExpect(status().isOk)
 
-        val secondToken = objectMapper.readTree(
-            mockMvc.perform(
-                post("/api/guest-invitations")
-                    .header("Authorization", bearer(inviter))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""{"targetType":"EVENT","eventId":${event.id}}""")
-            ).andExpect(status().isOk).andReturn().response.contentAsString
-        ).path("data").path("token").stringValue()
+        fun token() = objectMapper.readTree(createAs(inviter).andExpect(status().isOk)
+            .andReturn().response.contentAsString).path("data").path("token").stringValue()
+        val firstToken = token()
+        val secondToken = token()
 
         // Guest 1 redeems link #1 once.
         mockMvc.perform(
@@ -281,5 +295,14 @@ class GuestInvitationApiIntegrationTest {
         assertThat(redeemed.path("data").path("eventId").asLong()).isEqualTo(event.id)
         val rejection = objectMapper.readTree(responses.single { it.status == 400 }.contentAsString)
         assertThat(rejection.path("message").stringValue()).contains("이미 사용된 게스트 초대 링크입니다.")
+
+        val staleToken = token()
+        val appointment = organizers.findByEventOrganizerGroupIdAndAccountId(organizerGroup.id!!, inviter.id!!).orElseThrow()
+        organizers.delete(appointment)
+        mockMvc.perform(post("/api/guest-invitations/redeem")
+            .header("Authorization", bearer(guestOne))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"token":"$staleToken"}"""))
+            .andExpect(status().isForbidden)
     }
 }
