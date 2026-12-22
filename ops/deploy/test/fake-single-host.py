@@ -6,7 +6,7 @@ from pathlib import Path
 import signal
 import sys
 
-from fake_deploy_storage import handle_storage
+from fake_deploy_storage import fake_atlas_plan, handle_storage
 
 path = Path(os.environ['RELEASE_TEST_STATE'])
 state = json.loads(path.read_text())
@@ -45,14 +45,18 @@ if name == 'uname':
 if name == 'atlas':
     if args == ['version'] or 'validate' in args:
         finish('atlas test')
+    assert args[-2:] == ['--format', '{{ json .Changes }}'], args
+    planned = fake_atlas_plan(scenario)
     if '--dry-run' in args:
         event('converged' if state.get('applied') else 'plan')
-        finish('Schema is synced, no changes to be made' if state.get('applied') else 'Planning migration statements')
+        if state.get('applied'):
+            finish(json.dumps({'Pending': planned} if scenario == 'not_converged' else {}))
+        finish(json.dumps({'Pending': planned}))
     event('apply')
     if scenario == 'schema_failure':
-        finish(code=30)
+        finish(json.dumps({'Pending': planned, 'Error': {'Stmt': planned[0], 'Text': 'Error 1062'}}), code=1)
     state['applied'] = True
-    finish()
+    finish(json.dumps({'Applied': planned + (['DROP TABLE `drifted`'] if scenario == 'plan_changed' else [])}))
 handle_storage(name, args, state, 'sha256:old', finish, event)
 assert name == 'docker', name
 if args[0] == 'inspect':

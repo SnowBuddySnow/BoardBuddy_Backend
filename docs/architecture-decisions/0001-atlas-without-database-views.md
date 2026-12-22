@@ -34,14 +34,24 @@ this order:
 2. Start the target MySQL service on its stable named volume.
 3. Create and verify a compressed target backup.
 4. Archive the Atlas diff and dry-run plan.
-5. Apply the declarative schema with destructive changes excluded by default.
+5. Apply the declarative schema only after the destructive-change guard accepts the plan: additive
+   operations pass, every other operation matches a reviewed file in `db/destructive-approvals/`.
 6. Confirm a second Atlas dry-run has no pending plan.
 7. Start the immutable backend image and let Hibernate validate the result.
 8. Verify internal health, public health, and the deployed commit revision.
 
 Production applies remain gated by the GitHub `production` Environment. Destructive changes require
-an explicit, separately reviewed release using `--var allow_destructive=true`; routine CI must never
-set that flag.
+an explicit, separately reviewed approval file in `db/destructive-approvals/`; a deployment whose plan
+contains any other destructive operation stops before changing the schema.
+
+### Amendment (2026-12-22)
+
+The original policy excluded destructive changes by default (`allow_destructive=false`). In practice
+Atlas then dropped those operations from both the plan and the post-apply check, so intended
+changes such as a unique-index replacement were half-applied while unrelated drift accumulated
+unseen. The maintainers set the default to `true` (f6664ff, decision recorded 2026-12-14) and added
+the plan guard described in `docs/database-schema.md`. This stays in place until the schema moves to
+Atlas versioned migrations, which will be recorded in a superseding ADR.
 
 ## Consequences
 

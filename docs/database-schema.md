@@ -55,7 +55,8 @@ atlas schema apply --env local
 `schema apply --dry-run` prints the proposed SQL without changing the target. Use this environment-aware
 plan rather than combining a database-scoped target URL with a realm-scoped `schema diff` invocation.
 The final `schema apply` prints the plan again and requires interactive approval. Do not use
-`--auto-approve` for shared, staging, or production databases.
+`--auto-approve` by hand against shared, staging, or production databases; the deployment scripts
+use it only behind the destructive-change guard below.
 
 ## STG And PROD
 
@@ -72,8 +73,8 @@ development database or Atlas Cloud authentication is needed:
 ```bash
 export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@127.0.0.1:3306/boardbuddy'
 atlas schema validate --env deploy
-atlas schema apply --env deploy --dry-run
-atlas schema apply --env deploy
+atlas schema apply --env deploy --dry-run --format '{{ json .Changes }}' > plan.json
+python3 ops/deploy/atlas-plan-guard.py plan --changes plan.json --approvals db/destructive-approvals
 ```
 
 Archive the reviewed command output with the release record, take and verify a database backup,
@@ -84,22 +85,36 @@ propose dropping deployment metadata unexpectedly.
 
 ## Destructive Changes
 
-By default, `allow_destructive` is `true` in `atlas.hcl`, so declarative applies converge full
-schema diffs including table/schema/column drops, constraint and index removals, in-place
-column/foreign-key/index modifications, and constraint renames. Deployments always take and verify
-a pre-deploy `mysqldump` backup before running Atlas apply, and a dedicated safety guardrail will
-be adopted separately.
+`allow_destructive` is `true` in `atlas.hcl`, so Atlas plans the full difference between the target
+and the desired schema, including drops, in-place column/foreign-key/index modifications and
+renames. Setting it to `false` is not a safe alternative: Atlas then silently omits those operations
+from both the plan and the post-apply check, which half-applies intended changes (for example an
+index replacement keeps the old unique index) and lets unrelated drift accumulate unseen.
 
-To preview or apply an additive-only plan without destructive operations, override the variable
-explicitly:
+Instead, deployments run every plan through `ops/deploy/atlas-plan-guard.py`
+(`ops/deploy/apply-schema.sh`):
 
-```bash
-atlas schema apply --env deploy --dry-run --var allow_destructive=false
-atlas schema apply --env deploy --var allow_destructive=false
-```
+1. The dry-run plan is read as JSON. Additive operations (`CREATE TABLE`, `CREATE INDEX`,
+   `ALTER TABLE ... ADD ...`, and replacing a named `CHECK` in the same statement) pass. Every other
+   operation must match a reviewed file in
+   [`db/destructive-approvals/`](../db/destructive-approvals/README.md); otherwise the deployment
+   stops before any schema change and lists the exact statements.
+2. After apply, the statements Atlas actually executed are checked the same way, so a plan that
+   changed between dry-run and apply fails before the new backend starts.
+3. A fresh plan must be empty (`{}`); otherwise the deployment fails.
 
-Review schema diffs carefully before merging because routine deploys apply all differences between
-the target database and `src/main/resources/db/schema`.
+The plan, applied statements and convergence result are archived as
+`backups/atlas-<revision>-<timestamp>-*.json|sql` next to a timestamped pre-deploy backup.
+
+Pull requests run `ops/deploy/check-schema-transition.sh`, which plans the base-to-head transition
+on a disposable MySQL through the same guard, so a missing approval fails in review. Approve a
+destructive change by adding the statements to `db/destructive-approvals/<yyyymmdd>-<slug>.sql`
+with a `-- reason:` line, review it with the schema change, and delete it once production has
+applied it. The production Environment gate remains the production approval.
+
+The guard compares Atlas' own plan with reviewed statements; it does not prove data safety. Pair
+column drops, type or collation changes and constraint tightening with the expand/backfill/verify
+steps below. A move to Atlas versioned migrations is planned after the upcoming schema redesign.
 
 ## Manual Data Operations
 

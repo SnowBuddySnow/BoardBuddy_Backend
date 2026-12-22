@@ -27,6 +27,9 @@ class ReleaseTest(unittest.TestCase):
         shutil.copy(REPO/'ops/deploy/readiness-bridge.sh',incoming/'ops/deploy')
         shutil.copy(REPO/'ops/deploy/cleanup-images.sh',incoming/'ops/deploy')
         shutil.copy(REPO / 'ops/deploy/require-shared-house-transition.sh', incoming / 'ops/deploy')
+        for helper in ['apply-schema.sh', 'atlas-plan-guard.py']:
+            shutil.copy(REPO / 'ops/deploy' / helper, incoming / 'ops/deploy')
+        shutil.copytree(REPO / 'db/destructive-approvals', incoming / 'db/destructive-approvals')
         for destination in [incoming/'atlas',incoming/'ops/deploy/caddy-upstream.py']:
             shutil.copy(FAKE,destination); destination.chmod(0o755)
         old='a'*40; new='b'*40
@@ -113,6 +116,13 @@ class ReleaseTest(unittest.TestCase):
         result,s,host,env,_=self.deploy('schema_failure')
         self.assertNotEqual(result.returncode,0); self.assertEqual(s['proxy'],8080)
         self.assertNotIn('candidate_started',s['events']); self.assertNotIn('canonical_new',s['events'])
+        self.assertEqual((host/'.env').read_text(),env)
+
+    def test_unapproved_destructive_plan_stops_before_apply_or_candidate(self):
+        result,s,host,env,_=self.deploy('unapproved_drop')
+        self.assertNotEqual(result.returncode,0); self.assertIn('DROP TABLE `season_passes`;',result.stderr)
+        self.assertIn('schema_plan',s['events']); self.assertNotIn('schema_apply',s['events'])
+        self.assertNotIn('candidate_started',s['events']); self.assertEqual(s['proxy'],8080)
         self.assertEqual((host/'.env').read_text(),env)
 
     def test_canonical_failure_rolls_back_while_bridge_keeps_serving(self):

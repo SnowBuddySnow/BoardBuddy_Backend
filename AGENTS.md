@@ -24,4 +24,5 @@ in your working update.
 - Keep Hibernate at `ddl-auto=validate`; application startup must not mutate shared schemas.
 - Preserve the stable MySQL volume and verified pre-deploy backup/dry-run/apply/convergence-check ordering.
 - Treat destructive schema changes and semantic data transformations as separately approved
-  release operations.
+  release operations. Destructive statements ship only with a reviewed file in
+  `db/destructive-approvals/` (see its README); never add one without the maintainer's approval.

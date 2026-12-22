@@ -253,6 +253,13 @@ jobs:
             exit 1
           fi
 
+      - name: Check Destructive Schema Transitions
+        # Plans base -> head on a disposable MySQL through the deploy guard, so a
+        # destructive change without a db/destructive-approvals entry fails here.
+        env:
+          SCHEMA_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash ops/deploy/check-schema-transition.sh "$SCHEMA_BASE_SHA"
+
       - name: Test Shared Season House Expand Baselines
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/releases/shared-season-house/test -p 'test_*.py' -v
       - name: Rehearse Shared Season House Data Transition
@@ -456,6 +463,7 @@ jobs:
         if: steps.head.outputs.current == 'true'
         run: |
           install -d .deploy-bundle/src/main/resources/db/schema
+          install -d .deploy-bundle/db
           install -d .deploy-bundle/ops/backup
           install -d .deploy-bundle/ops/deploy
           install -d .deploy-bundle/ops/monitoring
@@ -465,6 +473,8 @@ jobs:
           cp src/main/resources/db/schema/*.sql .deploy-bundle/src/main/resources/db/schema/
           cp ops/deploy/deploy-with-bridge.sh ops/deploy/readiness-bridge.sh ops/deploy/caddy-upstream.py .deploy-bundle/ops/deploy/
           cp ops/deploy/cleanup-images.sh ops/deploy/require-shared-house-transition.sh .deploy-bundle/ops/deploy/
+          cp ops/deploy/apply-schema.sh ops/deploy/atlas-plan-guard.py .deploy-bundle/ops/deploy/
+          cp -R db/destructive-approvals .deploy-bundle/db/
           cp \
             ops/backup/boardbuddy-r2-backup.service \
             ops/backup/boardbuddy-r2-backup.sh \

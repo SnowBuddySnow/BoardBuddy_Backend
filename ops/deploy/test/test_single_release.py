@@ -30,6 +30,12 @@ class SingleBackendReleaseTest(unittest.TestCase):
         shutil.copy(FAKE, incoming / 'atlas')
         (incoming / 'atlas').chmod(0o755)
         shutil.copy(REPO / 'ops/deploy/require-shared-house-transition.sh', incoming / 'ops/deploy')
+        for helper in ['apply-schema.sh', 'atlas-plan-guard.py']:
+            shutil.copy(REPO / 'ops/deploy' / helper, incoming / 'ops/deploy')
+        shutil.copytree(REPO / 'db/destructive-approvals', incoming / 'db/destructive-approvals')
+        if scenario == 'approved_drop':
+            (incoming / 'db/destructive-approvals/20261222-retire-season-passes.sql').write_text(
+                '-- reason: test approval\nDROP TABLE `season_passes`;\n')
         old, new = 'a' * 40, 'b' * 40
         original_env = f'BACKEND_IMAGE=backend:old\nAPP_REVISION={old}\n'
         (host / '.env').write_text(original_env)
@@ -87,6 +93,41 @@ class SingleBackendReleaseTest(unittest.TestCase):
         self.assertIn('mysql_preserved', events)
         self.assertEqual(state['revision'], state['new'])
         self.assertEqual((host / '.env').stat().st_mode & 0o777, 0o600)
+
+    def test_unapproved_destructive_plan_stops_before_apply_with_serving_backend_untouched(self):
+        result, state, host, original_env = self.deploy('unapproved_drop')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('backup', state['events'])
+        self.assertIn('plan', state['events'])
+        for mutation in ['apply', 'new_backend', 'rollback_backend']:
+            self.assertNotIn(mutation, state['events'])
+        self.assertIn('DROP TABLE `season_passes`;', result.stderr)
+        self.assertIn('Schema plan rejected before any change', result.stderr)
+        self.assertEqual((host / '.env').read_text(), original_env)
+        self.assertTrue(list((host / 'backups').glob('atlas-*-plan.sql')))
+
+    def test_reviewed_approval_lets_the_destructive_plan_through(self):
+        result, state, host, _ = self.deploy('approved_drop')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('[20261222-retire-season-passes.sql]', result.stdout)
+        self.assertEqual(state['revision'], state['new'])
+
+    def test_unapproved_or_unconverged_apply_never_replaces_the_backend(self):
+        for scenario in ['plan_changed', 'not_converged', 'schema_failure']:
+            with self.subTest(scenario=scenario):
+                result, state, _, _ = self.deploy(scenario)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('apply', state['events'])
+                self.assertNotIn('new_backend', state['events'])
+        result, *_ = self.deploy('plan_changed')
+        self.assertIn('changed between dry-run and apply', result.stderr)
+
+    def test_backup_name_carries_the_attempt_timestamp_so_retries_cannot_overwrite_it(self):
+        result, _, host, _ = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        backups = list((host / 'backups').glob('pre-deploy-' + 'b' * 40 + '-*.sql.gz'))
+        self.assertEqual(len(backups), 1)
+        self.assertRegex(backups[0].name, r'-\d{8}T\d{6}Z\.sql\.gz$')
 
     def test_recovers_disk_space_before_pull_and_cleans_after_successful_rollout(self):
         result, state, _, _ = self.deploy('disk_recovers')

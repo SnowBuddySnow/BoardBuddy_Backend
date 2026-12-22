@@ -86,3 +86,10 @@ def handle_storage(command, args, state, previous_id, finish, event):
     assert args == ['image', 'prune', '--force'], args
     event('dangling_cleanup')
     finish()
+
+
+def fake_atlas_plan(scenario):
+    """SQL the fake Atlas plans: additive by default, a drop for guard scenarios."""
+    if scenario in ['unapproved_drop', 'approved_drop']:
+        return ['CREATE TABLE `fake_new` (`id` bigint NOT NULL, PRIMARY KEY (`id`))', 'DROP TABLE `season_passes`']
+    return ['CREATE TABLE `fake_new` (`id` bigint NOT NULL, PRIMARY KEY (`id`))']
