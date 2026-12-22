@@ -269,7 +269,7 @@ class CrewAutoJoinServiceTest {
 
     private fun prepareLookup() {
         whenever(accounts.findForCrewJoin(1)).thenReturn(Optional.of(account))
-        whenever(crews.findById(11)).thenReturn(Optional.of(crew))
+        whenever(crews.findForInvitation(11)).thenReturn(Optional.of(crew))
     }
 
     private fun prepareJoin() {

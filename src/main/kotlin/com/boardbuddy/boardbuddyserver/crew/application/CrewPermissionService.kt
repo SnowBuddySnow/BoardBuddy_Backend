@@ -41,7 +41,7 @@ class CrewPermissionService(
         val requester = requireAccount(accountId)
         val crew = crewRepository.findById(crewId)
             .orElseThrow { ResourceNotFoundException("Crew not found") }
-        if (!requester.isPlatformAdmin && activeMembership(requester, crew).isEmpty) {
+        if (!requester.isPlatformAdmin && (crew.unmanaged || activeMembership(requester, crew).isEmpty)) {
             throw ForbiddenException("An active crew membership is required")
         }
         val canSeeContacts = requester.isPlatformAdmin || activeMembership(requester, crew).map { it.hasManagerAccess() }.orElse(false)

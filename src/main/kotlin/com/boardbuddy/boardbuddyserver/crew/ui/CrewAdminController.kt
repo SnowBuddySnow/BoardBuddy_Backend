@@ -70,6 +70,20 @@ class CrewAdminController(
             )
     }
 
+    @PostMapping("/unmanaged")
+    fun registerUnmanaged(
+        @CurrentAccount accountId: Long,
+        @Valid @RequestBody request: DirectoryRequest
+    ): ApiResponse<List<CrewResponse>> {
+        val created = crewAdminService.registerUnmanaged(accountId, request.crews.map {
+            CrewAdminService.DirectoryEntry(it.name, it.schoolId)
+        })
+        return ApiResponse.success(200, "Unmanaged crews registered", created.map { CrewResponse.from(it, null) })
+    }
+
+    data class DirectoryRequest(@field:Valid @field:Size(min = 1, max = 100) val crews: List<DirectoryEntry>)
+    data class DirectoryEntry(@field:NotBlank @field:Size(max = 50) val name: String, val schoolId: Long? = null)
+
     @PostMapping("/{crewId}/approval")
     fun reviewCrew(
         @CurrentAccount accountId: Long,
@@ -147,6 +161,7 @@ class CrewAdminController(
         val schoolId: Long?,
         val schoolName: String?,
         val status: CrewStatus,
+        val unmanaged: Boolean,
         val approvalStatus: CrewApprovalStatus,
         val requestedByAccountId: Long?,
         val requestedByName: String?,
@@ -176,6 +191,7 @@ class CrewAdminController(
                     schoolId = school?.id,
                     schoolName = school?.name,
                     status = crew.status,
+                    unmanaged = crew.unmanaged,
                     approvalStatus = crew.approvalStatus,
                     requestedByAccountId = crew.requestedBy?.id,
                     requestedByName = requester?.name,

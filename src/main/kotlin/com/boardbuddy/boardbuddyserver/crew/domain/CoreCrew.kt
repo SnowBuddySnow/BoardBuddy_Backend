@@ -77,6 +77,10 @@ class CoreCrew(
     @Column(name = "invite_link_auto_join_enabled", nullable = false)
     var inviteLinkAutoJoinEnabled: Boolean = false,
 
+    /** Only pre-registered crews use instant member admission until a developer assigns the captain. */
+    @Column(nullable = false)
+    var unmanaged: Boolean = false,
+
     /** 가입 신청 불가: crew search cannot request to join; invitation links still work. */
     @Column(name = "join_requests_closed", nullable = false)
     var joinRequestsClosed: Boolean = false,

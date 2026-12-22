@@ -88,6 +88,9 @@ class DeveloperOperationsService(
             }
             crew.name = normalized
         }
+        check(!crew.unmanaged || (autoJoin == null && verifiedAutoJoin == null && requestsClosed == null)) {
+            "Assign a captain before changing join policies"
+        }
         autoJoin?.let { crew.inviteLinkAutoJoinEnabled = it }
         verifiedAutoJoin?.let { crew.verifiedSchoolAutoJoinEnabled = it }
         requestsClosed?.let { crew.joinRequestsClosed = it }

@@ -92,9 +92,12 @@ class CrewService(
 
     @Transactional(readOnly = true)
     fun listMembers(accountId: Long, crewId: Long, managersOnly: Boolean): List<MemberView> {
-        requireCrewAccess(accountId, crewId)
+        val account = requireAccount(accountId)
+        val crew = requireCrew(crewId)
+        requireCrewAccess(account, crew)
+        if (crew.unmanaged && !account.isPlatformAdmin) throw ForbiddenException("크루 운영 시작 후 멤버를 볼 수 있어요.")
         var memberships = membershipRepository.findAllByCrewAndStatus(
-            requireCrew(crewId),
+            crew,
             CrewMembershipStatus.ACTIVE
         )
         if (managersOnly) {
@@ -155,7 +158,8 @@ class CrewService(
         val account = accountRepository.findForCrewJoin(accountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
         if (!account.isActive()) throw ForbiddenException("Complete your profile before applying")
-        val crew = requireCrew(crewId)
+        // Serialize instant admission with the first captain assignment.
+        val crew = crewRepository.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         if (!crew.isActive() || crew.approvalStatus != CrewApprovalStatus.APPROVED) {
             throw IllegalStateException("Crew is not active")
         }
@@ -166,7 +170,7 @@ class CrewService(
             throw IllegalStateException("Account already belongs to a crew")
         }
         val pending = applicationRepository.findAllByAccountAndCrewAndStatus(account, crew, MembershipApplicationStatus.PENDING)
-        if ((crew.inviteLinkAutoJoinEnabled || canAutomaticallyJoin(account, crew)) && pending.none { it.requiresOperatorApproval }) {
+        if ((crew.unmanaged || crew.inviteLinkAutoJoinEnabled || canAutomaticallyJoin(account, crew)) && pending.none { it.requiresOperatorApproval }) {
             val now = LocalDateTime.now(clock)
             val joinedMembership = CrewMembership(
                 account = account,
@@ -176,7 +180,7 @@ class CrewService(
                 joinedAt = now
             )
             membershipRepository.save(joinedMembership)
-            initialPasses.assign(joinedMembership, accountId)
+            if (!crew.unmanaged) initialPasses.assign(joinedMembership, accountId)
             if (pending.isEmpty()) {
                 applicationRepository.save(
                     MembershipApplication(account = account, crew = crew, status = MembershipApplicationStatus.PENDING)
@@ -332,7 +336,8 @@ class CrewService(
     }
 
     private fun updateManagerRole(accountId: Long, crewId: Long, targetAccountId: Long, role: CrewRole) {
-        crewRepository.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        val crew = crewRepository.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        check(!crew.unmanaged) { "먼저 크루장을 지정해 주세요." }
         if (!requireAccount(accountId).isPlatformAdmin) {
             requireCaptain(accountId, crewId)
         }
@@ -579,6 +584,7 @@ class CrewService(
         val schoolVerificationEnforcementEnabled: Boolean = false,
         val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
         val inviteLinkAutoJoinEnabled: Boolean = false,
+        val unmanaged: Boolean = false,
         val joinRequestsClosed: Boolean = false
     ) {
         companion object {
@@ -629,6 +635,7 @@ class CrewService(
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
                     configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
                     inviteLinkAutoJoinEnabled = crew.inviteLinkAutoJoinEnabled,
+                    unmanaged = crew.unmanaged,
                     joinRequestsClosed = crew.joinRequestsClosed
                 )
             }
@@ -727,6 +734,7 @@ class CrewService(
         val verifiedSchoolAutoJoinEnabled: Boolean,
         val schoolVerificationEnforcementEnabled: Boolean = false,
         val configuredSchoolVerificationRequired: Boolean = schoolVerificationRequired,
+        val unmanaged: Boolean = false,
         val joinRequestsClosed: Boolean = false
     ) {
         companion object {
@@ -743,6 +751,7 @@ class CrewService(
                     verifiedSchoolAutoJoinEnabled = crew.verifiedSchoolAutoJoinEnabled,
                     schoolVerificationEnforcementEnabled = schoolVerificationEnforcementEnabled,
                     configuredSchoolVerificationRequired = crew.isSchoolVerificationRequired(),
+                    unmanaged = crew.unmanaged,
                     joinRequestsClosed = crew.joinRequestsClosed
                 )
             }
