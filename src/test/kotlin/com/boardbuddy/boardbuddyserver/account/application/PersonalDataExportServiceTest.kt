@@ -8,6 +8,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.ProfileGender
 import com.boardbuddy.boardbuddyserver.account.domain.School
 import com.boardbuddy.boardbuddyserver.account.domain.UniversityVerificationStatus
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountConsentRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
@@ -72,6 +73,7 @@ class PersonalDataExportServiceTest {
     @Mock lateinit var managerActionLogRepository: ManagerActionLogRepository
     @Mock lateinit var notificationAccountTargetRepository: NotificationAccountTargetRepository
     @Mock lateinit var notificationReceiptRepository: NotificationReceiptRepository
+    @Mock lateinit var accountConsentRepository: AccountConsentRepository
 
     private val fixedClock = Clock.fixed(Instant.parse("2026-11-20T04:00:00Z"), ZoneOffset.UTC)
     private lateinit var service: PersonalDataExportService
@@ -102,7 +104,8 @@ class PersonalDataExportServiceTest {
             managerActionLogRepository,
             notificationAccountTargetRepository,
             notificationReceiptRepository,
-            fixedClock
+            fixedClock,
+            accountConsentRepository
         )
     }
 

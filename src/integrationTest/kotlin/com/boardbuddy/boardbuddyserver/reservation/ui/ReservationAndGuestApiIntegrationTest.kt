@@ -384,6 +384,19 @@ class ReservationAndGuestApiIntegrationTest {
         assertThat(memberPhones[once.id]).isNull()
         assertThat(memberPhones[silent.id]).isNull()
 
+        // Both choices are kept with their time and appear in the member's own data export.
+        fun export(account: Account) = objectMapper.readTree(mockMvc.perform(
+            get("/api/users/me/personal-data").header("Authorization", bearer(account))
+        ).andExpect(status().isOk).andReturn().response.contentAsString).path("data")
+        export(always).let {
+            assertThat(it.path("phoneSharingAlways").asBoolean()).isTrue()
+            assertThat(it.path("consentHistory").get(0).path("kind").stringValue()).isEqualTo("PHONE_SHARING_ALWAYS")
+        }
+        export(once).path("reservations").get(0).let {
+            assertThat(it.path("phoneShared").asBoolean()).isTrue()
+            assertThat(it.path("phoneSharedAt").isNull).isFalse()
+        }
+        assertThat(export(silent).path("reservations").get(0).path("phoneSharedAt").isNull).isTrue()
         // A canceled stay ends 이번만 동의, and leaving the crew ends 항상 동의.
         bookingRepository.findAll().first { it.participantAccount?.id == once.id }.let {
             it.status = ReservationStatus.CANCELED

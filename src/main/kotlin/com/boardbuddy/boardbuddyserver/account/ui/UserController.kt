@@ -7,6 +7,7 @@ import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.application.PersonalDataExportService
 import com.boardbuddy.boardbuddyserver.account.application.AccountDeletionService
+import com.boardbuddy.boardbuddyserver.account.application.AccountService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
@@ -19,6 +20,8 @@ import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipReposit
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationBooking
 import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.ReservationBookingRepository
+import jakarta.validation.Valid
+import jakarta.validation.constraints.Pattern
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -38,7 +41,8 @@ class UserController(
     private val membershipRepository: CrewMembershipRepository,
     private val bookingRepository: ReservationBookingRepository,
     private val personalDataExportService: PersonalDataExportService,
-    private val accountDeletionService: AccountDeletionService
+    private val accountDeletionService: AccountDeletionService,
+    private val accountService: AccountService
 ) {
 
     @GetMapping("/me")
@@ -76,18 +80,20 @@ class UserController(
 
     /** 전화번호 제공: 항상 동의 (true) or ask each time I book (false). */
     @PutMapping("/me/phone-sharing")
-    @Transactional
     fun updatePhoneSharing(
         @CurrentAccount accountId: Long,
-        @RequestBody request: PhoneSharingRequest
-    ): ApiResponse<PhoneSharingRequest> {
-        val profile = profileRepository.findByAccount(requireAccount(accountId))
-            .orElseThrow { ResourceNotFoundException("Profile not found") }
-        profile.phoneSharingAlways = request.always
-        return ApiResponse.success(200, "Phone sharing updated", PhoneSharingRequest(profile.phoneSharingAlways))
+        @Valid @RequestBody request: PhoneSharingRequest
+    ): ApiResponse<PhoneSharingView> {
+        val always = accountService.updatePhoneSharing(accountId, request.always, request.version)
+        return ApiResponse.success(200, "Phone sharing updated", PhoneSharingView(always))
     }
 
-    data class PhoneSharingRequest(val always: Boolean = false)
+    data class PhoneSharingRequest(
+        val always: Boolean = false,
+        @field:Pattern(regexp = "\\d{4}-\\d{2}-\\d{2}") val version: String? = null
+    )
+
+    data class PhoneSharingView(val always: Boolean)
 
     @DeleteMapping("/me")
     fun deleteMe(@CurrentAccount accountId: Long): ApiResponse<Void?> {

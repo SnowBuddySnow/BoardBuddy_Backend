@@ -96,6 +96,10 @@ class ReservationBooking(
     @Column(name = "phone_shared", nullable = false)
     var phoneShared: Boolean = false,
 
+    /** When 이번만 동의 was given; null if it never was, or on stays from before this was kept. */
+    @Column(name = "phone_shared_at")
+    var phoneSharedAt: LocalDateTime? = null,
+
     @Column(name = "waitlist_position")
     var waitlistPosition: Int? = null,
 

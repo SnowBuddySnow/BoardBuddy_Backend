@@ -2,6 +2,8 @@ package com.boardbuddy.boardbuddyserver.account.ui
 
 import com.boardbuddy.boardbuddyserver.account.application.AccountProfileCommand
 import com.boardbuddy.boardbuddyserver.account.application.AccountService
+import com.boardbuddy.boardbuddyserver.account.application.SignupConsent
+import com.boardbuddy.boardbuddyserver.account.domain.AccountConsentKind
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationResult
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
@@ -66,7 +68,8 @@ class AccountController(
                 request.gender,
                 request.phoneNumber,
                 request.schoolEmailChallengeId,
-                request.nonMemberConversionToken
+                request.nonMemberConversionToken,
+                request.consents.orEmpty().map { SignupConsent(it.kind, it.version) }
             )
         )
 
@@ -229,7 +232,13 @@ class AccountController(
         @field:NotNull val gender: ProfileGender,
         @field:NotBlank @field:Size(max = 20) val phoneNumber: String,
         @field:Size(max = 36) val schoolEmailChallengeId: String? = null,
-        @field:Size(max = 64) val nonMemberConversionToken: String? = null
+        @field:Size(max = 64) val nonMemberConversionToken: String? = null,
+        @field:Size(max = 10) val consents: List<@Valid ConsentRequest>? = null
+    )
+
+    data class ConsentRequest(
+        val kind: AccountConsentKind,
+        @field:Pattern(regexp = "\\d{4}-\\d{2}-\\d{2}") val version: String? = null
     )
 
     data class ProfileTypeRequest(

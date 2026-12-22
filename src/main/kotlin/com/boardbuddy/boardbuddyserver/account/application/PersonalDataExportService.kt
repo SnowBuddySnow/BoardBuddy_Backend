@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountConsentRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.PhoneVerificationChallengeRepository
@@ -54,7 +55,8 @@ class PersonalDataExportService(
     private val managerActionLogRepository: ManagerActionLogRepository,
     private val notificationAccountTargetRepository: NotificationAccountTargetRepository,
     private val notificationReceiptRepository: NotificationReceiptRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val accountConsentRepository: AccountConsentRepository
 ) {
 
     @Transactional(readOnly = true)
@@ -127,6 +129,10 @@ class PersonalDataExportService(
                         it.updatedAt
                     )
                 },
+            phoneSharingAlways = profile?.phoneSharingAlways == true,
+            consentHistory = accountConsentRepository.findAllByAccountIdOrderByIdAsc(accountId).map {
+                AccountConsentData(it.kind.name, it.agreed, it.documentVersion, it.recordedAt)
+            },
             crewMemberships = membershipRepository.findAllByAccountIdOrderByCreatedAtAsc(accountId).map {
                 CrewMembershipData(
                     it.crew.publicCode ?: "",
@@ -182,7 +188,9 @@ class PersonalDataExportService(
                         it.promotedAt,
                         it.canceledAt,
                         it.createdAt,
-                        it.updatedAt
+                        it.updatedAt,
+                        it.phoneShared,
+                        it.phoneSharedAt
                     )
                 }
             },
@@ -332,6 +340,8 @@ class PersonalDataExportService(
         val verifiedPhone: VerifiedPhoneData?,
         val phoneVerificationHistory: List<PhoneVerificationData>,
         val schoolEmailVerificationHistory: List<SchoolEmailVerificationData>,
+        val phoneSharingAlways: Boolean,
+        val consentHistory: List<AccountConsentData>,
         val crewMemberships: List<CrewMembershipData>,
         val crewApplications: List<CrewApplicationData>,
         val crewEventManagerAssignments: List<CrewEventManagerAssignmentData>,
@@ -349,6 +359,7 @@ class PersonalDataExportService(
 
     data class AccountData(val accountId: Long?, val accountCode: String, val status: String, val userType: String, val universityVerificationStatus: String, val platformAdmin: Boolean, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class ProfileData(val displayName: String, val email: String?, val schoolCode: String?, val schoolName: String?, val studentNumber: String?, val gender: String, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
+    data class AccountConsentData(val kind: String, val agreed: Boolean, val documentVersion: String?, val recordedAt: LocalDateTime)
     data class SocialIdentityData(val provider: String, val providerUserId: String, val email: String?, val profileImageUrl: String?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class VerifiedPhoneData(val phoneNumber: String, val verifiedAt: LocalDateTime, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class PhoneVerificationData(val phoneNumber: String, val failedAttempts: Int, val expiresAt: LocalDateTime, val verifiedAt: LocalDateTime?, val consumedAt: LocalDateTime?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
@@ -356,7 +367,7 @@ class PersonalDataExportService(
     data class CrewMembershipData(val crewCode: String, val crewName: String, val role: String, val managerAccess: Boolean, val status: String, val joinedAt: LocalDateTime, val leftAt: LocalDateTime?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class CrewApplicationData(val applicationCode: String, val crewCode: String, val crewName: String, val status: String, val processedAt: LocalDateTime?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class CrewEventManagerAssignmentData(val crewCode: String, val crewName: String, val createdAt: LocalDateTime?)
-    data class ReservationData(val reservationCode: String, val crewCode: String, val crewName: String, val date: String, val status: String, val paymentStatus: String?, val managerMemo: String?, val teachingRequested: Boolean, val waitlistPosition: Int?, val confirmedAt: LocalDateTime?, val waitingAt: LocalDateTime?, val promotedAt: LocalDateTime?, val canceledAt: LocalDateTime?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
+    data class ReservationData(val reservationCode: String, val crewCode: String, val crewName: String, val date: String, val status: String, val paymentStatus: String?, val managerMemo: String?, val teachingRequested: Boolean, val waitlistPosition: Int?, val confirmedAt: LocalDateTime?, val waitingAt: LocalDateTime?, val promotedAt: LocalDateTime?, val canceledAt: LocalDateTime?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?, val phoneShared: Boolean, val phoneSharedAt: LocalDateTime?)
     data class EventParticipationData(val participantCode: String, val eventCode: String, val eventTitle: String, val status: String, val paymentStatus: String?, val managerMemo: String?, val joinedAt: LocalDateTime, val cancelledAt: LocalDateTime?, val consentDueAt: LocalDateTime?, val consentCompletedAt: LocalDateTime?, val cancellationReason: String?, val consentResponses: List<ConsentResponseData>, val consentDrafts: List<ConsentDraftData>, val attendance: AttendanceData?, val createdAt: LocalDateTime?, val updatedAt: LocalDateTime?)
     data class ConsentResponseData(val consentItemId: Long?, val title: String, val agreed: Boolean?, val responseText: String?, val documentVersion: Int, val contentHash: String, val respondedAt: LocalDateTime, val ipAddress: String?, val userAgent: String?)
     data class ConsentDraftData(val consentItemId: Long?, val title: String, val agreed: Boolean?, val responseText: String?, val documentVersion: Int, val contentHash: String, val updatedAt: LocalDateTime?)
