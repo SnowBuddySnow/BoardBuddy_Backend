@@ -137,7 +137,7 @@ class SchoolEmailVerificationService(
 
     @Transactional(noRollbackFor = [InvalidSchoolEmailVerificationCodeException::class])
     fun confirmCode(accountId: Long, challengeId: String, code: String?): VerificationResult {
-        val challenge = challengeRepository.findById(challengeId)
+        val challenge = challengeRepository.lockById(challengeId)
             .orElseThrow { IllegalArgumentException("School email verification challenge not found") }
         if (challenge.account.id != accountId) {
             throw IllegalStateException("School email verification challenge belongs to another account")

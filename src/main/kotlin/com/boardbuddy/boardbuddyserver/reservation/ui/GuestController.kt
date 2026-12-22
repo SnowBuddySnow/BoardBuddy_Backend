@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.ui
 
+import com.boardbuddy.boardbuddyserver.account.application.InvalidPhoneVerificationCodeException
 import com.boardbuddy.boardbuddyserver.account.application.SignupPolicyService
 import com.boardbuddy.boardbuddyserver.account.application.PhoneVerificationService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
@@ -76,7 +77,7 @@ class GuestController(
     }
 
     @PostMapping("/phone-verifications/{challengeId}/confirm")
-    @Transactional
+    @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
     fun confirmPhoneVerification(
         @CurrentAccount accountId: Long,
         @PathVariable challengeId: String,
@@ -91,7 +92,7 @@ class GuestController(
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Transactional
+    @Transactional(noRollbackFor = [InvalidPhoneVerificationCodeException::class])
     fun register(
         @CurrentAccount accountId: Long,
         @RequestBody body: GuestRequest
