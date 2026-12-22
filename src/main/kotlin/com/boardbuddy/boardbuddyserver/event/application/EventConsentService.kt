@@ -15,6 +15,8 @@ import com.boardbuddy.boardbuddyserver.event.domain.EventParticipantConsentDraft
 import com.boardbuddy.boardbuddyserver.event.domain.ManagerActionLog
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberConsentRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentDraftRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventGuestApplicationRepository
@@ -53,7 +55,9 @@ class EventConsentService(
     private val organizerGroupService: OrganizerGroupService,
     private val collaboration: EventCrewCollaborationService,
     private val xlsxWriter: SimpleXlsxWriter,
-    private val guests: EventGuestApplicationRepository
+    private val guests: EventGuestApplicationRepository,
+    private val nonMemberParticipants: EventNonMemberParticipantRepository,
+    private val nonMemberConsents: EventNonMemberConsentRepository
 ) {
 
     companion object {
@@ -183,6 +187,7 @@ class EventConsentService(
 
     private fun configurationLocked(eventId: Long): Boolean =
         participantRepository.existsByEventId(eventId) || guests.existsByEventId(eventId) ||
+            nonMemberParticipants.existsByEventId(eventId) ||
             participantConsentRepository.existsByConsentItemEventId(eventId)
 
     @Transactional(readOnly = true)
@@ -230,6 +235,11 @@ class EventConsentService(
         val safeCommands = commands ?: emptyList()
         val seenItemIds = mutableSetOf<Long>()
         val drafts = mutableListOf<EventParticipantConsentDraft>()
+        // The page autosaves while the member types, so a health answer can arrive before the separate
+        // consent is ticked. It is not stored until the same draft carries that consent.
+        val sensitiveConsentGiven = safeCommands.any { command ->
+            command.agreed == true && itemsById[command.consentItemId]?.let(ConsentAnswerPrivacy::isSensitiveConsent) == true
+        }
         for (command in safeCommands) {
             val item = if (command.consentItemId == null) null else itemsById[command.consentItemId]
             if (item == null || !seenItemIds.add(item.id!!)) {
@@ -237,7 +247,8 @@ class EventConsentService(
             }
             validateCurrentDocument(item, command)
             validateDraftResponse(item, command)
-            if (!isEmptyDraft(item, command)) {
+            val withheld = !sensitiveConsentGiven && ConsentAnswerPrivacy.needsSensitiveConsent(item)
+            if (!withheld && !isEmptyDraft(item, command)) {
                 drafts.add(
                     EventParticipantConsentDraft(
                         participant = participant,
@@ -502,7 +513,7 @@ class EventConsentService(
                 responseType = item.responseType,
                 required = item.required,
                 displayOrder = item.displayOrder,
-                privacyLevel = privacyLevel(item)
+                privacyLevel = ConsentAnswerPrivacy.level(item)
             )
         }
         val responseItemsById = responseItems.associateBy { it.id }
@@ -511,7 +522,10 @@ class EventConsentService(
             val answers = responsesByParticipantId.getOrDefault(participant.id!!, emptyList())
                 .map { response ->
                     managerAnswer(
-                        response,
+                        response.consentItem.id!!,
+                        response.agreed,
+                        response.responseText,
+                        response.respondedAt,
                         responseItemsById[response.consentItem.id],
                         revealPrivateValues
                     )
@@ -522,7 +536,33 @@ class EventConsentService(
                 displayName = profile?.displayName ?: "이름 없음",
                 status = participant.status,
                 consentCompletedAt = participant.consentCompletedAt,
-                answers = answers
+                answers = answers,
+                participantKey = "M-${participant.id}"
+            )
+        }
+        // Converted non-members are already listed as members with their copied answers.
+        val nonMembers = nonMemberParticipants.findByEventIdAndConvertedParticipantIsNullOrderByJoinedAtAsc(event.id!!)
+        val nonMemberAnswers = if (nonMembers.isEmpty()) emptyMap() else {
+            nonMemberConsents.findByParticipantIdIn(nonMembers.mapNotNull { it.id }).groupBy { it.participant.id!! }
+        }
+        val nonMemberRows = nonMembers.map { nonMember ->
+            ManagerResponseParticipant(
+                participantId = nonMember.id!!,
+                accountId = null,
+                displayName = "${nonMember.nonMember.name ?: "보관 기간 종료"} (비회원)",
+                status = nonMember.status,
+                consentCompletedAt = nonMember.joinedAt,
+                answers = nonMemberAnswers[nonMember.id].orEmpty().map { response ->
+                    managerAnswer(
+                        response.consentItem.id!!,
+                        response.agreed,
+                        response.responseText,
+                        response.respondedAt,
+                        responseItemsById[response.consentItem.id],
+                        revealPrivateValues
+                    )
+                },
+                participantKey = "NM-${nonMember.publicCode}"
             )
         }
         val canManageSensitive = canManageSensitiveData(account, event)
@@ -530,7 +570,7 @@ class EventConsentService(
             eventId = event.id!!,
             eventTitle = event.title,
             items = responseItems,
-            participants = responseParticipants,
+            participants = responseParticipants + nonMemberRows,
             canRevealSensitive = canManageSensitive,
             canExport = canManageSensitive,
             privateValuesRevealed = revealPrivateValues
@@ -538,57 +578,29 @@ class EventConsentService(
     }
 
     private fun managerAnswer(
-        response: EventParticipantConsent,
+        consentItemId: Long,
+        agreed: Boolean?,
+        originalText: String?,
+        respondedAt: LocalDateTime?,
         item: ManagerResponseItem?,
         revealPrivateValues: Boolean
     ): ManagerResponseAnswer {
         val privacyLevel = item?.privacyLevel ?: PrivacyLevel.GENERAL
         val masked = !revealPrivateValues &&
             privacyLevel != PrivacyLevel.GENERAL &&
-            response.responseText != null
+            originalText != null
         val responseText = if (masked) {
-            maskResponseText(item!!.responseType, privacyLevel, response.responseText!!)
+            ConsentAnswerPrivacy.mask(item!!.responseType, privacyLevel, originalText!!)
         } else {
-            response.responseText
+            originalText
         }
         return ManagerResponseAnswer(
-            consentItemId = response.consentItem.id!!,
-            agreed = response.agreed,
+            consentItemId = consentItemId,
+            agreed = agreed,
             responseText = responseText,
             masked = masked,
-            respondedAt = response.respondedAt
+            respondedAt = respondedAt
         )
-    }
-
-    private fun privacyLevel(item: EventConsentItem): PrivacyLevel {
-        if (item.category == ConsentCategory.SENSITIVE_INFORMATION ||
-            item.category == ConsentCategory.MEDICATION_INFORMATION ||
-            item.category == ConsentCategory.DIETARY_ACCESSIBILITY
-        ) {
-            return PrivacyLevel.SENSITIVE
-        }
-        if (item.responseType == ConsentResponseType.PHONE ||
-            item.responseType == ConsentResponseType.EMAIL ||
-            item.category == ConsentCategory.EMERGENCY_CONTACT
-        ) {
-            return PrivacyLevel.PERSONAL
-        }
-        return PrivacyLevel.GENERAL
-    }
-
-    private fun maskResponseText(responseType: ConsentResponseType, privacyLevel: PrivacyLevel, value: String): String? {
-        if (privacyLevel == PrivacyLevel.SENSITIVE) {
-            return null
-        }
-        if (responseType == ConsentResponseType.EMAIL) {
-            val separator = value.indexOf('@')
-            return if (separator > 0) value.substring(0, 1) + "•••" + value.substring(separator) else "••••"
-        }
-        if (responseType == ConsentResponseType.PHONE) {
-            val digits = value.replace(Regex("\\D"), "")
-            return if (digits.length >= 4) "•••-••••-" + digits.substring(digits.length - 4) else "••••"
-        }
-        return "••••"
     }
 
     private fun exportAnswer(item: ManagerResponseItem, answer: ManagerResponseAnswer?): String {
@@ -951,11 +963,13 @@ class EventConsentService(
 
     data class ManagerResponseParticipant(
         val participantId: Long,
-        val accountId: Long,
+        /** Null for a non-member; [participantId] is unique only within members or non-members. */
+        val accountId: Long?,
         val displayName: String,
         val status: ParticipantStatus,
         val consentCompletedAt: LocalDateTime?,
-        val answers: List<ManagerResponseAnswer>
+        val answers: List<ManagerResponseAnswer>,
+        val participantKey: String
     )
 
     data class ManagerResponseSheet(

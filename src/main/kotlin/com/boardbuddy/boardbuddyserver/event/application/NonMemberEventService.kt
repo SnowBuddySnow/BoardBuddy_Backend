@@ -406,7 +406,7 @@ class NonMemberEventService(
         val memberRows = members.map { p ->
             val profile = profilesByAccountId[p.account.id]
             val consents = memberConsentsByParticipantId[p.id].orEmpty().map { c ->
-                ConsentSummary(c.consentItem.id!!, c.consentItem.title, c.agreed, c.responseText)
+                ConsentAnswerPrivacy.rosterSummary(c.consentItem, c.agreed, c.responseText)
             }
             UnifiedRosterItem(
                 participantType = "MEMBER",
@@ -432,7 +432,7 @@ class NonMemberEventService(
 
         val nonMemberRows = nonMembers.map { nm ->
             val consents = nonMemberConsentsByParticipantId[nm.id].orEmpty().map { c ->
-                ConsentSummary(c.consentItem.id!!, c.consentItem.title, c.agreed, c.responseText)
+                ConsentAnswerPrivacy.rosterSummary(c.consentItem, c.agreed, c.responseText)
             }
             UnifiedRosterItem(
                 participantType = "NON_MEMBER",
@@ -646,10 +646,7 @@ class NonMemberEventService(
                     (response.contentHash != null && response.contentHash != item.contentHash))) {
                 throw ResponseStatusException(HttpStatus.CONFLICT, "Event consent changed; reload and review the current questions")
             }
-            if (item.responseType == ConsentResponseType.INFORMATION) {
-                if (response != null) result.add(item to response)
-                continue
-            }
+            if (item.responseType == ConsentResponseType.INFORMATION) continue
             if (item.required) {
                 requireNotNull(response) { "Required event question is missing: ${item.title}" }
                 if (item.responseType == ConsentResponseType.CHECKBOX) {
@@ -663,7 +660,17 @@ class NonMemberEventService(
                 if (hasValue) result.add(item to response)
             }
         }
-        return result
+        // Same rule as members: health answers need the separate sensitive-information consent.
+        // An untouched health checkbox arrives as false and says nothing about the applicant.
+        val answersSensitive = result.any { (item, response) ->
+            ConsentAnswerPrivacy.needsSensitiveConsent(item) &&
+                (response.agreed == true || !response.responseText.isNullOrBlank())
+        }
+        val consented = result.any { (item, response) ->
+            ConsentAnswerPrivacy.isSensitiveConsent(item) && response.agreed == true
+        }
+        require(!answersSensitive || consented) { ConsentAnswerPrivacy.SENSITIVE_CONSENT_REQUIRED }
+        return if (consented) result else result.filterNot { (item, _) -> ConsentAnswerPrivacy.needsSensitiveConsent(item) }
     }
 
     private fun findPublicEvent(eventCode: String): Event {
@@ -721,7 +728,7 @@ class NonMemberEventService(
 
     private fun toNonMemberRosterItem(nm: EventNonMemberParticipant, event: Event): UnifiedRosterItem {
         val consents = nonMemberConsents.findByParticipantIdOrderByConsentItemDisplayOrderAscConsentItemIdAsc(nm.id!!)
-            .map { ConsentSummary(it.consentItem.id!!, it.consentItem.title, it.agreed, it.responseText) }
+            .map { ConsentAnswerPrivacy.rosterSummary(it.consentItem, it.agreed, it.responseText) }
         return UnifiedRosterItem(
             participantType = "NON_MEMBER",
             participantKey = "NM-${nm.publicCode}",
@@ -898,7 +905,9 @@ class NonMemberEventService(
         val consentItemId: Long,
         val title: String,
         val agreed: Boolean?,
-        val responseText: String?
+        val responseText: String?,
+        /** A private answer hidden from the roster; the original is only in the response sheet. */
+        val masked: Boolean = false
     )
 
     data class ChatAccessView(
