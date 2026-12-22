@@ -138,8 +138,8 @@ for the successful run, credential scope and rotation deadlines.
 | `DO_DROPLET_ID` | `580147022` |
 | `DO_DROPLET_NAME` | `boardbuddy-stg` |
 | `DO_REGION` | `sgp1` |
-| `DO_DROPLET_SIZE` | `s-1vcpu-1gb` *(last verified live value; approved cutover target: `s-1vcpu-2gb` — update only during authorized cutover)* |
-| `DO_RESIZE_DISK` | *(optional; defaults to `true`; set `false` on `staging` for compute-only 25 GB resize)* |
+| `DO_DROPLET_SIZE` | `s-1vcpu-2gb` *(verified live 2026-12-22; compute-only resize from `s-1vcpu-1gb`)* |
+| `DO_RESIZE_DISK` | `false` *(verified live 2026-12-22 on `staging`; optional, defaults to `true` for `production`)* |
 | `DO_DROPLET_IMAGE` | `ubuntu-24-04-x64` |
 | `DO_VPC_UUID` | `48c16264-839e-466d-8321-6db37edb812c` |
 | `DO_IPV6_ENABLED` | `false` |

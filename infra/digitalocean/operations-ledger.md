@@ -40,7 +40,7 @@ the subsequent verified deployment. Earlier entries retain their historical stat
 
 | Asset | Verified identity / location | Management boundary |
 | --- | --- | --- |
-| Staging compute | `boardbuddy-stg`, Droplet `580147022`, `sgp1`, `s-1vcpu-1gb`, 25 GB; public `152.42.195.70`, private `10.104.0.2`, IPv6 disabled | Terraform manages this existing Droplet, not a replacement. |
+| Staging compute | `boardbuddy-stg`, Droplet `580147022`, `sgp1`, `s-1vcpu-2gb`, 25 GB (`resize_disk = false`, verified 2026-12-22); public `152.42.195.70`, private `10.104.0.2`, IPv6 disabled | Terraform manages this existing Droplet, not a replacement. |
 | Production compute | `boardbuddy-prod`, Droplet `596061416`, `sgp1`, `s-2vcpu-4gb`, 80 GB; public `206.189.93.103`, private `10.104.0.3`, IPv6 enabled | Separate Terraform backend; do not copy staging sizing or IPv6 settings. |
 | Shared network | VPC `48c16264-839e-466d-8321-6db37edb812c`; project `b84a8128-3281-4317-bc21-2cf71e2e28c3` | Inventoried, not managed as Terraform resources by this root. |
 | Shared firewall | `Default-NoTailscale`, `7540b32e-4dc5-43de-b248-725900713ce9` | Still outside Terraform. Allows TCP 22/80/443 from all IPv4/IPv6; broad outbound TCP/UDP/ICMP. Not changed by adoption. |
@@ -901,6 +901,33 @@ service identity. An approval for one phase did not authorize later applies, sec
      (exit code 0) hosted manual plan**, then append a verified completion entry updating the
      live-state table.
 
+### 22. Verified staging 2 GB compute-only resize (`resize_disk = false`) — 2026-12-22, Asia/Seoul
+
+- **Entry ID / date:** 2026-12-22 02:04–02:09 Asia/Seoul (provider/GitHub UTC: `2026-12-21T17:04:33Z`–`2026-12-21T17:08:47Z`).
+- **Actor:** agent via authorized owner CLI (`gh`, `ssh`, local verified `terraform v1.12.2`, `age`).
+- **Approval:** owner explicitly authorized compute-only staging resize without 50 GB disk expansion (`"50g 빼고 진행해"`) on 2026-12-22 following Context `#1` decision `PVTI_lADODtAIjs4Btl4OzhTc5GU`.
+- **Target and before:** `boardbuddy-stg` (`580147022`, `sgp1`), `s-1vcpu-1gb` (961 MiB total RAM, 116 MiB available, 1,169 MiB swap used, 24G/25G disk with 14G free), `boardbuddy-backend` and `boardbuddy-mysql` healthy.
+- **Action and after:**
+  1. Merged [PR #176](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/176) into `develop` at `2026-12-21T17:04:33Z` (merge SHA `b65e95e0cfe2d5d550f37c1e16d97118039eee98`, 12/12 PR CI checks green including `DigitalOcean Terraform CI`).
+  2. Took and verified pre-cutover backups:
+     - Off-host MySQL dump (`0600`): `/Users/jake/.do/stg-db-backups/boardbuddy-stg-20261221T170124Z.sql.gz` (`68,525` bytes, `80` tables, `gzip -t` + `Dump completed` marker verified).
+     - Pre-apply encrypted Terraform state (`0600`): `/Users/jake/.do/terraform-state-backups/boardbuddy-droplet-580147022-20261221T170135Z.tfstate.1p8EWRRd.age` (decrypted exact SHA-256 `7b977257d8db8f14f118a619a3a2330be475f4da88b38d5cdcf06237fb46a4d3` verified).
+  3. Updated GitHub `staging` Environment variables: `DO_DROPLET_SIZE=s-1vcpu-2gb`, `DO_RESIZE_DISK=false`.
+  4. Gracefully stopped `boardbuddy-backend` and `boardbuddy-mysql` (`docker compose stop && sync`, 0 running containers) prior to provider `PowerOff`.
+  5. Verified local saved plan summary (`update digitalocean_droplet.app`: `size: "s-1vcpu-1gb" -> "s-1vcpu-2gb"`, `resize_disk: true -> false`, 0 create/replace/destroy) and applied in place (`1m28s`, `Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`).
+  6. Started containers (`docker compose up -d`), verified post-apply encrypted state snapshot `/Users/jake/.do/terraform-state-backups/boardbuddy-droplet-580147022-20261221T170719Z.tfstate.da83USud.age` (decrypted exact SHA-256 `9e03e8d14a67de0023aa473731d2fc6fbdb7f0fdd5eb5c7732c444ad44bf969b` verified), local zero-drift plan (`exit 0`), and hosted zero-drift plan ([Run #50854036597](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/50854036597), `success` in 12s).
+  - **Unchanged boundaries:** `boardbuddy-prod`, production Terraform state/variables, public/private IPs (`152.42.195.70` / `10.104.0.2`), 25 GB root disk size, firewall, VPC, SSH keys, and application image/schema.
+- **Credential metadata:** reused existing operator DO token and encrypted R2 state bundle in memory only; no credentials created, rotated, printed, or committed.
+- **Verification:**
+  - DigitalOcean API: `boardbuddy-stg` `size=s-1vcpu-2gb`, `memory=2048MB`, `vcpus=1`, `disk=25GB`, `status=active`.
+  - Host `free -m`: `1967 MiB` total, **`506 MiB` available**, **`0 MiB` swap used** (clears Grafana Alloy `>= 256 MiB` gate).
+  - Host `df -h / /opt`: `24G` total, `10G` used, **`14G` available (44%)** (clears Grafana Alloy `/opt >= 2 GiB` gate).
+  - Docker & MySQL: `boardbuddy-mysql (healthy)`, `boardbuddy-backend (healthy)`, `80` tables intact.
+  - Public API: `GET https://api-stg.boardbuddy.kr/actuator/health` -> `200 {"groups":["liveness","readiness"],"status":"UP"}`; `GET https://api-stg.boardbuddy.kr/api/feature-flags` -> `200`.
+  - Drift checks: local follow-up plan `exit 0`; hosted `DigitalOcean Terraform Plan` [Run #50854036597](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/50854036597) `success`.
+- **Risk and rollback:** compute-only resize (`resize_disk = false`) kept the 25 GB root disk intact, so downsizing back to `s-1vcpu-1gb` remains reversible via compute-only resize; pre-resize MySQL dump and encrypted state archives are retained locally (`0600`) and should also be copied off-device.
+- **Follow-up:** upload the post-apply encrypted state snapshot off-device; Grafana Alloy installation on staging is now unblocked (`506 MiB` RAM / `14G` disk available) when authorized.
+
 ## Published change and verification index
 
 Merge timestamps below are GitHub UTC, not inferred from commit dates or chat clocks.
@@ -921,6 +948,7 @@ Merge timestamps below are GitHub UTC, not inferred from commit dates or chat cl
 | [Web #6](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/6), 2026-10-19 15:07:40Z | Readiness F02/F03/F04, fetch/bundle/loading fixes and 41 regressions; Preview verified October 20 KST | `9f684d9de96f6a15fba1906e8473a48c9d7a503d` |
 | [Backend #15](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/15), 2026-10-19 18:24:00Z | Verified readiness deployment/acceptance and remaining gates, docs only; no backend redeploy | `7adf2d2b320a971bf75fe487ae261225395808ab` |
 | [Web #7](https://github.com/SnowBuddySnow/BoardBuddy_Web/pull/7), 2026-10-19 23:07:28Z | Session recovery/race protections and 27 scenarios; exact Preview verified October 20 KST | `c1fa9afe9eaaa9eedf751bb41945711fc9fa5500` |
+| [Backend #176](https://github.com/SnowBuddySnow/BoardBuddy_Backend/pull/176), 2026-12-21 17:04:33Z | Staging compute-only resize (`s-1vcpu-2gb`, `resize_disk=false`), tests, CI, and cutover runbook to develop | `b65e95e0cfe2d5d550f37c1e16d97118039eee98` |
 
 - [Hosted staging plan 36875600425](https://github.com/SnowBuddySnow/BoardBuddy_Backend/actions/runs/36875600425):
   successful dispatch, `2026-10-01T14:20:45Z`, PR #6 merge revision, no infrastructure changes.
