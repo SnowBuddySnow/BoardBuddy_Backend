@@ -172,8 +172,11 @@ class NonMemberEventService(
         if (proof.normalizedPhoneNumber != normalizedPhone) {
             throw ForbiddenException("A fresh phone verification is required")
         }
-        require(command.privacyAccepted && command.privacyVersion == PRIVACY_VERSION) {
+        require(command.privacyAccepted && command.privacyVersion in PRIVACY_VERSIONS) {
             "Privacy consent is required"
+        }
+        require(command.privacyVersion < SEPARATE_PROVISION_VERSION || command.thirdPartyAccepted) {
+            "행사 운영진에게 개인정보를 제공하는 데 동의해 주세요."
         }
 
         val name = requiredText(command.name, "Name is required")
@@ -898,7 +901,8 @@ class NonMemberEventService(
         val privacyVersion: Int,
         val consentResponses: List<ConsentResponseInput>,
         val consentRevision: String? = null,
-        val admissionTicket: String? = null
+        val admissionTicket: String? = null,
+        val thirdPartyAccepted: Boolean = false
     )
 
     data class ConsentSummary(
@@ -980,7 +984,13 @@ class NonMemberEventService(
     )
 
     companion object {
-        const val PRIVACY_VERSION = 1
+        /**
+         * What the applicant agreed to, stored on the application with its time (joined_at):
+         * 1 = one checkbox for collection and use; 2 = collection and use, and provision to the event's
+         * managers, agreed to separately. Version 1 stays accepted for screens that are already open.
+         */
+        const val SEPARATE_PROVISION_VERSION = 2
+        val PRIVACY_VERSIONS = 1..SEPARATE_PROVISION_VERSION
         const val PROOF_TTL_SECONDS = 900L
         const val CONVERSION_TOKEN_TTL_SECONDS = 3600L
         private val BLOCKING_MEMBER_STATUSES = listOf(

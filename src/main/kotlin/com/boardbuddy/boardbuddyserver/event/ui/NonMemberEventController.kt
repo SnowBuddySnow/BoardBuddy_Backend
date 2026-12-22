@@ -74,6 +74,7 @@ class NonMemberEventController(
                     crewName = request.crewName,
                     privacyAccepted = request.privacyAccepted == true,
                     privacyVersion = request.privacyVersion ?: 1,
+                    thirdPartyAccepted = request.thirdPartyAccepted == true,
                     consentRevision = request.consentRevision,
                     admissionTicket = admissionTicket,
                     consentResponses = (request.consentResponses ?: emptyList()).map {
@@ -156,6 +157,7 @@ class NonMemberEventController(
         @field:NotBlank @field:Size(max = 120) val crewName: String,
         val privacyAccepted: Boolean? = false,
         val privacyVersion: Int? = 1,
+        val thirdPartyAccepted: Boolean? = false,
         @field:Size(max = 64) val consentRevision: String? = null,
         val consentResponses: List<@Valid ConsentResponseItem>? = emptyList()
     )

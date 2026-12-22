@@ -136,11 +136,30 @@ class SeasonGuestSelfBookingIntegrationTest {
         data("/api/public/season-guests/reservations/lookup", mapOf("bookingToken" to proof))
     }
 
+    @Test fun guestAgreesToProvisionSeparatelyAndPartnerCrewsAreNamed() {
+        val f = fixture()
+        val partner = crews.save(CoreCrew(name = "Partner " + sequence.incrementAndGet(), status = CrewStatus.ACTIVE, crewPinHash = "hash", crewPin = "1234"))
+        jdbc.update("UPDATE season_house_crews SET season_house_id=? WHERE crew_id=?", f.house.id, partner.id)
+        val preview = data("/api/public/guest-invitations/preview", mapOf("token" to f.token))
+        assertThat(preview.path("partnerCrewNames").size()).isEqualTo(1)
+        assertThat(preview.path("partnerCrewNames").get(0).stringValue()).isEqualTo(partner.name)
+
+        val otp = otp(f)
+        val v2 = confirm(f, otp) + ("privacyVersion" to 2)
+        request("/api/public/season-guests/phone/confirm", v2).andExpect(status().isBadRequest)
+        request("/api/public/season-guests/phone/confirm", v2 + mapOf("privacyVersion" to 3, "thirdPartyConsent" to true)).andExpect(status().isBadRequest)
+        data("/api/public/season-guests/phone/confirm", v2 + ("thirdPartyConsent" to true))
+        val invitation = invitationRows.findById(f.invitationId).orElseThrow()
+        assertThat(invitation.privacyVersion).isEqualTo(2)
+        assertThat(invitation.privacyAgreedAt).isNotNull()
+    }
+
     @Test fun anonymousGuestVerifiesSelectsDatesAndReplaysWithoutCreatingDuplicates() {
         val f = fixture()
         data("/api/public/guest-invitations/preview", mapOf("token" to f.token)).also {
             assertThat(it.path("crewName").stringValue()).isEqualTo(f.crew.name)
             assertThat(it.toString()).doesNotContain("phoneNumber", "guestId", "requestedByAccountId")
+            assertThat(it.path("partnerCrewNames").size()).isZero()
         }
         val otp = otp(f)
         request("/api/public/season-guests/phone/confirm", confirm(f, otp) + ("privacyConsent" to false)).andExpect(status().isBadRequest)

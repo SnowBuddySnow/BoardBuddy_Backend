@@ -66,6 +66,13 @@ class GuestInvitation(
     @Column(name = "booking_token_expires_at")
     var bookingTokenExpiresAt: LocalDateTime? = null,
 
+    /** The privacy consent the guest gave when verifying their phone; null before that and on older rows. */
+    @Column(name = "privacy_version")
+    var privacyVersion: Int? = null,
+
+    @Column(name = "privacy_agreed_at")
+    var privacyAgreedAt: LocalDateTime? = null,
+
     @Column(name = "revoked_at")
     var revokedAt: LocalDateTime? = null,
 

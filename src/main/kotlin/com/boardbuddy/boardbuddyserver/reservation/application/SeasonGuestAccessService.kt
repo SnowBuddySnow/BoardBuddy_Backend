@@ -59,8 +59,11 @@ class SeasonGuestAccessService(
             return Preview("EVENT", null, null, invitation.expiresAt)
         }
         requireSeason(invitation)
-        return Preview("SEASON", invitation.crew!!.name,
-            houses.requireActiveLinkForCrew(invitation.crew!!.id!!).guestPerNightFeeKrw, invitation.expiresAt)
+        val link = houses.requireActiveLinkForCrew(invitation.crew!!.id!!)
+        // Crews sharing the house see the guest's name on its calendar, so the consent names them too.
+        val partners = houses.activeLinksForHouse(link.seasonHouse.id!!)
+            .filter { it.crew.id != invitation.crew!!.id }.map { it.crew.name }
+        return Preview("SEASON", invitation.crew!!.name, link.guestPerNightFeeKrw, invitation.expiresAt, partners)
     }
 
     fun start(token: String, phoneNumber: String): PhoneVerificationService.ChallengeStarted {
@@ -82,8 +85,11 @@ class SeasonGuestAccessService(
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = [InvalidPhoneVerificationCodeException::class])
-    fun confirm(token: String, challengeId: String, code: String, name: String, privacyConsent: Boolean): Verified {
+    fun confirm(token: String, challengeId: String, code: String, name: String, privacyConsent: Boolean,
+        privacyVersion: Int = 1, thirdPartyConsent: Boolean = false): Verified {
         require(privacyConsent) { "게스트 예약을 위한 개인정보 수집·이용에 동의해 주세요." }
+        require(privacyVersion in PRIVACY_VERSIONS) { "개인정보 동의 내용이 바뀌었어요. 화면을 새로고침해 주세요." }
+        require(privacyVersion < SEPARATE_PROVISION_VERSION || thirdPartyConsent) { "시즌방 운영진에게 개인정보를 제공하는 데 동의해 주세요." }
         require(name.trim().isNotEmpty() && name.trim().length <= 50) { "이름을 확인해 주세요." }
         val invitation = link(token, lock = true)
         requireSeason(invitation)
@@ -103,6 +109,8 @@ class SeasonGuestAccessService(
         guest.phoneVerifiedAt = maxOf(guest.phoneVerifiedAt, verified.verifiedAt)
         invitation.verifiedGuest = guest
         invitation.usedAt = invitation.usedAt ?: now()
+        invitation.privacyVersion = privacyVersion
+        invitation.privacyAgreedAt = now()
         val proof = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         invitation.bookingTokenHash = digest(proof)
         invitation.bookingTokenExpiresAt = minOf(now().plusMinutes(30), invitation.expiresAt)
@@ -154,7 +162,14 @@ class SeasonGuestAccessService(
     private fun unavailable() = ResourceNotFoundException("게스트 초대 링크가 만료·회수되었거나 현재 예약할 수 없습니다.")
     private fun invalidSession() = ForbiddenException("인증 시간이 만료되었습니다. 초대 링크에서 다시 본인 인증해 주세요.")
     private fun digest(value: String) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray()))
-    data class Preview(val targetType: String, val crewName: String?, val perNightFeeKrw: Int?, val expiresAt: LocalDateTime)
+    data class Preview(val targetType: String, val crewName: String?, val perNightFeeKrw: Int?, val expiresAt: LocalDateTime,
+        val partnerCrewNames: List<String> = emptyList())
     data class Verified(val bookingToken: String, val name: String, val expiresAt: LocalDateTime)
-    companion object { private val TOKEN = Regex("[A-Za-z0-9_-]{43}") }
+    companion object {
+        private val TOKEN = Regex("[A-Za-z0-9_-]{43}")
+
+        /** 1 = one checkbox for everything; 2 = collection and use, and provision to the crews, agreed separately. */
+        const val SEPARATE_PROVISION_VERSION = 2
+        val PRIVACY_VERSIONS = 1..SEPARATE_PROVISION_VERSION
+    }
 }

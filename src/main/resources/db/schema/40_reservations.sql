@@ -26,6 +26,8 @@ CREATE TABLE `guest_invitations` (
   `verified_guest_id` bigint DEFAULT NULL,
   `booking_token_hash` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `booking_token_expires_at` datetime(6) DEFAULT NULL,
+  `privacy_version` int DEFAULT NULL,
+  `privacy_agreed_at` datetime(6) DEFAULT NULL,
   `revoked_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
