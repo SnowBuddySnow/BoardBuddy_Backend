@@ -383,5 +383,16 @@ class ReservationAndGuestApiIntegrationTest {
         assertThat(memberPhones[always.id]).isEqualTo("01033334444")
         assertThat(memberPhones[once.id]).isNull()
         assertThat(memberPhones[silent.id]).isNull()
+
+        // A canceled stay ends 이번만 동의, and leaving the crew ends 항상 동의.
+        bookingRepository.findAll().first { it.participantAccount?.id == once.id }.let {
+            it.status = ReservationStatus.CANCELED
+            bookingRepository.saveAndFlush(it)
+        }
+        membershipRepository.findAll().first { it.account.id == always.id }.let {
+            it.status = CrewMembershipStatus.LEFT
+            membershipRepository.saveAndFlush(it)
+        }
+        assertThat(phonesSeenBy(captain).values).containsOnlyNulls()
     }
 }

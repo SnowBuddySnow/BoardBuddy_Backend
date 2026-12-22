@@ -451,7 +451,8 @@ class ReservationBookingService(
             }.associate { (it.crew.id to it.account.id) to it.role.name }
         }
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
-        val phones = sharedPhones(view.reservations, viewerCrewId, canManage, participantProfiles)
+        val activeMembers = rolesByCrewAndAccount.keys.filter { it.first == viewerCrewId }.mapNotNull { it.second }.toSet()
+        val phones = sharedPhones(view.reservations, viewerCrewId, canManage, participantProfiles, activeMembers, reservationDate < now.toLocalDate())
         return view.copy(
             reservations = view.reservations.map { item ->
                 item.copy(
@@ -523,11 +524,17 @@ class ReservationBookingService(
         }
         val ids = days.flatMap { it.bookings }.mapNotNull { it.participantAccount?.id }.distinct()
         val participantProfiles = if (ids.isEmpty()) emptyMap() else profiles.findByAccountIdIn(ids).associateBy { it.accountId }
+        // 항상 동의 ends when the member leaves the crew, so past bookings of former members stay hidden.
+        val sharingIds = if (canManage) participantProfiles.values.filter { it.phoneSharingAlways }.mapNotNull { it.accountId } else emptyList()
+        val sharingMembers = if (sharingIds.isEmpty()) emptySet() else {
+            crewMembershipRepository.findAllByCrewIdAndAccountIdInAndStatus(crewId, sharingIds, CrewMembershipStatus.ACTIVE)
+                .mapNotNull { it.account.id }.toSet()
+        }
         val now = nowKst()
         return days.map { day ->
             val available = dayAvailability(house, day.reservationDate, now, day)
             val view = ReservationDayView.from(day, crewId, links, canManage, chargePayments, settlements, now.toLocalDate())
-            val phones = sharedPhones(view.reservations, crewId, canManage, participantProfiles)
+            val phones = sharedPhones(view.reservations, crewId, canManage, participantProfiles, sharingMembers, day.reservationDate < now.toLocalDate())
             view.copy(
                 bookable = available.bookable, opensAt = available.opensAt, unavailableReason = available.unavailableReason,
                 bookingMode = available.bookingMode,
@@ -552,7 +559,9 @@ class ReservationBookingService(
         items: List<ReservationDayView.ReservationBookingView>,
         viewerCrewId: Long,
         canManage: Boolean,
-        participantProfiles: Map<Long?, com.boardbuddy.boardbuddyserver.account.domain.AccountProfile>
+        participantProfiles: Map<Long?, com.boardbuddy.boardbuddyserver.account.domain.AccountProfile>,
+        activeMembers: Set<Long>,
+        nightPassed: Boolean
     ): Map<Long, String> {
         if (!canManage) return emptyMap()
         val sharing = items.filter { item ->
@@ -560,6 +569,9 @@ class ReservationBookingService(
                 StayPhoneSharing.visible(
                     phoneShared = item.phoneShared,
                     always = participantProfiles[item.participantAccountId]?.phoneSharingAlways == true,
+                    activeMember = item.participantAccountId in activeMembers,
+                    status = item.status,
+                    nightPassed = nightPassed,
                     stayCompleted = item.stayCompleted,
                     settlementStatus = item.settlementStatus,
                     settlementAmountKrw = item.settlementAmountKrw
