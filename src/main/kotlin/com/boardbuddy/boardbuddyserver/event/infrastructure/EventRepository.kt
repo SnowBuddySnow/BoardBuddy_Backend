@@ -37,9 +37,8 @@ interface EventRepository : JpaRepository<Event, Long> {
                      where invitation.event.id = coalesce(parent.id, event.id)
                        and invitation.crew = member.crew
                        and invitation.status = com.boardbuddy.boardbuddyserver.event.domain.EventCrewInvitationStatus.ACCEPTED))))
-           or (:dashboard = false and (
-               event.visibilityType in (com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.PUBLIC,
-                                        com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.LINK_ONLY)
+           or (:dashboard = false and event.status <> com.boardbuddy.boardbuddyserver.event.domain.EventStatus.DRAFT and (
+               event.visibilityType = com.boardbuddy.boardbuddyserver.event.domain.VisibilityType.PUBLIC
                or exists (select participant.id from EventParticipant participant
                           where participant.event = event and participant.account.id = :accountId
                             and participant.status in :visibleStatuses)

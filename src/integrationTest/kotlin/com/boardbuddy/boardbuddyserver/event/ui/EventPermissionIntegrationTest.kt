@@ -38,6 +38,7 @@ import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepo
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
 import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.hasItem
+import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.springframework.beans.factory.annotation.Autowired
@@ -339,12 +340,13 @@ class EventPermissionIntegrationTest {
 
         mockMvc.perform(get("/api/dashboard/events/page").header("Authorization", bearer(partnerColleague)))
             .andExpect(status().isOk).andExpect(jsonPath("$.data.items[*].id", hasItem(eventId.toInt())))
+        // Accepting the co-host invitation grants dashboard access, but does not publish either draft.
         mockMvc.perform(get("/api/events/page").header("Authorization", bearer(partnerMember)))
             .andExpect(status().isOk)
-            .andExpect(jsonPath("$.data.items[*].id", hasItem(eventId.toInt())))
-            .andExpect(jsonPath("$.data.items[*].id", hasItem(childId.toInt())))
+            .andExpect(jsonPath("$.data.items[*].id", not(hasItem(eventId.toInt()))))
+            .andExpect(jsonPath("$.data.items[*].id", not(hasItem(childId.toInt()))))
         mockMvc.perform(get("/api/events/$childId").header("Authorization", bearer(partnerMember)))
-            .andExpect(status().isOk).andExpect(jsonPath("$.data.hostCrewId").value(host.id!!.toInt()))
+            .andExpect(status().isNotFound)
         mockMvc.perform(get("/api/dashboard/events/$childId").header("Authorization", bearer(partnerColleague)))
             .andExpect(status().isOk)
         transactionTemplate.executeWithoutResult {
@@ -360,6 +362,14 @@ class EventPermissionIntegrationTest {
             .andExpect(status().isOk)
         mockMvc.perform(patch(console).header("Authorization", bearer(partnerColleague))
             .contentType(MediaType.APPLICATION_JSON).content("""{"status":"OPEN"}""")).andExpect(status().isOk)
+        mockMvc.perform(patch("/api/dashboard/events/$childId").header("Authorization", bearer(partnerColleague))
+            .contentType(MediaType.APPLICATION_JSON).content("""{"status":"OPEN"}""")).andExpect(status().isOk)
+        mockMvc.perform(get("/api/events/page").header("Authorization", bearer(partnerMember)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.items[*].id", hasItem(eventId.toInt())))
+            .andExpect(jsonPath("$.data.items[*].id", hasItem(childId.toInt())))
+        mockMvc.perform(get("/api/events/$childId").header("Authorization", bearer(partnerMember)))
+            .andExpect(status().isOk).andExpect(jsonPath("$.data.hostCrewId").value(host.id!!.toInt()))
         mockMvc.perform(get("/api/events/$eventId").header("Authorization", bearer(partnerMember)))
             .andExpect(status().isOk)
         mockMvc.perform(get(console).header("Authorization", bearer(partnerMember))).andExpect(status().isForbidden)

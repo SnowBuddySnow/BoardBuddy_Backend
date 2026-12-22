@@ -87,6 +87,7 @@ class EventService(
         if (canViewEventDashboard(user, event)) {
             return true
         }
+        if (event.status == EventStatus.DRAFT) return false
         if (participantRepository.existsByEventIdAndAccountIdAndStatusIn(
                 event.id!!,
                 user.id!!,
