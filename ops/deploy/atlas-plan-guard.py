@@ -35,6 +35,7 @@ _DROP_TABLE = re.compile(r'^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.*)$', re.IGNOREC
 _CREATE_TABLE = re.compile(r'^CREATE\s+TABLE\s', re.IGNORECASE)
 _CREATE_INDEX = re.compile(r'^CREATE\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s', re.IGNORECASE)
 _ADD_CHECK = re.compile(rf'^ADD\s+CONSTRAINT\s+({_IDENT})\s+CHECK\s*\(', re.IGNORECASE)
+_PARTITIONING = re.compile(r'\b(?:PARTITION|PARTITIONS|PARTITIONING)\b', re.IGNORECASE)
 _DROP_CHECK = re.compile(rf'^DROP\s+(?:CHECK|CONSTRAINT)\s+({_IDENT})$', re.IGNORECASE)
 
 
@@ -83,21 +84,38 @@ def _split_top_level(text, separator):
 
 
 def _strip_comments(text):
-    """Drop `-- ...` line comments that are outside quotes."""
-    lines = []
-    for line in text.splitlines():
-        quote, cut = None, None
-        for index, char in enumerate(line):
-            if quote:
-                if char == quote:
-                    quote = None
-            elif char in '\'"`':
-                quote = char
-            elif line.startswith('--', index) and (index + 2 == len(line) or line[index + 2] in ' \t'):
-                cut = index
-                break
-        lines.append(line if cut is None else line[:cut])
-    return '\n'.join(lines)
+    """Drop `-- ` line comments outside quotes; strings may span lines and use escapes."""
+    out, quote, index = [], None, 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            out.append(char)
+            if char == '\\' and quote != '`' and index + 1 < len(text):
+                out.append(text[index + 1])
+                index += 2
+                continue
+            if char == quote:
+                if index + 1 < len(text) and text[index + 1] == quote:
+                    out.append(quote)
+                    index += 2
+                    continue
+                quote = None
+        elif char in '\'"`':
+            quote = char
+            out.append(char)
+        elif text.startswith('--', index) and (index + 2 == len(text) or text[index + 2] in ' \t\r\n'):
+            while index < len(text) and text[index] != '\n':
+                index += 1
+            continue
+        else:
+            out.append(char)
+        index += 1
+    return ''.join(out)
+
+
+def _outside_quotes(text):
+    """Text with quoted literals and identifiers blanked, for keyword searches."""
+    return re.sub(r"'(?:[^'\\]|\\.|'')*'|\"(?:[^\"\\]|\\.|\"\")*\"|`(?:[^`]|``)*`", ' ', text)
 
 
 def normalize(text):
@@ -140,28 +158,33 @@ def operations(statement):
     sql = normalize(statement)
     if not sql:
         return []
-    if _CREATE_TABLE.match(sql) or _CREATE_INDEX.match(sql):
+    if len([part for part in _split_top_level(sql, ';') if part.strip()]) != 1:
+        raise GuardError(f'Expected exactly one SQL statement: {sql[:200]}')
+    if re.match(r'^(?:--|#|/\*)', sql):
+        raise GuardError(f'Comment syntax the guard does not strip: {sql[:200]}')
+    if (_CREATE_TABLE.match(sql) or _CREATE_INDEX.match(sql)) and not _PARTITIONING.search(_outside_quotes(sql)):
         return [(True, ('', sql), sql)]
     match = _ALTER_TABLE.match(sql)
     if match:
-        table = _unquote(match.group(1))
+        table, shown = _unquote(match.group(1)), normalize(match.group(1))
         clauses = [normalize(clause) for clause in _split_top_level(match.group(2), ',')]
         if not all(clauses):
             raise GuardError(f'Empty ALTER TABLE clause in: {sql[:200]}')
-        added_checks = {_unquote(m.group(1)) for m in map(_ADD_CHECK.match, clauses) if m}
+        added_checks = {_unquote(m.group(1)).lower() for m in map(_ADD_CHECK.match, clauses) if m}
         result = []
         for clause in clauses:
             drop_check = _DROP_CHECK.match(clause)
-            safe = (clause.upper().startswith('ADD ') and not clause.upper().startswith('ADD PARTITION')) or \
-                bool(drop_check and _unquote(drop_check.group(1)) in added_checks)
-            result.append((safe, (table, clause), f'ALTER TABLE `{table}` {clause}'))
+            additive = clause.upper().startswith('ADD ') and not _PARTITIONING.search(_outside_quotes(clause))
+            safe = additive or bool(drop_check and _unquote(drop_check.group(1)).lower() in added_checks)
+            result.append((safe, (table, clause), f'ALTER TABLE {shown} {clause}'))
         return result
     match = _DROP_TABLE.match(sql)
     if match:
-        tables = [normalize(name) for name in _split_top_level(match.group(1), ',')]
+        names = re.sub(r'\s+(?:RESTRICT|CASCADE)$', '', match.group(1), flags=re.IGNORECASE)
+        tables = [normalize(name) for name in _split_top_level(names, ',')]
         if not tables or not all(re.fullmatch(_QUALIFIED, name) for name in tables):
             raise GuardError(f'Unrecognized DROP TABLE statement: {sql[:200]}')
-        return [(False, (_unquote(name), 'DROP TABLE'), f'DROP TABLE `{_unquote(name)}`') for name in tables]
+        return [(False, (_unquote(name), 'DROP TABLE'), f'DROP TABLE {name}') for name in tables]
     # Unknown statement types are never safe; approve them verbatim.
     return [(False, ('', sql), sql)]
 
@@ -184,7 +207,8 @@ def load_changes(path):
     if unknown:
         raise GuardError(f'Unexpected Atlas JSON keys in {path}: {sorted(unknown)}')
     for key in ['Applied', 'Pending']:
-        value = data.get(key) or []
+        value = data.get(key)
+        value = [] if value is None else value
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise GuardError(f'Atlas JSON field {key} in {path} is not a list of SQL strings')
     return data
@@ -194,8 +218,8 @@ def load_approvals(directory):
     approved, files = {}, sorted(Path(directory).glob('*.sql')) if Path(directory).is_dir() else []
     for path in files:
         text = path.read_text()
-        if not re.search(r'^--\s*reason:\s*\S', text, re.IGNORECASE | re.MULTILINE):
-            raise GuardError(f'{path} needs a "-- reason: ..." line explaining the destructive change')
+        if not re.search(r'^--[ \t]+reason:[ \t]*\S', text, re.IGNORECASE | re.MULTILINE):
+            raise GuardError(f'{path} needs a "-- reason: ..." line (a space after --) explaining the destructive change')
         risky = []
         for statement in _split_top_level(_strip_comments(text), ';'):
             for safe, key, display in operations(statement):
@@ -244,7 +268,15 @@ def command_plan(args):
     if changes.get('Error'):
         print(f'ERROR: Atlas reported a planning error: {json.dumps(changes["Error"])}', file=sys.stderr)
         return EXIT_REJECTED
+    if changes.get('Applied'):
+        print('ERROR: Expected a dry-run plan but Atlas reports applied statements.', file=sys.stderr)
+        return EXIT_REJECTED
     pending = changes.get('Pending') or []
+    if args.empty_marker:
+        marker = Path(args.empty_marker)
+        marker.unlink(missing_ok=True)
+        if not pending:
+            marker.write_text('empty\n')
     if args.sql_out:
         Path(args.sql_out).write_text(''.join(normalize(s) + ';\n' for s in pending) or '-- Schema is synced\n')
     if not pending:
@@ -260,16 +292,20 @@ def command_applied(args):
     applied = changes.get('Applied') or []
     report, missing = _classify(applied, load_approvals(args.approvals))
     _print_report('Atlas applied', report)
-    if changes.get('Error'):
-        print(f'ERROR: Atlas apply failed: {json.dumps(changes["Error"])}', file=sys.stderr)
-        return EXIT_REJECTED
+    failed = False
     if missing:
         print('ERROR: Atlas executed destructive operations that were not approved. The plan changed '
               'between dry-run and apply; investigate the database before retrying.', file=sys.stderr)
         for display in missing:
             print(f'  {display};', file=sys.stderr)
-        return EXIT_REJECTED
-    return 0
+        failed = True
+    if changes.get('Error'):
+        print(f'ERROR: Atlas apply failed: {json.dumps(changes["Error"])}', file=sys.stderr)
+        failed = True
+    elif changes.get('Pending'):
+        print('ERROR: Expected apply output but Atlas reports only pending statements.', file=sys.stderr)
+        failed = True
+    return EXIT_REJECTED if failed else 0
 
 
 def command_converged(args):
@@ -301,6 +337,7 @@ def main(argv=None):
             command.add_argument('--approvals', required=True)
         if name == 'plan':
             command.add_argument('--sql-out', help='archive the planned SQL here')
+            command.add_argument('--empty-marker', help='create this file when the plan is empty')
     sub.add_parser('approvals').add_argument('--approvals', required=True)
     args = parser.parse_args(argv)
     handler = {'plan': command_plan, 'applied': command_applied,

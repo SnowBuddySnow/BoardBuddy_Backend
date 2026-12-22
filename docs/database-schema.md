@@ -75,7 +75,10 @@ export ATLAS_DB_URL='mysql://boardbuddy:<url-encoded-password>@127.0.0.1:3306/bo
 atlas schema validate --env deploy
 atlas schema apply --env deploy --dry-run --format '{{ json .Changes }}' > plan.json
 python3 ops/deploy/atlas-plan-guard.py plan --changes plan.json --approvals db/destructive-approvals
+atlas schema apply --env deploy
 ```
+
+The deployment scripts run these steps through `ops/deploy/apply-schema.sh`.
 
 Archive the reviewed command output with the release record, take and verify a database backup,
 apply during the approved window, and start the application only after Atlas succeeds. Application
@@ -95,13 +98,15 @@ Instead, deployments run every plan through `ops/deploy/atlas-plan-guard.py`
 (`ops/deploy/apply-schema.sh`):
 
 1. The dry-run plan is read as JSON. Additive operations (`CREATE TABLE`, `CREATE INDEX`,
-   `ALTER TABLE ... ADD ...`, and replacing a named `CHECK` in the same statement) pass. Every other
+   `ALTER TABLE ... ADD ...` without partitioning clauses, and replacing a named `CHECK` in the same
+   statement) pass. Every other
    operation must match a reviewed file in
    [`db/destructive-approvals/`](../db/destructive-approvals/README.md); otherwise the deployment
    stops before any schema change and lists the exact statements.
 2. After apply, the statements Atlas actually executed are checked the same way, so a plan that
    changed between dry-run and apply fails before the new backend starts.
-3. A fresh plan must be empty (`{}`); otherwise the deployment fails.
+3. A fresh plan must be empty (`{}`); otherwise the deployment fails. When the first plan is
+   already empty, apply is skipped entirely.
 
 The plan, applied statements and convergence result are archived as
 `backups/atlas-<revision>-<timestamp>-*.json|sql` next to a timestamped pre-deploy backup.

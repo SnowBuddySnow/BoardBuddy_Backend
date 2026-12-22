@@ -6,8 +6,8 @@ Atlas applies the full difference between a target database and
 plan contains a destructive operation that is not listed in a `*.sql` file here.
 
 Additive operations need no approval: `CREATE TABLE`, `CREATE INDEX`,
-`ALTER TABLE ... ADD ...`, and replacing a named `CHECK` constraint in the same
-statement (`DROP CHECK x, ADD CONSTRAINT x CHECK (...)`). Everything else does:
+`ALTER TABLE ... ADD ...` (without partitioning clauses), and replacing a named
+`CHECK` constraint in the same statement (`DROP CHECK x, ADD CONSTRAINT x CHECK (...)`). Everything else does:
 `DROP TABLE`, `DROP COLUMN`, `DROP INDEX`, `DROP FOREIGN KEY`, `MODIFY`/`CHANGE`
 column (including charset or collation), renames, table option changes and any
 statement the guard does not recognise.

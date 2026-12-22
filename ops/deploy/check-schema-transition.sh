@@ -18,12 +18,19 @@ cd "${REPO_ROOT}"
 
 python3 "${GUARD}" approvals --approvals "${APPROVALS}"
 
-if [[ -z ${BASE} || ${BASE} =~ ^0+$ ]] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-  echo '==> No comparable base commit; skipping the schema transition check.'
+if [[ -z ${BASE} || ${BASE} =~ ^0+$ ]]; then
+  echo '==> No base commit (new branch); the deployment guard still checks the real target.'
   exit 0
 fi
-if git diff --quiet "${BASE}" HEAD -- "${SCHEMA_DIR}"; then
-  echo "==> No desired-schema change since ${BASE:0:12}."
+if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+  git fetch --no-tags --quiet origin "${BASE}" 2>/dev/null || true
+fi
+if ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+  echo "ERROR: Base commit ${BASE} is not available, so the schema transition cannot be checked." >&2
+  exit 1
+fi
+if git diff --quiet "${BASE}" HEAD -- "${SCHEMA_DIR}" atlas.hcl; then
+  echo "==> No desired-schema or atlas.hcl change since ${BASE:0:12}."
   exit 0
 fi
 
@@ -59,5 +66,10 @@ export ATLAS_NO_UPGRADE_SUGGESTIONS=1
 
 echo "==> Building the ${BASE:0:12} schema, then planning the transition to HEAD..."
 "${ATLAS_BIN}" schema apply --env deploy --to "file://${WORK}/base/${SCHEMA_DIR}" --auto-approve >/dev/null
-"${ATLAS_BIN}" schema apply --env deploy --dry-run --format '{{ json .Changes }}' > "${WORK}/plan.json"
+status=0
+"${ATLAS_BIN}" schema apply --env deploy --dry-run --format '{{ json .Changes }}' > "${WORK}/plan.json" || status=$?
 python3 "${GUARD}" plan --changes "${WORK}/plan.json" --approvals "${APPROVALS}"
+if (( status != 0 )); then
+  echo "ERROR: Atlas failed to plan the transition (exit ${status})." >&2
+  exit 1
+fi

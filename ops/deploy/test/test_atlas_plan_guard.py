@@ -70,6 +70,46 @@ class OperationTest(unittest.TestCase):
                 guard.operations(statement)
 
 
+    def test_partitioning_never_rides_on_an_additive_clause(self):
+        for statement in ['ALTER TABLE `events` ADD COLUMN `note` varchar(50) NULL REMOVE PARTITIONING',
+                          'ALTER TABLE `events` ADD COLUMN `note` varchar(50) NULL PARTITION BY HASH(`id`) PARTITIONS 4',
+                          'CREATE TABLE `p` (`id` int) PARTITION BY HASH(`id`) PARTITIONS 2']:
+            with self.subTest(statement=statement):
+                self.assertFalse(any(kinds(statement)))
+        self.assertTrue(all(kinds("ALTER TABLE `t` ADD COLUMN `partition` int NULL COMMENT 'PARTITION BY'")))
+
+    def test_more_than_one_statement_or_leading_comment_fails_closed(self):
+        for statement in ['CREATE TABLE `a` (`id` int); DROP TABLE `users`', "CREATE TABLE `a` (`id` int DEFAULT 'x",
+                          '# DROP TABLE `a`', '/* x */ DROP TABLE `a`']:
+            with self.subTest(statement=statement), self.assertRaises(guard.GuardError):
+                guard.operations(statement)
+
+    def test_check_names_compare_case_insensitively_and_drop_table_options_parse(self):
+        self.assertEqual(kinds('ALTER TABLE `t` DROP CHECK `CHK_A`, ADD CONSTRAINT `chk_a` CHECK (`a` > 0)'), [True, True])
+        self.assertEqual(guard.operations('DROP TABLE `foo` RESTRICT')[0][1], ('foo', 'DROP TABLE'))
+
+    def test_display_keeps_the_original_quoting_so_it_can_be_copied_back(self):
+        display = guard.operations('ALTER TABLE `boardbuddy`.`users` DROP COLUMN `x`')[0][2]
+        self.assertEqual(display, 'ALTER TABLE `boardbuddy`.`users` DROP COLUMN `x`')
+        self.assertEqual(guard.operations(display)[0][1], guard.operations('ALTER TABLE `boardbuddy`.`users` DROP COLUMN `x`')[0][1])
+        self.assertEqual(guard.operations('DROP TABLE `a``b`')[0][2], 'DROP TABLE `a``b`')
+
+    def test_comment_stripping_respects_escapes_doubled_quotes_and_multiline_strings(self):
+        text = ("ALTER TABLE `t` MODIFY COLUMN `msg` varchar(64) NOT NULL DEFAULT 'it\\'s -- ok' -- note\n"
+                "  , DROP COLUMN `old`; -- trailing\n"
+                "ALTER TABLE `t` MODIFY COLUMN `c` varchar(20) COMMENT 'line 1\n-- line 2';\n"
+                "ALTER TABLE `t` MODIFY COLUMN `d` varchar(9) DEFAULT 'a''-- b';")
+        stripped = guard._strip_comments(text)
+        self.assertIn("'it\\'s -- ok'", stripped)
+        self.assertNotIn('-- note', stripped)
+        self.assertNotIn('-- trailing', stripped)
+        self.assertIn("'line 1\n-- line 2'", stripped)
+        self.assertIn("'a''-- b'", stripped)
+        statements = [part for part in guard._split_top_level(stripped, ';') if part.strip()]
+        self.assertEqual(len(statements), 3)
+        self.assertEqual(len(guard.operations(statements[0])), 2)
+
+
 class CommandTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -130,6 +170,40 @@ class CommandTest(unittest.TestCase):
         self.approve('a.sql', '-- reason: retire legacy passes; a -- inside a string stays\n'
                      "DROP TABLE `season_passes`; -- trailing comment\n")
         self.assertEqual(self.run_guard('approvals', '--approvals', str(self.approvals))[0], 0)
+
+    def test_reason_line_needs_a_space_after_the_dashes(self):
+        self.approve('a.sql', '--reason: retire legacy passes\nDROP TABLE `season_passes`;\n')
+        self.assertEqual(self.run_guard('approvals', '--approvals', str(self.approvals))[0], guard.EXIT_INVALID)
+
+    def test_plan_and_applied_reject_the_other_commands_output(self):
+        drop = ['DROP TABLE `season_passes`']
+        self.assertEqual(self.run_guard('plan', '--changes', self.changes(Applied=drop),
+                                        '--approvals', str(self.approvals))[0], guard.EXIT_REJECTED)
+        self.assertEqual(self.run_guard('applied', '--changes', self.changes(Pending=drop),
+                                        '--approvals', str(self.approvals))[0], guard.EXIT_REJECTED)
+        for raw in ['{"Pending": false}', '{"Applied": ""}']:
+            path = self.root / 'falsy.json'
+            path.write_text(raw)
+            self.assertEqual(self.run_guard('plan', '--changes', str(path), '--approvals', str(self.approvals))[0],
+                             guard.EXIT_INVALID)
+
+    def test_applied_reports_unapproved_execution_even_when_a_later_statement_failed(self):
+        code, _, err = self.run_guard('applied', '--changes', self.changes(
+            Applied=['DROP TABLE `drifted`'], Pending=['ALTER TABLE `t` ADD UNIQUE INDEX `uq` (`v`)'],
+            Error={'Stmt': 'ALTER TABLE `t` ADD UNIQUE INDEX `uq` (`v`);', 'Text': 'Error 1062'}),
+            '--approvals', str(self.approvals))
+        self.assertEqual(code, guard.EXIT_REJECTED)
+        self.assertIn('changed between dry-run and apply', err)
+        self.assertIn('DROP TABLE `drifted`;', err)
+        self.assertIn('Error 1062', err)
+
+    def test_empty_marker_tracks_whether_the_plan_is_empty(self):
+        marker = self.root / 'plan.empty'
+        self.run_guard('plan', '--changes', self.changes(), '--approvals', str(self.approvals), '--empty-marker', str(marker))
+        self.assertTrue(marker.exists())
+        self.run_guard('plan', '--changes', self.changes(Pending=[CREATE]), '--approvals', str(self.approvals),
+                       '--empty-marker', str(marker))
+        self.assertFalse(marker.exists())
 
     def test_missing_approval_directory_means_nothing_is_approved(self):
         code, _, _ = self.run_guard('plan', '--changes', self.changes(Pending=['DROP TABLE `x`']),

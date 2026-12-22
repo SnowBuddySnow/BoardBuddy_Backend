@@ -90,6 +90,8 @@ def handle_storage(command, args, state, previous_id, finish, event):
 
 def fake_atlas_plan(scenario):
     """SQL the fake Atlas plans: additive by default, a drop for guard scenarios."""
+    if scenario == 'empty_plan':
+        return []
     if scenario in ['unapproved_drop', 'approved_drop']:
         return ['CREATE TABLE `fake_new` (`id` bigint NOT NULL, PRIMARY KEY (`id`))', 'DROP TABLE `season_passes`']
     return ['CREATE TABLE `fake_new` (`id` bigint NOT NULL, PRIMARY KEY (`id`))']

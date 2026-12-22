@@ -122,6 +122,13 @@ class SingleBackendReleaseTest(unittest.TestCase):
         result, *_ = self.deploy('plan_changed')
         self.assertIn('changed between dry-run and apply', result.stderr)
 
+    def test_empty_plan_skips_apply_but_still_deploys(self):
+        result, state, _, _ = self.deploy('empty_plan')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('plan', state['events'])
+        self.assertNotIn('apply', state['events'])
+        self.assertEqual(state['revision'], state['new'])
+
     def test_backup_name_carries_the_attempt_timestamp_so_retries_cannot_overwrite_it(self):
         result, _, host, _ = self.deploy()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
