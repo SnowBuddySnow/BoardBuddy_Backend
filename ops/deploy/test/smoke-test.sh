@@ -85,5 +85,32 @@ if TEST_EXECUTE_RECEIVER=yes TEST_FAIL_RECEIVER=yes PATH="${SCRIPT_DIR}/test/fak
 fi
 [[ ! -e ${TEST_DIRECTORY}/receiver-ran ]]
 [[ $(find "${TEST_DIRECTORY}/remote" -type f | wc -l | tr -d ' ') == 0 ]]
+
+# A file deleted from the repository must also disappear from the host.
+sync_bundle() {
+  (cd "${TEST_DIRECTORY}/checkout" && TEST_EXECUTE_RECEIVER=yes PATH="${SCRIPT_DIR}/test/fakes:${PATH}" \
+    bash "${SCRIPT_DIR}/sync-bundle.sh")
+}
+BUNDLE="${TEST_DIRECTORY}/checkout/.deploy-bundle"
+HOST_BUNDLE="${TEST_DIRECTORY}/remote/.deploy-bundle"
+APPROVALS=db/destructive-approvals
+SCHEMA=src/main/resources/db/schema
+install -d "${BUNDLE}/${APPROVALS}" "${BUNDLE}/${SCHEMA}" "${BUNDLE}/ops"
+touch "${BUNDLE}/${APPROVALS}/README.md" "${BUNDLE}/${APPROVALS}/retired.sql" \
+  "${BUNDLE}/${SCHEMA}/10_kept.sql" "${BUNDLE}/${SCHEMA}/20_retired.sql" "${BUNDLE}/ops/tool.sh"
+sync_bundle
+[[ -f ${HOST_BUNDLE}/${APPROVALS}/retired.sql && -f ${HOST_BUNDLE}/${SCHEMA}/20_retired.sql ]]
+rm -- "${BUNDLE}/${APPROVALS}/retired.sql" "${BUNDLE}/${SCHEMA}/20_retired.sql"
+touch "${BUNDLE}/ops/new-tool.sh"
+if TEST_LOCK_BUSY=yes sync_bundle; then
+  echo 'A bundle in use by a running release must not be replaced' >&2
+  exit 1
+fi
+[[ -f ${HOST_BUNDLE}/${APPROVALS}/retired.sql && ! -e ${HOST_BUNDLE}/ops/new-tool.sh ]]
+sync_bundle
+[[ $(cd "${HOST_BUNDLE}" && find . -type f | LC_ALL=C sort | tr '\n' ' ') == \
+  "./${APPROVALS}/README.md ./ops/new-tool.sh ./ops/tool.sh ./${SCHEMA}/10_kept.sql " ]]
+grep -q '^-w 600 /opt/boardbuddy/.deploy.lock rm -rf -- ' "${TEST_DIRECTORY}/flock-arguments"
+
 bash "${SCRIPT_DIR}/cleanup-ssh.sh"
 echo 'SSH transport smoke tests passed.'

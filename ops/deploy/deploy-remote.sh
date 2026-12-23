@@ -255,7 +255,10 @@ if [ "${MYSQL_HEALTHY}" -ne 1 ]; then
 fi
 
 mkdir -p backups
-BACKUP_PATH="backups/pre-deploy-${APP_REVISION}.sql.gz"
+# A timestamp keeps a retried deployment of the same revision from
+# overwriting the backup taken before its first (possibly partial) apply.
+DEPLOY_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+BACKUP_PATH="backups/pre-deploy-${APP_REVISION}-${DEPLOY_STAMP}.sql.gz"
 echo "==> Backing up target database to ${BACKUP_PATH}..."
 docker compose exec -T boardbuddy-mysql sh -lc 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines --triggers --no-tablespaces "$MYSQL_DATABASE"' | gzip -c > "${BACKUP_PATH}"
 gzip -t "${BACKUP_PATH}"
@@ -283,19 +286,9 @@ url_encode() {
 ATLAS_DB_URL="mysql://$(url_encode "${ATLAS_USER_VALUE}"):$(url_encode "${ATLAS_PASSWORD_VALUE}")@127.0.0.1:${MYSQL_HOST_PORT}/$(url_encode "${MYSQL_DATABASE_VALUE}")"
 export ATLAS_DB_URL
 
-ATLAS_PLAN_PATH="${DEPLOY_DIR}/backups/atlas-plan-${APP_REVISION}.sql"
 cd "${INCOMING_DIR}"
-./atlas version
-./atlas schema validate --env deploy
-./atlas schema apply --env deploy --dry-run | tee "${ATLAS_PLAN_PATH}"
-./atlas schema apply --env deploy --auto-approve
-
-POST_APPLY_PLAN=$(./atlas schema apply --env deploy --dry-run)
-echo "${POST_APPLY_PLAN}"
-if echo "${POST_APPLY_PLAN}" | grep --fixed-strings 'Planning migration statements' >/dev/null; then
-  echo "ERROR: Atlas still reports pending schema changes after apply."
-  exit 1
-fi
+source "${INCOMING_DIR}/ops/deploy/apply-schema.sh"
+apply_declarative_schema
 
 # Publish the converged desired schema under the immutable app
 # revision. Backups share this deployment lock and hash only the

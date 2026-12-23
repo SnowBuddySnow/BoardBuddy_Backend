@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Like scp -r into an existing directory: merges, never deletes.
+SOURCE=${*: -2:1}
+TARGET=${!#}
+cp -R "${SOURCE}" "${TARGET/#boardbuddy-deploy:\/opt\/boardbuddy\/.incoming\//${TEST_DIRECTORY}/remote/}"

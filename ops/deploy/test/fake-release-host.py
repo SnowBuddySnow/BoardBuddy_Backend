@@ -6,7 +6,7 @@ from pathlib import Path
 import signal
 import sys
 
-from fake_deploy_storage import handle_storage
+from fake_deploy_storage import fake_atlas_plan, handle_storage
 
 path = Path(os.environ['RELEASE_TEST_STATE'])
 s = json.loads(path.read_text())
@@ -45,14 +45,16 @@ if name == 'uname': finish('x86_64')
 if name == 'atlas':
     if args == ['version']: finish('atlas version test')
     if 'validate' in args: event('schema_validate'); finish()
+    assert args[-2:] == ['--format', '{{ json .Changes }}'], args
+    planned = fake_atlas_plan(scenario)
     if '--dry-run' in args:
         event('schema_converged' if s.get('schema_applied') else 'schema_plan')
         if scenario=='memory_drop' and s.get('schema_applied'):
             Path(os.environ['MEMINFO_PATH']).write_text('MemAvailable: 151552 kB\n')
-        finish('Schema is synced, no changes to be made' if s.get('schema_applied') else 'Planning migration statements (1 in total)')
+        finish(json.dumps({} if s.get('schema_applied') else {'Pending': planned}))
     event('schema_apply')
     if scenario == 'schema_failure': finish(code=30)
-    s['schema_applied']=True; finish()
+    s['schema_applied']=True; finish(json.dumps({'Applied': planned}))
 if name == 'caddy-upstream.py':
     if args[0] == 'check': finish(str(s['proxy']))
     expected=int(args[args.index('--expected')+1]); target=int(args[args.index('--target')+1])
