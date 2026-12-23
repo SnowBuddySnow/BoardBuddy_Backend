@@ -17,7 +17,12 @@ import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
+import com.boardbuddy.boardbuddyserver.event.domain.EventNonMemberConsent
+import com.boardbuddy.boardbuddyserver.event.domain.EventNonMemberParticipant
+import com.boardbuddy.boardbuddyserver.event.domain.NonMemberProfile
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberConsentRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentDraftRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
@@ -64,6 +69,8 @@ class EventConsentServiceTest {
     @Mock lateinit var managerActionLogRepository: ManagerActionLogRepository
     @Mock lateinit var organizerGroupService: OrganizerGroupService
     @Mock lateinit var xlsxWriter: SimpleXlsxWriter
+    @Mock lateinit var nonMemberParticipants: EventNonMemberParticipantRepository
+    @Mock lateinit var nonMemberConsents: EventNonMemberConsentRepository
 
     private lateinit var service: EventConsentService
 
@@ -82,7 +89,9 @@ class EventConsentServiceTest {
             organizerGroupService,
             collaboration,
             xlsxWriter,
-            mock()
+            mock(),
+            nonMemberParticipants,
+            nonMemberConsents
         )
     }
 
@@ -485,6 +494,69 @@ class EventConsentServiceTest {
         }.isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("Sensitive-information consent")
         assertThat(participant.status).isEqualTo(ParticipantStatus.CONSENT_PENDING)
+    }
+
+    @Test
+    fun draftKeepsHealthAnswersOnlyTogetherWithTheSensitiveConsent() {
+        val account = Account(id = 20L)
+        val event = testEvent(id = 10L)
+        val participant = testParticipant(id = 30L, event = event, account = account)
+        participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10))
+        val consent = consentItem(1L, false, 0, "a".repeat(64)).also { it.category = ConsentCategory.SENSITIVE_INFORMATION }
+        val medication = consentItem(2L, false, 1, "b".repeat(64), ConsentResponseType.TEXTAREA)
+            .also { it.category = ConsentCategory.MEDICATION_INFORMATION }
+        val level = consentItem(3L, false, 2, "c".repeat(64), ConsentResponseType.TEXT)
+        whenever(accountRepository.findById(20L)).thenReturn(Optional.of(account))
+        whenever(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        whenever(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L)).thenReturn(Optional.of(participant))
+        whenever(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L))
+            .thenReturn(listOf(consent, medication, level))
+        fun draft(agreed: Boolean?) = service.saveDraft(20L, 10L, listOf(
+            EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), agreed, null),
+            EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), null, "천식 약"),
+            EventConsentService.ConsentResponseCommand(3L, 1, "c".repeat(64), null, "중급")
+        )).drafts.mapNotNull { it.responseText }
+
+        assertThat(draft(null)).containsExactly("중급")
+        assertThat(draft(false)).containsExactly("중급")
+        assertThat(draft(true)).containsExactly("천식 약", "중급")
+    }
+
+    @Test
+    fun responseSheetListsNonMembersAndRevealsTheirHealthAnswersOnlyWithALoggedReason() {
+        val manager = Account(id = 20L)
+        val event = testEvent(id = 10L, createdByUserId = 20L)
+        val medication = consentItem(2L, false, 1, "b".repeat(64), ConsentResponseType.TEXTAREA)
+            .also { it.category = ConsentCategory.MEDICATION_INFORMATION }
+        val applicant = EventNonMemberParticipant(
+            id = 30L, event = event, nonMember = NonMemberProfile(id = 5L, name = "김외부"),
+            declaredSchoolName = "학교", declaredCrewName = "크루", status = ParticipantStatus.JOINED, joinedAt = NOW
+        )
+        whenever(accountRepository.findById(20L)).thenReturn(Optional.of(manager))
+        whenever(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        whenever(organizerGroupService.canManageParties(manager, 40L)).thenReturn(true)
+        whenever(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L)).thenReturn(listOf(medication))
+        whenever(nonMemberParticipants.findByEventIdAndConvertedParticipantIsNullOrderByJoinedAtAsc(10L))
+            .thenReturn(listOf(applicant))
+        whenever(nonMemberConsents.findByParticipantIdIn(listOf(30L))).thenReturn(listOf(
+            EventNonMemberConsent(
+                participant = applicant, consentItem = medication, responseText = "천식 약", documentVersion = 1,
+                titleSnapshot = medication.title, contentSnapshot = medication.content,
+                contentHash = medication.contentHash, respondedAt = NOW
+            )
+        ))
+
+        val hidden = service.getManagerResponseSheet(20L, 10L).participants.single()
+        assertThat(hidden.accountId).isNull()
+        assertThat(hidden.displayName).isEqualTo("김외부 (비회원)")
+        assertThat(hidden.answers.single().masked).isTrue()
+        assertThat(hidden.answers.single().responseText).isNull()
+
+        assertThatThrownBy { service.revealManagerResponseSheet(20L, 10L, " ") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        val revealed = service.revealManagerResponseSheet(20L, 10L, "현장 안전 준비").participants.single()
+        assertThat(revealed.answers.single().responseText).isEqualTo("천식 약")
+        verify(managerActionLogRepository).save(any())
     }
 
     private fun consentItem(

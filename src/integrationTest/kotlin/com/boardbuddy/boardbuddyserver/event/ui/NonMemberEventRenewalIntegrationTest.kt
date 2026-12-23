@@ -180,6 +180,34 @@ class NonMemberEventRenewalIntegrationTest {
                 createdBy = hostManager
             )
         )
+        val sensitiveConsentItem = consentItems.saveAndFlush(
+            EventConsentItem(
+                event = eventEntity,
+                category = ConsentCategory.SENSITIVE_INFORMATION,
+                title = "민감정보 수집·이용 동의",
+                content = "행사 종료 후 30일까지 보관",
+                contentHash = "hash-sensitive",
+                responseType = ConsentResponseType.CHECKBOX,
+                required = false,
+                displayOrder = 2,
+                documentVersion = 1,
+                createdBy = hostManager
+            )
+        )
+        val medicationItem = consentItems.saveAndFlush(
+            EventConsentItem(
+                event = eventEntity,
+                category = ConsentCategory.MEDICATION_INFORMATION,
+                title = "복용 약물",
+                content = "선택 입력",
+                contentHash = "hash-medication",
+                responseType = ConsentResponseType.TEXTAREA,
+                required = false,
+                displayOrder = 3,
+                documentVersion = 1,
+                createdBy = hostManager
+            )
+        )
         eventEntity.status = EventStatus.OPEN
         eventEntity.chatUrl = "https://open.kakao.com/o/kusbf2027"
         eventEntity.chatPasscode = "2027"
@@ -239,7 +267,7 @@ class NonMemberEventRenewalIntegrationTest {
             .andExpect(status().isOk)
             .andExpect(header().string("Cache-Control", "no-store"))
             .andExpect(jsonPath("$.data.coHostCrewName").value("한양대 설원"))
-            .andExpect(jsonPath("$.data.consentItems.length()").value(2))
+            .andExpect(jsonPath("$.data.consentItems.length()").value(4))
 
         val phone = "010-7777-1001"
         val startOtpRes = mvc.perform(
@@ -259,7 +287,7 @@ class NonMemberEventRenewalIntegrationTest {
             .andReturn()
         val proofToken = json.readTree(confirmOtpRes.response.contentAsString).path("data").path("proofToken").asString()
 
-        val applyRes = mvc.perform(
+        fun applyWith(sensitiveConsent: Boolean) = mvc.perform(
             post("/api/public/events/$eventCode/non-member/apply")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -275,12 +303,19 @@ class NonMemberEventRenewalIntegrationTest {
                             "privacyVersion" to 1,
                             "consentResponses" to listOf(
                                 mapOf("consentItemId" to safetyItem.id, "agreed" to true),
-                                mapOf("consentItemId" to noteItem.id, "responseText" to "프리스타일")
+                                mapOf("consentItemId" to noteItem.id, "responseText" to "프리스타일"),
+                                mapOf("consentItemId" to sensitiveConsentItem.id, "agreed" to sensitiveConsent),
+                                mapOf("consentItemId" to medicationItem.id, "responseText" to "천식 약")
                             )
                         )
                     )
                 )
-        ).andExpect(status().isOk)
+        )
+        // Health answers are refused without the separate consent, and nothing is stored.
+        applyWith(sensitiveConsent = false).andExpect(status().isBadRequest)
+        assertThat(nonMemberParticipants.existsByEventId(eventId)).isFalse()
+
+        val applyRes = applyWith(sensitiveConsent = true).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("PENDING"))
             .andExpect(jsonPath("$.data.conversionToken").isNotEmpty)
             .andReturn()
@@ -295,6 +330,21 @@ class NonMemberEventRenewalIntegrationTest {
         mvc.perform(get("/api/dashboard/events/$eventId/roster").header("Authorization", bearer(coHostManager)))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.data.length()").value(2))
+
+        // The roster never carries health answers; the response sheet reveals them with a logged reason.
+        val rosterBody = mvc.perform(get("/api/dashboard/events/$eventId/roster").header("Authorization", bearer(coHostManager)))
+            .andExpect(status().isOk).andReturn().response.getContentAsString(Charsets.UTF_8)
+        assertThat(rosterBody).contains("프리스타일", "비공개").doesNotContain("천식 약")
+        mvc.perform(get("/api/dashboard/events/$eventId/consent-responses").header("Authorization", bearer(hostManager)))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.participants[?(@.participantKey == 'NM-$receiptCode')].answers[?(@.consentItemId == ${medicationItem.id})].masked").value(true))
+        val revealed = mvc.perform(
+            post("/api/dashboard/events/$eventId/consent-responses/reveal")
+                .header("Authorization", bearer(hostManager))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(mapOf("reason" to "현장 안전 준비")))
+        ).andExpect(status().isOk).andReturn().response.getContentAsString(Charsets.UTF_8)
+        assertThat(revealed).contains("천식 약")
 
         // Co-host approves non-member & updates payment/memo
         mvc.perform(
@@ -398,7 +448,7 @@ class NonMemberEventRenewalIntegrationTest {
         assertThat(migrated.declaredSchoolName).isEqualTo(externalSchool.name)
         assertThat(migrated.declaredCrewName).isEqualTo("고려대 스노우폭스")
         assertThat(migrated.convertedFromNonMemberId).isNotNull()
-        assertThat(participantConsents.findByParticipantIdOrderByConsentItemDisplayOrderAsc(migrated.id!!)).hasSize(2)
+        assertThat(participantConsents.findByParticipantIdOrderByConsentItemDisplayOrderAsc(migrated.id!!)).hasSize(4)
         assertThat(nonMemberParticipants.findByPublicCode(receiptCode).orElseThrow().convertedParticipant?.id).isEqualTo(migrated.id)
 
         // Toggle-only PATCH turns off non-member applications cleanly
