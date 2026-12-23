@@ -127,3 +127,14 @@ variable "allow_staging_simulation" {
   type        = bool
   default     = false
 }
+
+variable "discord_monitoring_scope" {
+  description = "Send signed Grafana notifications to the monitoring forum independently of investigations."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "staging", "all"], var.discord_monitoring_scope)
+    error_message = "Choose off, staging, or all."
+  }
+}

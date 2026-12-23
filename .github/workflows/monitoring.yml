@@ -55,6 +55,16 @@ jobs:
           find ops/monitoring -type f -name '*.sh' -exec bash -n {} +
           ops/monitoring/test/container-metrics-test.sh
 
+      - name: Test alert expressions with healthy, failed and missing samples
+        run: |
+          bundle=prometheus-3.17.0.linux-amd64
+          curl --fail --silent --show-error --location --retry 2 --max-time 90 \
+            "https://github.com/prometheus/prometheus/releases/download/v3.17.0/$bundle.tar.gz" \
+            -o "$RUNNER_TEMP/prometheus.tar.gz"
+          echo "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427  $RUNNER_TEMP/prometheus.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/prometheus.tar.gz" -C "$RUNNER_TEMP" "$bundle/promtool"
+          PATH="$RUNNER_TEMP/$bundle:$PATH" python3 ops/monitoring/test/alert-expressions.py
+
       - name: Validate Grafana Alloy configuration
         env:
           OBSERVABILITY_ENVIRONMENT: staging

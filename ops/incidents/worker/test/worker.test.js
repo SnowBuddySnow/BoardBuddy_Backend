@@ -544,3 +544,102 @@ test("retention cleanup advances across pages and preserves earlier alarms", asy
     assert.equal(raw.alarm, now + 30_000);
   } finally { Date.now = originalNow; }
 });
+
+function forumEnv(overrides = {}) {
+  const env = {
+    PIPELINE_ENABLED: "false", GRAFANA_WEBHOOK_SECRET: SECRET,
+    DISCORD_MONITORING_SCOPE: "staging",
+    DISCORD_MONITORING_WEBHOOK_URL: "https://discord.com/api/webhooks/123/test-token",
+    ...overrides,
+  };
+  const { state, storage } = makeState(env);
+  env.INCIDENTS = { idFromName: name => name, get: () => ({
+    fetch: (url, init) => state.fetch(new Request(url, init)),
+  }) };
+  return { env, storage };
+}
+
+test("signed firing and resolved batches create separate safe posts without investigations", async context => {
+  const { env, storage } = forumEnv();
+  const posts = [];
+  context.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, env.DISCORD_MONITORING_WEBHOOK_URL + "?wait=true");
+    assert.equal(init.redirect, "error");
+    posts.push(JSON.parse(init.body));
+    return Response.json({ id: "1", channel_id: String(posts.length) });
+  });
+  const send = (input, options) => worker.fetch(request("/v1/grafana", input, options), env);
+  const firing = validAlert({ annotations: { summary: "private @everyone" } });
+  assert.equal((await send(firing, { signature: "0".repeat(64) })).status, 401);
+  assert.equal((await send(firing, { timestamp: String(t - 310) })).status, 401);
+  assert.equal((await send(validAlert({ labels: { alertname: "unknown" } }))).status, 400);
+  assert.equal(posts.length, 0);
+  assert.deepEqual(await (await send(firing)).json(), { accepted: 0, status: "disabled" });
+  assert.equal((await send(firing, { timestamp: String(t - 1) })).status, 200);
+  assert.equal(posts.length, 1);
+  const resolved = validAlert({ status: "resolved", endsAt: new Date().toISOString() });
+  assert.equal((await send(resolved)).status, 200);
+  assert.equal(posts.length, 2);
+  assert.match(posts[0].thread_name, /^\[FIRING\] staging/);
+  assert.match(posts[1].thread_name, /^\[RESOLVED\] staging/);
+  assert.deepEqual(posts[0].allowed_mentions, { parse: [] });
+  assert.doesNotMatch(JSON.stringify(posts), /private|everyone|test-token|fingerprint/);
+  assert.ok([...storage.values.keys()].every(key => key.startsWith("forum:")));
+});
+
+test("Discord failures request retry and never expose webhook details", async context => {
+  const { env } = forumEnv();
+  const send = () => worker.fetch(request("/v1/grafana", validAlert()), env);
+  const responses = [new Response(null, { status: 429 }), Response.json({}), Response.json({ id: "1", channel_id: "2" })];
+  const stub = context.mock.method(globalThis, "fetch", async () => responses.shift());
+  for (let i = 0; i < 2; i++) {
+    const result = await send();
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { status: "forum_unavailable" });
+  }
+  assert.equal((await send()).status, 200);
+  assert.equal(stub.mock.callCount(), 3);
+});
+
+test("forum routing rejects redirects, non-Discord hosts and pinned threads before sending", async context => {
+  const stub = context.mock.method(globalThis, "fetch", async () => Response.json({}));
+  for (const url of ["https://example.test/api/webhooks/123/token", "https://discord.com/api/webhooks/123/token?thread_id=2", ""]) {
+    const { env } = forumEnv({ DISCORD_MONITORING_WEBHOOK_URL: url });
+    assert.equal((await worker.fetch(request("/v1/grafana", validAlert()), env)).status, 503);
+  }
+  assert.equal(stub.mock.callCount(), 0);
+});
+
+test("failed forum delivery never suppresses an enabled, deduplicated investigation", async context => {
+  const { env, storage } = forumEnv({ PIPELINE_ENABLED: "true" });
+  context.mock.method(globalThis, "fetch", async () => { throw new Error("private"); });
+  for (let i = 0; i < 2; i++)
+    assert.equal((await worker.fetch(request("/v1/grafana", validAlert()), env)).status, 503);
+  assert.equal((await storage.list({ prefix: "incident:" })).size, 1);
+});
+
+test("rollout scope isolates staging, fails closed on missing secrets and allows explicit production", async context => {
+  const posts = [];
+  context.mock.method(globalThis, "fetch", async (_, init) => {
+    posts.push(JSON.parse(init.body));
+    return Response.json({ id: "1", channel_id: "2" });
+  });
+  const prod = validAlert();
+  prod.alerts[0].labels.environment = "production";
+  const mixed = validAlert();
+  mixed.alerts.push(prod.alerts[0]);
+  async function send(scope, payload, overrides = {}) {
+    const { env } = forumEnv({ DISCORD_MONITORING_SCOPE: scope, ...overrides });
+    return (await worker.fetch(request("/v1/grafana", payload), env)).status;
+  }
+  assert.equal(await send(undefined, mixed), 200);
+  assert.equal(await send("staging", prod), 200);
+  assert.equal(await send("unknown", prod), 503);
+  assert.equal(await send("all", prod, { DISCORD_MONITORING_WEBHOOK_URL: undefined }), 503);
+  assert.equal(posts.length, 0);
+  assert.equal(await send("staging", mixed), 200);
+  assert.doesNotMatch(posts[0].content, /production/);
+  assert.equal(await send("all", mixed), 200);
+  assert.match(posts[1].content, /production/);
+  assert.equal(posts.length, 2);
+});

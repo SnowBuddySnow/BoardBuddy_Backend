@@ -49,7 +49,7 @@ locals {
         service  = "boardbuddy-backend"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_present{container=\"boardbuddy-backend\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_present{container=\"boardbuddy-backend\",environment=\"${environment}\"} > 0 or absent_over_time(boardbuddy_container_present{container=\"boardbuddy-backend\",environment=\"${environment}\"}[5m])"
         summary  = "Expected backend container telemetry is missing on ${target.host}."
       },
       {
@@ -59,7 +59,7 @@ locals {
         service  = "boardbuddy-backend"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_running{container=\"boardbuddy-backend\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_running{container=\"boardbuddy-backend\",environment=\"${environment}\"} > 0"
         summary  = "Backend container is not running on ${target.host}."
       },
       {
@@ -69,7 +69,7 @@ locals {
         service  = "boardbuddy-backend"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_healthy{container=\"boardbuddy-backend\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_healthy{container=\"boardbuddy-backend\",environment=\"${environment}\"} > 0"
         summary  = "Backend container health check is failing on ${target.host}."
       },
       {
@@ -89,7 +89,7 @@ locals {
         service  = "database"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_present{container=\"boardbuddy-mysql\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_present{container=\"boardbuddy-mysql\",environment=\"${environment}\"} > 0 or absent_over_time(boardbuddy_container_present{container=\"boardbuddy-mysql\",environment=\"${environment}\"}[5m])"
         summary  = "Expected MySQL container telemetry is missing on ${target.host}."
       },
       {
@@ -99,7 +99,7 @@ locals {
         service  = "database"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_running{container=\"boardbuddy-mysql\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_running{container=\"boardbuddy-mysql\",environment=\"${environment}\"} > 0"
         summary  = "MySQL container is not running on ${target.host}."
       },
       {
@@ -109,7 +109,7 @@ locals {
         service  = "database"
         severity = "critical"
         duration = "2m"
-        query    = "boardbuddy_container_healthy{container=\"boardbuddy-mysql\",environment=\"${environment}\"} == 0"
+        query    = "1 - boardbuddy_container_healthy{container=\"boardbuddy-mysql\",environment=\"${environment}\"} > 0"
         summary  = "MySQL container health check is failing on ${target.host}."
       },
       {
@@ -139,7 +139,7 @@ locals {
         service  = "boardbuddy-backend"
         severity = "critical"
         duration = "2m"
-        query    = "up{job=\"boardbuddy-backend\",environment=\"${environment}\",host=\"${target.host}\"} == 0"
+        query    = "1 - up{job=\"boardbuddy-backend\",environment=\"${environment}\",host=\"${target.host}\"} > 0 or absent_over_time(up{job=\"boardbuddy-backend\",environment=\"${environment}\",host=\"${target.host}\"}[5m])"
         summary  = "Protected backend metrics scrape failed on ${target.host}."
       },
       {
@@ -169,7 +169,7 @@ locals {
         service  = "synthetic"
         severity = "critical"
         duration = "2m"
-        query    = "min_over_time(probe_success{job=\"boardbuddy-${environment}-health\"}[5m]) < 1"
+        query    = "1 - min_over_time(probe_success{job=\"boardbuddy-${environment}-health\"}[5m]) > 0 or absent_over_time(probe_success{job=\"boardbuddy-${environment}-health\"}[12m])"
         summary  = "Grafana's public HTTP check failed for ${target.health_url}."
       },
       {
@@ -179,7 +179,7 @@ locals {
         service  = "alloy"
         severity = "critical"
         duration = "3m"
-        query    = "(up{job=\"boardbuddy-node\",environment=\"${environment}\",host=\"${target.host}\"} == 0) or absent_over_time(up{job=\"boardbuddy-node\",environment=\"${environment}\",host=\"${target.host}\"}[5m])"
+        query    = "(1 - up{job=\"boardbuddy-node\",environment=\"${environment}\",host=\"${target.host}\"} > 0) or absent_over_time(up{job=\"boardbuddy-node\",environment=\"${environment}\",host=\"${target.host}\"}[5m])"
         summary  = "Host telemetry has stopped arriving from ${target.host}."
       },
       {
@@ -204,7 +204,7 @@ locals {
       service  = "backup"
       severity = "critical"
       duration = "0s"
-      query    = "boardbuddy_backup_last_run_success{environment=\"production\",host=\"${local.targets.production.host}\"} == 0"
+      query    = "1 - boardbuddy_backup_last_run_success{environment=\"production\",host=\"${local.targets.production.host}\"} > 0"
       summary  = "The most recent production R2 backup failed."
     },
     {
@@ -289,9 +289,11 @@ resource "grafana_rule_group" "boardbuddy" {
   dynamic "rule" {
     for_each = local.alert_rules
     content {
-      name           = rule.value.name
-      condition      = "A"
-      for            = rule.value.duration
+      name      = rule.value.name
+      condition = "A"
+      for       = rule.value.duration
+      # Threshold filters intentionally return no series when healthy.
+      # Missing probes, scrapes and collector output have explicit absence windows.
       no_data_state  = "OK"
       exec_err_state = "Error"
       labels = {

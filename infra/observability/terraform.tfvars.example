@@ -8,3 +8,4 @@ synthetic_probe_ids              = [123]
 worker_pipeline_enabled  = false
 allow_staging_simulation = false
 backup_metrics_enabled   = false
+discord_monitoring_scope = "off"
