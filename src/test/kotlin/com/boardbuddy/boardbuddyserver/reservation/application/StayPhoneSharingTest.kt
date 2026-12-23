@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.reservation.domain.ReservationStatus
 import com.boardbuddy.boardbuddyserver.reservation.domain.StayChargeStatus
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -11,8 +12,11 @@ class StayPhoneSharingTest {
         always: Boolean = false,
         stayCompleted: Boolean = false,
         status: StayChargeStatus? = null,
-        amountKrw: Int? = null
-    ) = StayPhoneSharing.visible(phoneShared, always, stayCompleted, status, amountKrw)
+        amountKrw: Int? = null,
+        reservation: ReservationStatus = ReservationStatus.CONFIRMED,
+        nightPassed: Boolean = stayCompleted,
+        activeMember: Boolean = true
+    ) = StayPhoneSharing.visible(phoneShared, always, activeMember, reservation, nightPassed, stayCompleted, status, amountKrw)
 
     @Test
     fun noConsentNeverShowsTheNumber() {
@@ -37,5 +41,23 @@ class StayPhoneSharingTest {
     @Test
     fun alwaysConsentHasNoStayEnd() {
         assertThat(visible(phoneShared = false, always = true, stayCompleted = true, status = StayChargeStatus.PAID, amountKrw = 20000)).isTrue()
+    }
+
+    @Test
+    fun onceConsentEndsWhenTheStayWillNotHappen() {
+        listOf(ReservationStatus.CANCELED, ReservationStatus.REJECTED).forEach {
+            assertThat(visible(reservation = it)).isFalse()
+        }
+        listOf(ReservationStatus.WAITING, ReservationStatus.PENDING_APPROVAL).forEach {
+            assertThat(visible(reservation = it)).isTrue()
+            assertThat(visible(reservation = it, nightPassed = true)).isFalse()
+        }
+    }
+
+    @Test
+    fun alwaysConsentEndsWhenTheMemberLeavesTheCrew() {
+        assertThat(visible(phoneShared = false, always = true, activeMember = false)).isFalse()
+        // A stay shared on its own still follows its own rule.
+        assertThat(visible(phoneShared = true, always = true, activeMember = false)).isTrue()
     }
 }
