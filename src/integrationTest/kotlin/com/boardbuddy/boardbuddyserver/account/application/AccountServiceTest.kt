@@ -11,6 +11,8 @@ import com.boardbuddy.boardbuddyserver.account.domain.VerifiedPhoneIdentity
 import com.boardbuddy.boardbuddyserver.account.domain.SignupPolicy
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SignupPolicyRepository
 import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDeveloperAccess
+import com.boardbuddy.boardbuddyserver.account.domain.AccountConsentKind
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountConsentRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
@@ -40,7 +42,10 @@ import java.time.LocalDateTime
 class AccountServiceTest {
 
     @EnableConfigurationProperties(FoundationAuthProperties::class)
-    class Config
+    class Config {
+        @org.springframework.context.annotation.Bean
+        fun clock(): java.time.Clock = java.time.Clock.systemDefaultZone()
+    }
 
     @Resource
     private lateinit var accountService: AccountService
@@ -50,6 +55,9 @@ class AccountServiceTest {
 
     @Resource
     private lateinit var accountProfileRepository: AccountProfileRepository
+
+    @Resource
+    private lateinit var accountConsentRepository: AccountConsentRepository
 
     @Resource
     private lateinit var schoolRepository: SchoolRepository
@@ -162,6 +170,38 @@ class AccountServiceTest {
         assertThatThrownBy { accountService.completeProfile(account.id!!, command) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("already been completed")
+    }
+
+    @Test
+    fun signupConsentsAndPhoneSharingChangesAreKeptAsHistory() {
+        val account = accountService.registerOrFindSocialAccount(
+            SocialAccountCommand(SocialLoginProvider.KAKAO, "kakao-consent-history", null, null)
+        )
+        verifiedPhoneIdentityRepository.saveAndFlush(
+            VerifiedPhoneIdentity(account = account, normalizedPhoneNumber = "+821055557777", verifiedAt = LocalDateTime.now())
+        )
+        val signup = AccountConsentKind.entries.filter { it.signup }.map { SignupConsent(it, "2026-12-09") }
+        val command = AccountProfileCommand(
+            AccountType.REGULAR, "Consent Member", null, null, null, ProfileGender.MALE, "010-5555-7777", consents = signup
+        )
+
+        // A form that reports consents must report every required one.
+        assertThatThrownBy { accountService.completeProfile(account.id!!, command.copy(consents = signup.drop(1))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        accountService.completeProfile(account.id!!, command)
+        // Saving the same choice again is not a new consent.
+        listOf(false, true, true, false).forEach { accountService.updatePhoneSharing(account.id!!, it, "2026-12-09") }
+
+        val history = accountConsentRepository.findAllByAccountIdOrderByIdAsc(account.id!!)
+        assertThat(history.map { it.kind to it.agreed }).containsExactly(
+            AccountConsentKind.TERMS_OF_SERVICE to true,
+            AccountConsentKind.PRIVACY_COLLECTION to true,
+            AccountConsentKind.THIRD_PARTY_PROVISION to true,
+            AccountConsentKind.AGE_OVER_14 to true,
+            AccountConsentKind.PHONE_SHARING_ALWAYS to true,
+            AccountConsentKind.PHONE_SHARING_ALWAYS to false
+        )
+        assertThat(history).allMatch { it.documentVersion == "2026-12-09" }
     }
 
     @Test

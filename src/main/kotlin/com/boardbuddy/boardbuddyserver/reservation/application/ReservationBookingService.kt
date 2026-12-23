@@ -587,7 +587,9 @@ class ReservationBookingService(
     @Transactional
     fun sharePhoneForStay(accountId: Long, reservationId: Long) {
         val booking = reservationBookingRepository.findById(reservationId).orElse(null) ?: return
-        if (booking.participantAccount?.id == accountId) booking.phoneShared = true
+        if (booking.participantAccount?.id != accountId || booking.phoneShared) return
+        booking.phoneShared = true
+        booking.phoneSharedAt = LocalDateTime.now(clock)
     }
 
     @Transactional(readOnly = true)

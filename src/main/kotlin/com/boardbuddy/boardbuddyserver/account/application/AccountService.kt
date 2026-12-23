@@ -1,21 +1,27 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
 import com.boardbuddy.boardbuddyserver.account.domain.Account
+import com.boardbuddy.boardbuddyserver.account.domain.AccountConsent
+import com.boardbuddy.boardbuddyserver.account.domain.AccountConsentKind
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
 import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
 import com.boardbuddy.boardbuddyserver.account.domain.AccountType
 import com.boardbuddy.boardbuddyserver.account.domain.SocialIdentity
+import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountConsentRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.FoundationAuthProperties
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.SocialIdentityRepository
 import com.boardbuddy.boardbuddyserver.account.infrastructure.VerifiedPhoneIdentityRepository
+import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+import java.time.LocalDateTime
 
 @Service
 class AccountService(
@@ -28,6 +34,8 @@ class AccountService(
     private val transactionManager: PlatformTransactionManager,
     private val schoolEmailProofs: com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository,
     private val signupPolicyService: SignupPolicyService,
+    private val accountConsents: AccountConsentRepository,
+    private val clock: Clock,
     private val nonMemberConversionService: com.boardbuddy.boardbuddyserver.event.application.NonMemberConversionService? = null
 ) {
 
@@ -69,6 +77,10 @@ class AccountService(
         } else {
             null
         }
+        // Screens released before consent history send none; a screen that sends them must send them all.
+        require(command.consents.isEmpty() || command.consents.map { it.kind }.toSet() == SIGNUP_CONSENTS) {
+            "필수 약관과 개인정보 동의를 모두 확인해 주세요."
+        }
         val normalizedPhone = PhoneVerificationService.normalizeKoreanMobile(command.phoneNumber)
         signupPolicyService.requirePhoneAllowed(normalizedPhone)
         val conversionToken = command.nonMemberConversionToken?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
@@ -93,6 +105,11 @@ class AccountService(
         )
 
         val savedProfile = accountProfileRepository.save(profile)
+        val agreedAt = LocalDateTime.now(clock)
+        accountConsents.saveAll(command.consents.distinctBy { it.kind }.map {
+            AccountConsent(accountId = accountId, kind = it.kind, agreed = true,
+                documentVersion = it.documentVersion, recordedAt = agreedAt)
+        })
         // KUSBF is retained as the legacy storage value for a student profile.
         // It is profile metadata only; authorization remains crew-based.
         account.userType = profileType
@@ -110,6 +127,19 @@ class AccountService(
             nonMemberConversionService!!.finalizeSignupConversion(conversionToken, account)
         }
         return savedProfile
+    }
+
+    /** 항상 동의 (true) or ask each time (false). Every change is kept, so a withdrawal can be shown too. */
+    @Transactional
+    fun updatePhoneSharing(accountId: Long, always: Boolean, documentVersion: String?): Boolean {
+        val profile = accountProfileRepository.findById(accountId)
+            .orElseThrow { ResourceNotFoundException("Profile not found") }
+        if (profile.phoneSharingAlways != always) {
+            profile.phoneSharingAlways = always
+            accountConsents.save(AccountConsent(accountId = accountId, kind = AccountConsentKind.PHONE_SHARING_ALWAYS,
+                agreed = always, documentVersion = documentVersion, recordedAt = LocalDateTime.now(clock)))
+        }
+        return profile.phoneSharingAlways
     }
 
     @Transactional
@@ -182,5 +212,9 @@ class AccountService(
             command.provider,
             command.providerUserId
         ).orElse(null)
+    }
+
+    private companion object {
+        val SIGNUP_CONSENTS = AccountConsentKind.entries.filter { it.signup }.toSet()
     }
 }

@@ -349,6 +349,17 @@ class PrivacyRetentionService(
             """.trimIndent(),
             cutoff
         )
+        // Consent history is evidence kept with the rest of the withdrawn member's records.
+        affected += jdbcTemplate.update(
+            """
+            DELETE c
+            FROM account_consents c
+            JOIN accounts a ON a.id = c.account_id
+            WHERE a.status = 'DELETED'
+              AND a.updated_at < ?
+            """.trimIndent(),
+            cutoff
+        )
         affected += jdbcTemplate.update(
             """
             DELETE rs

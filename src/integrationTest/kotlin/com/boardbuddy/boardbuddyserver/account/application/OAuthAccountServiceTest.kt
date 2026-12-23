@@ -37,6 +37,7 @@ import java.util.EnumMap
     ]
 )
 @Import(
+    OAuthAccountServiceTest.ClockConfig::class,
     OAuthAccountService::class,
     AccountService::class,
     SignupPolicyService::class,
@@ -45,6 +46,11 @@ import java.util.EnumMap
     OAuthAccountServiceTest.OAuthAccountServiceTestConfig::class
 )
 class OAuthAccountServiceTest {
+
+    class ClockConfig {
+        @org.springframework.context.annotation.Bean
+        fun clock(): java.time.Clock = java.time.Clock.systemDefaultZone()
+    }
 
     @Resource
     private lateinit var oauthAccountService: OAuthAccountService

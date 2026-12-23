@@ -126,6 +126,7 @@ CREATE TABLE `reservations` (
   `stay_completed_at` datetime(6) DEFAULT NULL,
   `teaching_requested` tinyint(1) NOT NULL DEFAULT '0',
   `phone_shared` tinyint(1) NOT NULL DEFAULT '0',
+  `phone_shared_at` datetime(6) DEFAULT NULL,
   `waitlist_position` int DEFAULT NULL,
   `waitlist_reason` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `quota_overridden` tinyint(1) NOT NULL DEFAULT '0',

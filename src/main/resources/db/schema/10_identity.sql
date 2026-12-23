@@ -66,6 +66,18 @@ CREATE TABLE `social_identities` (
   CONSTRAINT `fk_social_identities_account` FOREIGN KEY (`account_id`) REFERENCES `accounts` (`id`),
   CONSTRAINT `chk_social_identities_provider` CHECK ((`provider` in (_utf8mb4'KAKAO',_utf8mb4'NAVER',_utf8mb4'APPLE')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Append-only: one row per consent or withdrawal. The latest row of a kind is the current choice.
+CREATE TABLE account_consents (
+    id BIGINT NOT NULL AUTO_INCREMENT,
+    account_id BIGINT NOT NULL,
+    kind VARCHAR(40) NOT NULL,
+    agreed TINYINT(1) NOT NULL,
+    document_version VARCHAR(20) NULL,
+    recorded_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_account_consents_account (account_id, id),
+    CONSTRAINT fk_account_consents_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE verified_phone_identities (
     id BIGINT NOT NULL AUTO_INCREMENT,
     account_id BIGINT NOT NULL,
