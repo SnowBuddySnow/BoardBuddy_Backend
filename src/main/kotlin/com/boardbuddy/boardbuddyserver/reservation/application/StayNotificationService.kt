@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.notification.application.PushOutbox
 import com.boardbuddy.boardbuddyserver.notification.domain.*
 import com.boardbuddy.boardbuddyserver.notification.infrastructure.*
 import com.boardbuddy.boardbuddyserver.reservation.domain.*
@@ -15,6 +16,7 @@ class StayNotificationService(
     private val jobs: StayNotificationJobRepository,
     private val messages: NotificationMessageRepository,
     private val targets: NotificationAccountTargetRepository,
+    private val push: PushOutbox,
     private val clock: Clock
 ) {
     // Stored atomically with the reservation. Delivery failures are retried by the scheduler.
@@ -48,6 +50,7 @@ class StayNotificationService(
                     "자정 이후 입실해도 밤을 보내는 숙박일의 예약이 필요합니다.",
                 contextCrewId = booking.bookingCrew.id, contextSeasonHouseId = booking.reservationDay.seasonHouse.id, contextDate = date, actionUrl = "?view=my_reservations&date=$date", publishedAt = LocalDateTime.now(clock), channels = linkedSetOf(NotificationChannel.IN_APP)))
             targets.save(NotificationAccountTarget(message, booking.participantAccount ?: booking.requestedByAccount))
+            push.enqueueMemberAlert(message)
         }
         job.processedAt = LocalDateTime.now(clock)
     }

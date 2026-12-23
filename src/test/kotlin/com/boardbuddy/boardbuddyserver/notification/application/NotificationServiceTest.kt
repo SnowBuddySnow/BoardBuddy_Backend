@@ -72,7 +72,8 @@ class NotificationServiceTest {
             crewTargets,
             accounts,
             memberships,
-            fixedClock
+            fixedClock,
+            org.mockito.kotlin.mock()
         )
     }
 

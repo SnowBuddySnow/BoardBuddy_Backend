@@ -59,7 +59,9 @@ class NotificationDevice(
         this.provider = provider
         this.pushToken = pushToken
         this.appVersion = appVersion
-        this.registeredAt = now
+        // This timestamp also versions pending push deliveries. Advance at MySQL DATETIME(6)
+        // precision even when the clock stalls or moves backwards.
+        this.registeredAt = maxOf(now, this.registeredAt.plusNanos(1_000))
     }
 
     enum class Platform { IOS, ANDROID }

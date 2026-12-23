@@ -3,6 +3,7 @@ package com.boardbuddy.boardbuddyserver.reservation.application
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.notification.application.PushOutbox
 import com.boardbuddy.boardbuddyserver.notification.domain.NotificationAccountTarget
 import com.boardbuddy.boardbuddyserver.notification.domain.NotificationChannel
 import com.boardbuddy.boardbuddyserver.notification.domain.NotificationMessage
@@ -15,12 +16,13 @@ import java.time.Clock
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-/** In-app notices for post-deadline applications that wait for a manager's review. */
+/** Managers get in-app requests. Member results may also trigger a generic push. */
 @Component
 class LateApplicationNotifications(
     private val memberships: CrewMembershipRepository,
     private val messages: NotificationMessageRepository,
     private val targets: NotificationAccountTargetRepository,
+    private val push: PushOutbox,
     private val clock: Clock
 ) {
     fun requested(booking: ReservationBooking) {
@@ -45,14 +47,15 @@ class LateApplicationNotifications(
             if (approved) "추가 신청이 승인됐어요" else "추가 신청이 반려됐어요",
             if (approved) "$subject${day(booking)} 시즌방 예약이 확정됐어요."
             else "$subject${day(booking)} 시즌방 추가 신청이 반려됐어요. 자세한 내용은 운영진에게 문의해 주세요.",
-            if (booking.guest == null) "?view=my_reservations&date=${booking.reservationDay.reservationDate}" else null
+            if (booking.guest == null) "?view=my_reservations&date=${booking.reservationDay.reservationDate}" else null,
+            memberAlert = true
         )
     }
 
     private fun day(booking: ReservationBooking) =
         booking.reservationDay.reservationDate.format(DateTimeFormatter.ofPattern("M월 d일"))
 
-    private fun send(type: String, recipients: List<Account>, title: String, body: String, actionUrl: String?) {
+    private fun send(type: String, recipients: List<Account>, title: String, body: String, actionUrl: String?, memberAlert: Boolean = false) {
         if (recipients.isEmpty()) return
         val message = messages.save(
             NotificationMessage(
@@ -66,5 +69,6 @@ class LateApplicationNotifications(
             )
         )
         recipients.forEach { targets.save(NotificationAccountTarget(message, it)) }
+        if (memberAlert) push.enqueueMemberAlert(message)
     }
 }

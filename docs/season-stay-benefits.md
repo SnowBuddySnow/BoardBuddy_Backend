@@ -21,7 +21,7 @@ Pre-service Kakao poll history is not imported or inferred. Operators must verif
 
 A booking transaction records durable jobs. A separate worker delivers the promotion notice and the stay-day reminder to the existing **IN_APP** notification feed. Reminders become due at **10:00 Asia/Seoul** on the stay date; a booking confirmed later that day gets its reminder on the next worker scan. Canceled/waiting bookings are suppressed at delivery. Guest notices go to the requesting member.
 
-Delivery and job acknowledgement commit together under a job row lock, preventing duplicate notifications across workers. Failed jobs retry with a delay up to 15 minutes. Jobs survive restarts; messages are not sent through Kakao, SMS, email or Web Push in this release. A member must open the service to see these notifications. The worker scans every 15 seconds by default (`boardbuddy.stay-notification.scan-ms`) and observes the existing background-jobs switch.
+Delivery and job acknowledgement commit together under a job row lock, preventing duplicate notifications across workers. Failed jobs retry with a delay up to 15 minutes. Jobs survive restarts; messages are not sent through Kakao, SMS, email or Web Push in this release. When [Expo push](mobile-push.md) is enabled, registered members also get a generic prompt to open the feed. The worker scans every 15 seconds by default (`boardbuddy.stay-notification.scan-ms`) and observes the existing background-jobs switch.
 
 ## Stay date consent
 

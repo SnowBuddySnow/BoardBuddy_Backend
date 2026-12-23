@@ -17,7 +17,8 @@ Atlas loads `src/main/resources/db/schema` in lexical order:
 - `40_reservations.sql`: guests, reservation days, and reservation bookings.
 - `50_notifications.sql`: messages, audiences, channels, receipts, and native app push devices
   (`notification_devices`, holding only a hash of each installation's secret and at most ten
-  installations per account). Push delivery and preferences are not implemented yet.
+  installations per account). The [push outbox and delivery queue](mobile-push.md) keep
+  registration references and provider ticket IDs. Both use cascading cleanup.
 
 The boundaries match the main Spring packages while keeping dependency order explicit. Cross-domain
 foreign keys remain in the owning table definition.

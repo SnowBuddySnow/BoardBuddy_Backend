@@ -36,6 +36,7 @@ import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import jakarta.annotation.Resource
 import com.boardbuddy.boardbuddyserver.featureflag.FeatureFlags
+import com.boardbuddy.boardbuddyserver.notification.application.PushOutbox
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -79,6 +80,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class SharedSeasonHouseTest {
     // Legacy service scenarios run with the new release OFF; HTTP tests cover explicit ON/OFF.
     @MockitoBean lateinit var flags: FeatureFlags
+    @MockitoBean lateinit var push: PushOutbox
 
 
     @Resource lateinit var bookingService: ReservationBookingService
