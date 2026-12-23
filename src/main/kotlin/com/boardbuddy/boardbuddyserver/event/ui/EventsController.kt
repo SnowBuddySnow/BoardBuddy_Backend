@@ -2,6 +2,7 @@ package com.boardbuddy.boardbuddyserver.event.ui
 
 import com.boardbuddy.boardbuddyserver.common.application.ApplicationAdmissionService
 import com.boardbuddy.boardbuddyserver.account.ui.CurrentAccount
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountProfileRepository
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
 import com.boardbuddy.boardbuddyserver.common.model.PaymentStatus
@@ -124,14 +125,15 @@ class EventsController(
         @CurrentAccount accountId: Long,
         @PathVariable eventId: Long
     ): ResponseEntity<ApiResponse<EventResponse>> {
-        val event = eventService.getEvent(accountId, eventId)
+        val (event, canInviteGuests) = eventService.getEventDetail(accountId, eventId)
         val response = singleEventResponse(
             event,
             eventService.getJoinedCount(event.id!!),
             eventService.getCurrentUserStatus(event.id!!, accountId),
             groupizeAdmissionAllowed = eventService.getGroupizeAdmissionAllowed(event, accountId)
-        )
-        return ResponseEntity.ok(ApiResponse.success(200, "Event retrieved successfully", response))
+        ).copy(canInviteGuests = canInviteGuests)
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(ApiResponse.success(200, "Event retrieved successfully", response))
     }
 
     @PostMapping("/api/events/{eventId}/join")
@@ -786,7 +788,10 @@ class EventsController(
         val hostCrewName: String? = null,
         val coHostCrewId: Long? = null,
         val coHostCrewName: String? = null,
-        val allowNonMemberApplications: Boolean = false
+        val allowNonMemberApplications: Boolean = false,
+        // Only the member detail endpoint computes this permission for the current account.
+        @get:JsonInclude(JsonInclude.Include.NON_NULL)
+        val canInviteGuests: Boolean? = null
     ) {
         companion object {
             fun from(

@@ -82,6 +82,7 @@ class EventListingIntegrationTest {
         val memberPage = read(user.id!!, "/api/events/page").path("items")
         assertThat(memberPage.size()).isEqualTo(1)
         assertThat(memberPage[0].path("id").asLong()).isEqualTo(linked.id)
+        assertThat(memberPage[0].has("canInviteGuests")).isFalse()
         assertThat(read(admin.id!!, "/api/dashboard/events/page").path("items").size()).isEqualTo(2)
     }
 

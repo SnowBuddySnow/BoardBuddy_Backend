@@ -68,6 +68,9 @@ class EventService(
             ?: collaboration.managesEvent(user, event)
     }
 
+    fun canInviteGuests(user: Account, event: Event): Boolean =
+        event.status == EventStatus.OPEN && user.isActive() && canEditEvent(user, event)
+
     fun canDeleteEvent(user: Account, event: Event): Boolean {
         return canEditEvent(user, event)
     }
@@ -174,9 +177,19 @@ class EventService(
             EventListingService.VISIBLE_STATUSES, org.springframework.data.domain.Pageable.unpaged()).content
     }
 
+    data class MemberEventDetail(val event: Event, val canInviteGuests: Boolean)
+
     @Transactional(readOnly = true)
-    fun getEvent(accountId: Long, eventId: Long): Event {
+    fun getEventDetail(accountId: Long, eventId: Long): MemberEventDetail {
         val user = getAccount(accountId)
+        val event = viewableEvent(user, eventId)
+        return MemberEventDetail(event, canInviteGuests(user, event))
+    }
+
+    @Transactional(readOnly = true)
+    fun getEvent(accountId: Long, eventId: Long): Event = viewableEvent(getAccount(accountId), eventId)
+
+    private fun viewableEvent(user: Account, eventId: Long): Event {
         val event = eventRepository.findById(eventId)
             .orElseThrow { ResourceNotFoundException("Event not found") }
         if (!canViewEvent(user, event)) {

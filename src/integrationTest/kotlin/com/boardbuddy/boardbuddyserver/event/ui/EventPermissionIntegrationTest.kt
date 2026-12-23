@@ -482,6 +482,12 @@ class EventPermissionIntegrationTest {
         val originalStartsAt = event.startsAt
         val originalCapacity = event.capacity
 
+        fun invitePermission(expected: Boolean) {
+            mockMvc.perform(get("/api/events/{eventId}", event.id).header("Authorization", bearer(manager)))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.data.canInviteGuests").value(expected))
+        }
+        invitePermission(false)
         mockMvc.perform(
             patch("/api/dashboard/events/{eventId}", event.id)
                 .header("Authorization", bearer(manager))
@@ -492,6 +498,7 @@ class EventPermissionIntegrationTest {
             .andExpect(jsonPath("$.data.title").value(originalTitle))
             .andExpect(jsonPath("$.data.capacity").value(originalCapacity))
 
+        invitePermission(true)
         val reloaded = eventRepository.findById(event.id!!).orElseThrow()
         assertThat(reloaded.title).isEqualTo(originalTitle)
         assertThat(reloaded.startsAt.withNano(0)).isEqualTo(originalStartsAt.withNano(0))
@@ -539,6 +546,7 @@ class EventPermissionIntegrationTest {
                 .header("Authorization", bearer(user))
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.title").value(event.title))
+            .andExpect(jsonPath("$.data.canInviteGuests").value(false))
     }
 
     @Test

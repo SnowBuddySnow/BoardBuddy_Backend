@@ -70,8 +70,8 @@ class GuestInvitationService(
             GuestInvitationTargetType.EVENT -> {
                 val targetEventId = eventId ?: throw IllegalArgumentException("eventId is required for EVENT guest invitation")
                 require(crewId == null) { "crewId must not be set for EVENT guest invitation" }
-                val targetEvent = requireAvailableEvent(targetEventId)
-                requireEventManager(account, targetEvent)
+                val targetEvent = events.findById(targetEventId).orElseThrow { ResourceNotFoundException("Event not found") }
+                requireInvitationAccess(account, targetEvent)
                 null to targetEvent
             }
         }
@@ -180,10 +180,7 @@ class GuestInvitationService(
             GuestInvitationTargetType.EVENT -> {
                 val event = invitation.event ?: throw ResourceNotFoundException("Event not found")
                 // Invitations issued before a role change must not outlive the issuer's authority.
-                requireEventManager(invitation.createdBy, event)
-                if (event.status != EventStatus.OPEN) {
-                    throw IllegalStateException("현재 참여할 수 없는 이벤트입니다.")
-                }
+                requireInvitationAccess(invitation.createdBy, event)
             }
         }
 
@@ -228,18 +225,12 @@ class GuestInvitationService(
         return crew
     }
 
-    private fun requireEventManager(account: Account, event: Event) {
-        if (!account.isActive() || !eventService.canEditEvent(account, event)) {
-            throw ForbiddenException("이벤트 운영진만 게스트를 초대할 수 있습니다.")
-        }
-    }
-
-    private fun requireAvailableEvent(eventId: Long): Event {
-        val event = events.findById(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
+    private fun requireInvitationAccess(account: Account, event: Event) {
+        if (eventService.canInviteGuests(account, event)) return
         if (event.status != EventStatus.OPEN) {
-            throw IllegalStateException("진행 중인 이벤트에서만 게스트 초대 링크를 만들 수 있습니다.")
+            throw IllegalStateException("진행 중인 이벤트에서만 게스트를 초대할 수 있습니다.")
         }
-        return event
+        throw ForbiddenException("이벤트 운영진만 게스트를 초대할 수 있습니다.")
     }
 
     private fun hash(token: String): String =
