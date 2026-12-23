@@ -97,16 +97,51 @@ prometheus.remote_write "grafana" {
 	}
 }
 
-loki.source.file "backend" {
-	targets = [{
-		"__path__"    = "/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application.log*",
+local.file_match "backend_logs" {
+	path_targets = [{
+		"__path__"    = "/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log",
 		"environment" = sys.env("OBSERVABILITY_ENVIRONMENT"),
 		"host"        = sys.env("OBSERVABILITY_HOST"),
 		"service"     = "boardbuddy-backend",
 		"job"         = "boardbuddy-backend",
 	}]
+	sync_period = "10s"
+}
+
+loki.source.file "backend" {
+	targets       = local.file_match.backend_logs.targets
 	tail_from_end = true
-	forward_to    = [loki.process.privacy.receiver]
+	forward_to    = [loki.process.backend.receiver]
+}
+
+loki.process "backend" {
+	stage.json {
+		expressions = {
+			level = "level",
+		}
+	}
+
+	stage.labels {
+		values = {
+			parsed_level = "level",
+		}
+	}
+
+	stage.match {
+		selector = `{parsed_level=~".+", parsed_level!~"(?i)^(WARN|ERROR|FATAL)$"}`
+		action   = "drop"
+	}
+
+	stage.match {
+		selector = `{parsed_level=""} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
+		action   = "drop"
+	}
+
+	stage.label_drop {
+		values = ["parsed_level"]
+	}
+
+	forward_to = [loki.process.privacy.receiver]
 }
 
 loki.source.journal "caddy" {
@@ -150,17 +185,32 @@ loki.source.journal "r2_backup" {
 
 loki.process "privacy" {
 	stage.replace {
-		expression = "(?i)\"(?:authorization|cookie|set-cookie|password|secret|token|access_token|refresh_token|client_secret|email|phone|mobile|user_id|account_id|session_id)\"\\s*:\\s*\"([^\"]*)\""
+		expression = "(?i)\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)(?:\"|$)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)bearer\\s+([A-Za-z0-9._~+/=-]+)"
+		expression = "(?i)\\\\\"(?:authorization|cookie|set-cookie|email|phone|mobile|user_?id|account_?id|session_?id|[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\\\\"\\s*:\\s*\\\\\"((?:\\\\\\\\\\\\\"|\\\\\\\\[^\"]|[^\\\\\"])*)(?:\\\\\"|$)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:password|passwd|secret|token|access_token|refresh_token|code|state)=([^&\\s,;]+)"
+		expression = "(?i)\\b(?:bearer|basic)\\s+([A-Za-z0-9._~+/=-]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)\\s*=\\s*\"((?:[^\"\\\\\\r\\n]|\\\\.)*)(?:\"|$)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)\\s*=\\s*'((?:[^'\\\\\\r\\n]|\\\\.)*)(?:'|$)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*|code|state)=([^&\\s,;\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -170,12 +220,12 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "((?:\\+82[- ]?|0)1[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4})"
+		expression = "((?:\\+82[- ]?|0)(?:1[016789]|70)[- ]?[0-9]{3,4}[- ]?[0-9]{4})"
 		replace    = "[REDACTED_PHONE]"
 	}
 
 	stage.replace {
-		expression = "(?i)(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s]+)"
+		expression = "(?i)\\b(?:email|phone|mobile|user(?:_?id)?|account(?:_?id)?|session(?:_?id)?)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
@@ -185,12 +235,27 @@ loki.process "privacy" {
 	}
 
 	stage.replace {
-		expression = "(?i)(?:authorization|cookie|set-cookie|password|passwd|secret|token)\\s*[:=]\\s*([^\\r\\n]+)"
+		expression = "(?i)\\b(?:authorization|cookie|set-cookie)\\s*[:=]\\s*([^\\r\\n\"}\\\\]+)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*\"((?:[^\"\\\\\\r\\n]|\\\\.)*)(?:\"|$)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*'((?:[^'\\\\\\r\\n]|\\\\.)*)(?:'|$)"
+		replace    = "[REDACTED]"
+	}
+
+	stage.replace {
+		expression = "(?i)\\b(?:[A-Za-z0-9_-]*(?:password|passwd|secret|token|api_?key)[A-Za-z0-9_-]*)\\s*[:=]\\s*([^,;\\s\"}\\\\]+)"
 		replace    = "[REDACTED]"
 	}
 
 	stage.match {
-		selector = `{service=~".+"} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
+		selector = `{service="system"} !~ "(?i)\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\b"`
 		action   = "drop"
 	}
 

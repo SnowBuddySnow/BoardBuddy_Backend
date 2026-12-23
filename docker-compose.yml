@@ -107,6 +107,7 @@ services:
     environment:
       <<: *backend-environment
       BOARD_BUDDY_BACKGROUND_JOBS_ENABLED: "false"
+      LOGGING_FILE_NAME: /var/log/boardbuddy/application-candidate.log
     ports:
       - "127.0.0.1:${CANDIDATE_APP_PORT:-8081}:8080"
 

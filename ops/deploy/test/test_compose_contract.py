@@ -20,6 +20,9 @@ class ComposeContractTest(unittest.TestCase):
         self.assertEqual(candidate['image'], primary['image'])
         self.assertEqual(candidate['environment']['BOARD_BUDDY_BACKGROUND_JOBS_ENABLED'], 'false')
         self.assertNotIn('BOARD_BUDDY_BACKGROUND_JOBS_ENABLED', primary['environment'])
+        self.assertEqual(primary['environment']['LOGGING_FILE_NAME'], '/var/log/boardbuddy/application.log')
+        self.assertEqual(candidate['environment']['LOGGING_FILE_NAME'], '/var/log/boardbuddy/application-candidate.log')
+        self.assertNotEqual(candidate['environment']['LOGGING_FILE_NAME'], primary['environment']['LOGGING_FILE_NAME'])
         self.assertEqual(primary['stop_grace_period'], '45s')
         for service in [primary, candidate, mysql]:
             self.assertEqual(service['logging'], {'driver': 'json-file', 'options': {'max-size': '10m', 'max-file': '3'}})

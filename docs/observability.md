@@ -103,6 +103,131 @@ loopback port 9091 by Compose. The scrape token is not an application JWT. Alloy
 does not mount the Docker socket, open a listening network port, or discover
 arbitrary containers. Its service is memory- and CPU-limited.
 
+## Application logging and request correlation
+
+### Structured Logback format
+
+Application logging is configured in `src/main/resources/logback-spring.xml`
+using Spring Boot 4's native `StructuredLogFormatter` / `JsonWriter` API (zero
+external logging dependencies) via `BoardBuddyLogEncoder`,
+`BoardBuddyStructuredLogFormatter`, and `OptionalRollingFileAppender`:
+
+- **`local`, `test`, and `ci`** (any `OBSERVABILITY_ENVIRONMENT` other than
+  `staging` or `production`): emits human-readable console output that explicitly
+  prints `[%X{requestId:-}]`. File logging stays inactive unless
+  `logging.file.name` (`LOGGING_FILE_NAME`) is set, so tests and local runs never
+  create stray log files.
+- **`staging` and `production`** (`OBSERVABILITY_ENVIRONMENT=staging|production`):
+  emits single-line JSON to both stdout and the bounded rolling file configured
+  by `LOGGING_FILE_NAME` (`/var/log/boardbuddy/application.log` on the canonical
+  backend container and `/var/log/boardbuddy/application-candidate.log` on the
+  temporary bridged deployment candidate so concurrent containers never contend
+  on active or rotated files). Each JSON line is enforced to at most **720 UTF-8
+  bytes** (including the trailing newline, leaving 48 bytes of headroom below
+  Alloy's 768-byte drop limit) so multi-byte Korean messages and exceptions
+  never exceed Alloy's 768-byte drop limit or produce invalid JSON:
+  - `timestamp` (ISO-8601 UTC)
+  - `level` (`INFO`, `WARN`, `ERROR`, etc.)
+  - `logger` (abbreviated to stay concise)
+  - `message` (single-line sanitized, shrunk at Unicode code-point boundaries only
+    after `exception` if needed to satisfy the 720-byte UTF-8 budget)
+  - `requestId` (canonical lowercase UUID from `MDC["requestId"]`, omitted when
+    outside a request)
+  - `environment` (`OBSERVABILITY_ENVIRONMENT`)
+  - `revision` (`APP_REVISION`)
+  - `exception` (optional concise single-line class, message, top frames, and
+    root cause, shrunk first at Unicode code-point boundaries to fit the
+    720-byte UTF-8 budget)
+- **Rolling-file bounds**: `application.yaml` preserves the bounded
+  `SizeAndTimeBasedRollingPolicy` (`10MB` max file size, `7` daily archives,
+  `200MB` total cap, `clean-history-on-start: true`), writing `application.log`
+  (canonical) and `application-candidate.log` (bridged candidate) into the
+  `boardbuddy_backend_logs` Docker volume. `ops/monitoring/agent/config.alloy`
+  discovers `application*.log`, parses JSON `level` via `stage.json`, and keeps
+  only `WARN`/`ERROR`/`FATAL` JSON entries (with raw-line severity fallback for
+  non-JSON JVM startup output) without corrupting JSON during redaction.
+
+### Request ID correlation and PII-safe HTTP access summary
+
+- `RequestIdFilter` (`Ordered.HIGHEST_PRECEDENCE + 10`) runs before Spring
+  Security so even 401/403 responses carry a correlation ID. It accepts an
+  incoming `X-Request-Id` header **only** when it strictly matches a canonical
+  UUID (normalized to 36-character lowercase); missing, arbitrary, PII-like, or
+  malformed values are replaced with a fresh `UUID.randomUUID()`. It stores the
+  ID in `MDC["requestId"]`, echoes `X-Request-Id` on the response, and clears
+  the MDC key in `finally`.
+- `HttpAccessLogFilter` (`RequestIdFilter.FILTER_ORDER + 1`) logs one compact
+  summary line after every request completes:
+  `http_access method=<METHOD> path=<ROUTE_PATTERN_OR_TOKEN> status=<CODE> durationMs=<MS> requestId=<UUID>`.
+  - **Matched route templates only**: `path` is resolved strictly from Spring
+    MVC's `HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE` (for example
+    `/api/season-house-invitations/{token}/preview`). When no controller pattern
+    matches (unmatched 404 or Spring Security 401/403 before MVC dispatch), it
+    logs a fixed placeholder (`<unmatched>`, `<rejected>`, or `<unresolved>`)
+    and **never** logs the raw `requestURI`.
+  - **Log levels**: `INFO` for `< 400`, `WARN` for `400..499`, `ERROR` for
+    `>= 500` (including uncaught exceptions). This lets Alloy's parsed `level`
+    filter ship request failures to Grafana Cloud Loki without flooding the Free
+    tier with routine `2xx` traffic.
+  - **Health/scrape noise suppression**: healthy (`< 400`) requests to
+    `/actuator/health`, `/actuator/health/**`, and `/actuator/prometheus` are
+    logged at `DEBUG` only (skipped at `INFO`). Failing (`>= 400`) probes or
+    unauthorized scrapes are still logged at `WARN`/`ERROR`.
+  - **Zero-PII guarantee**: `HttpAccessLogFilter` logs only the HTTP method,
+    matched MVC route template (or fixed placeholder), status code, duration,
+    and canonical UUID `requestId`. It **never** logs raw URI paths, invitation
+    tokens, query strings, request/response headers, cookies, bearer/OAuth
+    tokens, phone numbers, email addresses, client IPs, or request/response
+    bodies.
+
+### Live-host Alloy rollout and retention checklist
+
+Before enabling live log shipping on DigitalOcean hosts (tracking the gaps
+recorded in [the live audit](observability-audit-2026-12-01.md)):
+
+1. **Rotate expired telemetry and management tokens**: replace the expired
+   Grafana Cloud management, Prometheus/Loki read, and Prometheus/Loki write
+   tokens plus the Cloudflare management token in protected operator storage and
+   update GitHub secrets (`GRAFANA_METRICS_READ_TOKEN`,
+   `GRAFANA_LOGS_READ_TOKEN`) and host secret files under
+   `/etc/boardbuddy/monitoring-agent/secrets/`.
+2. **Satisfy staging host prerequisites**: restore at least 256 MiB available RAM
+   on `boardbuddy-stg` without lowering `install-agent.sh`'s memory gate, install
+   the Debian `acl` package (`setfacl`), provision `METRICS_SCRAPE_TOKEN` through
+   the normal backend deployment flow (never restarting the app outside the
+   standard deploy), and update the host container-metrics collector.
+3. **Install and verify Alloy on staging first, then production**: run
+   `ops/monitoring/agent/install-agent.sh` on staging, confirm JSON `WARN`/`ERROR`
+   lines from `/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log`
+   and Prometheus scrapes arrive in Grafana Cloud with `requestId`, `environment`,
+   and `revision` intact, and only then repeat on production.
+4. **Verify 3-month access-log retention separately from Grafana Cloud Free**:
+   Grafana Cloud Free retains shipped Loki logs for **14 days**, and the backend
+   container rolling-file policy keeps up to **7 days / 200 MB** of local
+   application logs. If operational or privacy/compliance policy requires
+   **3-month access-log retention**, verify and maintain that 90-day retention on
+   the edge/host access-log store (for example Caddy/reverse-proxy access logs or
+   archived host storage with bounded rotation and PII redaction) rather than
+   relying on Loki's 14-day Free-tier window or the 7-day backend rolling volume.
+
+### Preparing an access-log retention change
+
+`python3 ops/monitoring/access_retention.py ENV SOURCE CANDIDATE --peak-mib-per-day PEAK --log-budget-mib BUDGET`
+writes a private review file for the observed 100 MiB Caddy configuration.
+Use the rounded-up peak daily uncompressed volume with growth headroom. Reserve
+space for backups, database growth, image rollback and temporary compression
+before assigning a log budget. The command refuses to overwrite an existing
+file and changes only the selected site's archive count and age.
+
+Compare the candidate privately, validate it with the installed Caddy version
+and preserve ownership, permissions and a rollback copy. For the same output
+filename, schedule the restart required by [Caddy file logging](https://caddyserver.com/docs/caddyfile/directives/log#file)
+or separately plan a filename cutover and expiration of old files. A reload
+alone cannot verify this change. Check real rotation, available space, oldest
+retained timestamps and expiry of low-volume files in staging before production.
+The 90-day sizing estimate cannot recover missing historical logs or guarantee
+per-record deletion times. Do not forward raw Caddy files to Loki.
+
 ## Cost and safety limits
 
 The configuration is designed for Grafana Cloud Free and Cloudflare Workers Free

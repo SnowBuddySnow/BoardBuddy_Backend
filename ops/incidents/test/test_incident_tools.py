@@ -84,6 +84,136 @@ class IncidentToolTests(unittest.TestCase):
         for value in ["JsonSecret", "BearerSecret", "QuerySecret", "person@example.com", "010-1234-5678", "203.0.113.9"]:
             self.assertNotIn(value, line)
 
+    def test_alloy_backend_pipeline_parses_json_levels_tails_candidate_logs_and_preserves_json_on_redaction(self):
+        root = Path(__file__).resolve().parents[3]
+        config = (root / "ops/monitoring/agent/config.alloy").read_text()
+        self.assertIn('/var/lib/docker/volumes/boardbuddy_backend_logs/_data/application*.log', config)
+        self.assertIn('stage.json {', config)
+        self.assertIn('level = "level"', config)
+        self.assertIn('parsed_level!~"(?i)^(WARN|ERROR|FATAL)$"', config)
+        self.assertIn('{service="system"} !~ "(?i)\\\\b(warn(?:ing)?|error|failed|failure|fatal|panic)\\\\b"', config)
+
+        structured_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.b.c.f.HttpAccessLogFilter",
+            "message": "authorization: Bearer SecretTok token=QuerySecret user_id=42 person@example.com 010-1234-5678 203.0.113.9",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted = structured_line
+        for stage in re.findall(r"stage\.replace\s*\{(.*?)\n\s*\}", config, re.S):
+            pattern = json.loads(re.search(r'expression\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            replacement = json.loads(re.search(r'replace\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            compiled = re.compile(pattern)
+            def replace_capture(match):
+                begin, end = match.span(1)
+                return match.group(0)[:begin - match.start()] + replacement + match.group(0)[end - match.start():]
+            redacted = compiled.sub(replace_capture, redacted)
+        parsed = json.loads(redacted)
+        self.assertEqual(parsed["level"], "ERROR")
+        self.assertEqual(parsed["requestId"], "550e8400-e29b-41d4-a716-446655440000")
+        self.assertEqual(parsed["revision"], "abc123")
+        for secret in ["SecretTok", "QuerySecret", "person@example.com", "010-1234-5678", "203.0.113.9"]:
+            self.assertNotIn(secret, redacted)
+
+    def test_alloy_replacements_handle_escaped_json_tokens_escaped_quotes_and_pre_redacted_764b_lines(self):
+        root = Path(__file__).resolve().parents[3]
+        config = (root / "ops/monitoring/agent/config.alloy").read_text()
+        stages = []
+        for stage in re.findall(r"stage\.replace\s*\{(.*?)\n\s*\}", config, re.S):
+            pattern = json.loads(re.search(r'expression\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            replacement = json.loads(re.search(r'replace\s*=\s*("(?:[^"\\]|\\.)*")', stage).group(1))
+            stages.append((re.compile(pattern), replacement))
+
+        def apply_stages(raw):
+            out = raw
+            for compiled, replacement in stages:
+                def replace_capture(match):
+                    begin, end = match.span(1)
+                    return match.group(0)[:begin - match.start()] + replacement + match.group(0)[end - match.start():]
+                out = compiled.sub(replace_capture, out)
+            return out
+
+        # 1. Escaped JSON tokens & escaped quotes inside JSON values must redact without corrupting outer JSON
+        escaped_json_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.Auth",
+            "message": 'Upstream body {"token":"my\\"JsonSecret","password":"p\\"Secret"}',
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted_escaped = apply_stages(escaped_json_line)
+        parsed_escaped = json.loads(redacted_escaped)
+        self.assertEqual(parsed_escaped["level"], "ERROR")
+        self.assertNotIn("JsonSecret", redacted_escaped)
+        self.assertNotIn("p\\\"Secret", redacted_escaped)
+        self.assertNotIn("Secret", redacted_escaped)
+
+        # 2. Direct JSON object containing escaped quotes inside a secret value must remain valid JSON
+        direct_json_line = '{"token":"my\\"DirectSecret","level":"ERROR"}'
+        redacted_direct = apply_stages(direct_json_line)
+        parsed_direct = json.loads(redacted_direct)
+        self.assertEqual(parsed_direct["token"], "[REDACTED]")
+        self.assertNotIn("DirectSecret", redacted_direct)
+
+        # 3. Pre-redacted 764-byte backend JSON entry containing `code=[REDACTED]` must stay idempotent and <= 768B
+        prefix_obj = {
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "WARN",
+            "logger": "c.b.Auth",
+            "message": "code=[REDACTED] ",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        }
+        pad_len = 764 - len(json.dumps(prefix_obj).encode("utf-8"))
+        prefix_obj["message"] += "a" * pad_len
+        line_764 = json.dumps(prefix_obj)
+        self.assertEqual(len(line_764.encode("utf-8")), 764)
+
+        after_alloy = apply_stages(line_764)
+        self.assertEqual(after_alloy, line_764)
+        self.assertLessEqual(len(after_alloy.encode("utf-8")), 768)
+        self.assertEqual(json.loads(after_alloy)["level"], "WARN")
+
+        # 4. camelCase compound secret keys redact cleanly while 764-byte `zipcode=x` does NOT trigger `code=` redaction
+        camel_line = json.dumps({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "ERROR",
+            "logger": "c.b.Auth",
+            "message": '{"accessToken":"secret123","refreshToken":"secret456"} accessToken=q1 refreshToken=q2',
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        })
+        redacted_camel = apply_stages(camel_line)
+        self.assertNotIn("secret123", redacted_camel)
+        self.assertNotIn("secret456", redacted_camel)
+        self.assertNotIn("=q1", redacted_camel)
+        self.assertNotIn("=q2", redacted_camel)
+        self.assertEqual(json.loads(redacted_camel)["level"], "ERROR")
+
+        zip_obj = {
+            "timestamp": "2026-12-20T00:00:00Z",
+            "level": "WARN",
+            "logger": "c.b.Auth",
+            "message": "zipcode=x ",
+            "requestId": "550e8400-e29b-41d4-a716-446655440000",
+            "environment": "staging",
+            "revision": "abc123",
+        }
+        zip_obj["message"] += "z" * (764 - len(json.dumps(zip_obj).encode("utf-8")))
+        zip_line_764 = json.dumps(zip_obj)
+        self.assertEqual(len(zip_line_764.encode("utf-8")), 764)
+        after_alloy_zip = apply_stages(zip_line_764)
+        self.assertEqual(after_alloy_zip, zip_line_764)
+        self.assertLessEqual(len(after_alloy_zip.encode("utf-8")), 768)
+        self.assertIn("zipcode=x ", after_alloy_zip)
+
     def test_metric_selectors_quote_environment_values(self):
         for templates in METRIC_QUERIES.values():
             for template in templates:
