@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.account.application
 
+import com.boardbuddy.boardbuddyserver.event.domain.ConsentCategory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.scheduling.annotation.Scheduled
@@ -20,6 +21,9 @@ import java.time.LocalDateTime
  *   including unsubmitted consent drafts.
  * - Season-house guests: name and phone number redacted 2 years after their last stay (or after
  *   registering, if they never stayed), with the free text on their stays and charges.
+ * - Health, diet and emergency-contact answers given for an event: removed 30 days after that event
+ *   ends, for members and non-members alike. Each event has its own clock, so joining another event
+ *   does not keep an old answer, and an answer copied into an account by conversion goes too.
  */
 @Service
 class PrivacyRetentionService(
@@ -29,6 +33,14 @@ class PrivacyRetentionService(
     companion object {
         /** Season-house guests: decided 2026-12-10 (privacy policy 3항, Decision card). */
         const val GUEST_RETENTION_YEARS = 2L
+
+        /** Answers needed only to run the event safely. Whether the person agreed is kept, the text is not. */
+        val EVENT_ONLY_ANSWER_CATEGORIES = listOf(
+            ConsentCategory.MEDICATION_INFORMATION,
+            ConsentCategory.DIETARY_ACCESSIBILITY,
+            ConsentCategory.SENSITIVE_INFORMATION,
+            ConsentCategory.EMERGENCY_CONTACT
+        )
     }
 
     data class RetentionSummary(
@@ -36,7 +48,8 @@ class PrivacyRetentionService(
         val purgedExpiredTokens: Int,
         val redactedNonMemberProfiles: Int,
         val scrubbedDeletedAccountRecords: Int,
-        val redactedSeasonHouseGuests: Int = 0
+        val redactedSeasonHouseGuests: Int = 0,
+        val purgedEventAnswers: Int = 0
     )
 
     @Transactional
@@ -52,6 +65,7 @@ class PrivacyRetentionService(
         val purgedChallenges = purgeExpiredVerificationChallenges(sevenDaysAgo)
         val purgedTokens = purgeExpiredTokensAndSessions(sevenDaysAgo)
         val redactedNonMembers = redactExpiredNonMemberProfiles(nowTs, thirtyDaysAgo, oneYearAgo)
+        val purgedAnswers = purgeEventOnlyAnswers(thirtyDaysAgo)
         val scrubbedDeleted = scrubDeletedAccountResidualPii(nowTs, oneYearAgo)
         val redactedGuests = redactExpiredSeasonHouseGuests(
             now.toLocalDate().minusYears(GUEST_RETENTION_YEARS),
@@ -70,8 +84,27 @@ class PrivacyRetentionService(
             purgedExpiredTokens = purgedTokens,
             redactedNonMemberProfiles = redactedNonMembers,
             scrubbedDeletedAccountRecords = scrubbedDeleted,
-            redactedSeasonHouseGuests = redactedGuests
+            redactedSeasonHouseGuests = redactedGuests,
+            purgedEventAnswers = purgedAnswers
         )
+    }
+
+    private fun purgeEventOnlyAnswers(cutoff: Timestamp): Int {
+        val categories = EVENT_ONLY_ANSWER_CATEGORIES.joinToString(",") { "'${it.name}'" }
+        return listOf("event_participant_consents", "event_participant_consent_drafts", "event_non_member_consents").sumOf { table ->
+            jdbcTemplate.update(
+                """
+                UPDATE $table c
+                JOIN event_consent_items i ON i.id = c.consent_item_id
+                JOIN events e ON e.id = i.event_id
+                SET c.response_text = NULL
+                WHERE c.response_text IS NOT NULL
+                  AND i.category IN ($categories)
+                  AND COALESCE(e.ends_at, e.starts_at) < ?
+                """.trimIndent(),
+                cutoff
+            )
+        }
     }
 
     private fun purgeExpiredVerificationChallenges(cutoff: Timestamp): Int {

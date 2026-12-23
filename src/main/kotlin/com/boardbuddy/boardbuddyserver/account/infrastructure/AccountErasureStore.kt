@@ -15,4 +15,16 @@ class AccountErasureStore(private val jdbcTemplate: JdbcTemplate) {
         // Cascade FK removes child refresh_tokens rows together with the account's sessions.
         jdbcTemplate.update("DELETE FROM refresh_sessions WHERE account_id = ?", accountId)
     }
+
+    /** Answers typed into an event consent form but never submitted; nobody needs them after withdrawal. */
+    fun deleteConsentDrafts(accountId: Long) {
+        jdbcTemplate.update(
+            """
+            DELETE d FROM event_participant_consent_drafts d
+            JOIN event_participants ep ON ep.id = d.event_participant_id
+            WHERE ep.user_id = ?
+            """.trimIndent(),
+            accountId
+        )
+    }
 }
