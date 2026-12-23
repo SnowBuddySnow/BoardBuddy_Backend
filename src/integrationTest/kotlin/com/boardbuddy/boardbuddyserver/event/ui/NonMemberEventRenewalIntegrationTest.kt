@@ -287,7 +287,7 @@ class NonMemberEventRenewalIntegrationTest {
             .andReturn()
         val proofToken = json.readTree(confirmOtpRes.response.contentAsString).path("data").path("proofToken").asString()
 
-        fun applyWith(sensitiveConsent: Boolean) = mvc.perform(
+        fun applyWith(sensitiveConsent: Boolean = true, thirdPartyAccepted: Boolean? = true) = mvc.perform(
             post("/api/public/events/$eventCode/non-member/apply")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
@@ -300,7 +300,8 @@ class NonMemberEventRenewalIntegrationTest {
                             "schoolName" to externalSchool.name,
                             "crewName" to "고려대 스노우폭스",
                             "privacyAccepted" to true,
-                            "privacyVersion" to 1,
+                            "privacyVersion" to 2,
+                            "thirdPartyAccepted" to thirdPartyAccepted,
                             "consentResponses" to listOf(
                                 mapOf("consentItemId" to safetyItem.id, "agreed" to true),
                                 mapOf("consentItemId" to noteItem.id, "responseText" to "프리스타일"),
@@ -313,15 +314,20 @@ class NonMemberEventRenewalIntegrationTest {
         )
         // Health answers are refused without the separate consent, and nothing is stored.
         applyWith(sensitiveConsent = false).andExpect(status().isBadRequest)
+        // Version 2 asks for provision to the managers on its own, so collection alone is not enough.
+        applyWith(thirdPartyAccepted = null).andExpect(status().isBadRequest)
+        applyWith(thirdPartyAccepted = false).andExpect(status().isBadRequest)
         assertThat(nonMemberParticipants.existsByEventId(eventId)).isFalse()
 
-        val applyRes = applyWith(sensitiveConsent = true).andExpect(status().isOk)
+        val applyRes = applyWith().andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("PENDING"))
             .andExpect(jsonPath("$.data.conversionToken").isNotEmpty)
             .andReturn()
 
         val receiptCode = json.readTree(applyRes.response.contentAsString).path("data").path("receiptCode").asString()
         val conversionToken = json.readTree(applyRes.response.contentAsString).path("data").path("conversionToken").asString()
+
+        assertThat(nonMemberParticipants.findAll().single { it.publicCode == receiptCode }.privacyVersion).isEqualTo(2)
 
         // 5. Outsider cannot access unified roster; co-host manager CAN manage non-members identically!
         mvc.perform(get("/api/dashboard/events/$eventId/roster").header("Authorization", bearer(outsider)))

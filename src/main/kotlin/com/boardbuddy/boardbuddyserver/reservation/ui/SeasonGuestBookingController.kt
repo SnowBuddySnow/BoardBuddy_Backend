@@ -46,7 +46,8 @@ class SeasonGuestBookingController(
     }
 
     @PostMapping("/api/public/season-guests/phone/confirm")
-    fun confirm(@Valid @RequestBody request: Confirm) = ok(access.confirm(request.token, request.challengeId, request.code, request.name, request.privacyConsent))
+    fun confirm(@Valid @RequestBody request: Confirm) = ok(access.confirm(request.token, request.challengeId, request.code, request.name,
+        request.privacyConsent, request.privacyVersion ?: 1, request.thirdPartyConsent == true))
 
     @PostMapping("/api/public/season-guests/availability")
     @Transactional(readOnly = true)
@@ -118,7 +119,8 @@ class SeasonGuestBookingController(
     data class Link(@field:NotBlank @field:Size(max = 43) val token: String = "")
     data class Phone(@field:NotBlank @field:Size(max = 43) val token: String = "", @field:NotBlank @field:Size(max = 20) val phoneNumber: String = "", val privacyConsent: Boolean = false)
     data class Confirm(@field:NotBlank @field:Size(max = 43) val token: String = "", @field:NotBlank val challengeId: String = "",
-        @field:NotBlank @field:Size(max = 12) val code: String = "", @field:NotBlank @field:Size(max = 50) val name: String = "", val privacyConsent: Boolean = false)
+        @field:NotBlank @field:Size(max = 12) val code: String = "", @field:NotBlank @field:Size(max = 50) val name: String = "", val privacyConsent: Boolean = false,
+        val privacyVersion: Int? = 1, val thirdPartyConsent: Boolean? = false)
     data class Session(@field:NotBlank @field:Size(max = 43) val bookingToken: String = "")
     data class Availability(@field:NotBlank @field:Size(max = 43) val bookingToken: String = "", val from: LocalDate, val to: LocalDate)
     data class Admission(@field:NotBlank @field:Size(max = 43) val bookingToken: String = "", val date: LocalDate,
