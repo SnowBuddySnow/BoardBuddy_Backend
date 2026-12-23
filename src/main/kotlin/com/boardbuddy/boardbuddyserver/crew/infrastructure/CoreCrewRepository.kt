@@ -30,6 +30,9 @@ interface CoreCrewRepository : JpaRepository<CoreCrew, Long> {
         approvalStatus: CrewApprovalStatus
     ): Boolean
 
+    fun existsByNameIgnoreCase(name: String): Boolean
+    fun existsByUnmanagedTrueAndNameIgnoreCase(name: String): Boolean
+
     fun existsByRequestedByAndApprovalStatus(requestedBy: Account, approvalStatus: CrewApprovalStatus): Boolean
     fun findAllByRequestedBy(requestedBy: Account): List<CoreCrew>
     fun findAllByStatusAndApprovalStatusOrderByNameAsc(

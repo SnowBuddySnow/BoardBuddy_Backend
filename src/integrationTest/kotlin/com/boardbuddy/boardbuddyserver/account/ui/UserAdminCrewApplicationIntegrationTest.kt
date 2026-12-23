@@ -8,6 +8,12 @@ import com.boardbuddy.boardbuddyserver.crew.application.SchoolManagementDevelope
 import com.boardbuddy.boardbuddyserver.crew.domain.*
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolRepository
+import com.boardbuddy.boardbuddyserver.event.domain.*
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventOrganizerGroupRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
+import org.springframework.http.MediaType
+import java.time.LocalDateTime
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.whenever
@@ -39,6 +45,64 @@ class UserAdminCrewApplicationIntegrationTest {
     @Autowired lateinit var crewService: com.boardbuddy.boardbuddyserver.crew.application.CrewService
     @Autowired lateinit var service: UserAdminService
     @MockitoBean lateinit var developerAccess: SchoolManagementDeveloperAccess
+
+    @Autowired lateinit var schools: SchoolRepository
+    @Autowired lateinit var groups: EventOrganizerGroupRepository
+    @Autowired lateinit var events: EventRepository
+
+    @Test
+    fun unmanagedCrewAdmitsEventApplicantsUntilDeveloperAssignsCaptain() {
+        val operator = developer()
+        val user = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val other = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE))
+        val school = schools.saveAndFlush(School(name = "School-${UUID.randomUUID()}"))
+        val name = "Crew-${UUID.randomUUID()}"
+        val entry = """{"name":" $name ","schoolId":${school.id}}"""
+        fun register(actor: Account, body: String) = mvc.perform(post("/api/admin/crews/unmanaged")
+            .header("Authorization", bearer(actor)).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"crews":[$body]}"""))
+        register(user, entry).andExpect(status().isForbidden)
+        register(operator, """{"name":"  "}""").andExpect(status().isBadRequest)
+        register(operator, "$entry,$entry").andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.length()").value(1))
+            .andExpect(jsonPath("$.data[0].unmanaged").value(true))
+            .andExpect(jsonPath("$.data[0].seasonHouseActive").value(false))
+        register(operator, entry).andExpect(jsonPath("$.data.length()").value(0))
+        val crew = crews.findAll().single { it.name == name }
+        assertThat(crew.requestedBy).isNull()
+        assertThat(memberships.findAllByCrewAndStatus(crew, CrewMembershipStatus.ACTIVE)).isEmpty()
+        mvc.perform(get("/api/crews/discover").param("query", name).header("Authorization", bearer(user)))
+            .andExpect(jsonPath("$.data[0].unmanaged").value(true))
+        val event = events.saveAndFlush(Event(title = "School event", startsAt = LocalDateTime.now().plusDays(2),
+            capacity = 10, status = EventStatus.OPEN, visibilityType = VisibilityType.PUBLIC, joinPolicy = JoinPolicy.INSTANT,
+            kusbfAssociated = true, createdByUserId = operator.id!!,
+            organizerGroup = groups.saveAndFlush(EventOrganizerGroup(name = "Hosts"))))
+        fun joinEvent() = mvc.perform(post("/api/events/${event.id}/join").header("Authorization", bearer(user)))
+        joinEvent().andExpect(status().isForbidden)
+        fun apply(actor: Account) = mvc.perform(post("/api/crews/${crew.id}/applications")
+            .header("Authorization", bearer(actor)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        apply(user).andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("JOINED"))
+        apply(user).andExpect(status().isBadRequest)
+        val member = memberships.findByAccountAndStatus(user, CrewMembershipStatus.ACTIVE).orElseThrow()
+        assertThat(member.role).isEqualTo(CrewRole.CREW_MEMBER)
+        assertThat(passes.findAllByMembershipIdOrderByStartsOnDesc(member.id!!)).isEmpty()
+        for (path in listOf("crews", "operations/crews")) {
+            mvc.perform(get("/api/$path/${crew.id}/members").header("Authorization", bearer(user)))
+                .andExpect(status().isForbidden)
+        }
+        joinEvent().andExpect(status().isCreated).andExpect(jsonPath("$.data.status").value("JOINED"))
+        fun changeRole(actor: Account, role: String) = mvc.perform(patch("/api/admin/users/${user.id}/crews/${crew.id}/role")
+            .header("Authorization", bearer(actor)).contentType(MediaType.APPLICATION_JSON).content("""{"role":"$role"}"""))
+        changeRole(user, "CREW_CAPTAIN").andExpect(status().isForbidden)
+        changeRole(operator, "CREW_MANAGER").andExpect(status().isBadRequest)
+        changeRole(operator, "CREW_CAPTAIN").andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.crewMemberships[0].unmanaged").value(false))
+            .andExpect(jsonPath("$.data.crewMemberships[0].role").value("CREW_CAPTAIN"))
+        assertThat(memberships.findById(member.id!!).orElseThrow().managerAccess).isTrue()
+        register(operator, entry).andExpect(jsonPath("$.data.length()").value(0))
+        apply(other).andExpect(jsonPath("$.data.status").value("PENDING"))
+        joinEvent().andExpect(jsonPath("$.data.status").value("JOINED"))
+    }
 
     @Test
     fun developerSeesPendingApplicationAndCanApproveWithoutMembershipOrSchoolVerification() {

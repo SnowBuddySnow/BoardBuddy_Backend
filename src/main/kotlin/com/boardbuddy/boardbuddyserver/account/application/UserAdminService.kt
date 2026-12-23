@@ -137,11 +137,20 @@ class UserAdminService(
         role: CrewRole
     ): UserAdminSummary {
         requireDeveloper(developerAccountId)
-        crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
+        val crew = crews.findForInvitation(crewId).orElseThrow { ResourceNotFoundException("Crew not found") }
         val target = accountRepository.findById(targetAccountId)
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val membership = activeMembership(targetAccountId, crewId)
 
+        if (crew.unmanaged) {
+            check(role == CrewRole.CREW_CAPTAIN) { "먼저 크루장을 지정해 주세요." }
+            check(target.isActive() && crew.isActive() && crew.approvalStatus == CrewApprovalStatus.APPROVED) {
+                "활성 크루와 활동 중인 멤버만 정식 운영을 시작할 수 있어요."
+            }
+            crew.unmanaged = false
+            membership.updateManagerAccess(true)
+            logger.info("Developer {} activated crew {} with captain {}", developerAccountId, crewId, targetAccountId)
+        }
         if (membership.role == CrewRole.CREW_CAPTAIN && role != CrewRole.CREW_CAPTAIN) {
             throw IllegalStateException("Assign another crew captain to transfer the captain role")
         }
@@ -172,6 +181,7 @@ class UserAdminService(
             .orElseThrow { ResourceNotFoundException("Account not found") }
         val membership = activeMembership(targetAccountId, crewId)
 
+        check(!membership.crew.unmanaged) { "먼저 크루장을 지정해 주세요." }
         if (membership.role != CrewRole.CREW_CAPTAIN) {
             membership.changeRole(if (crewManager) CrewRole.CREW_MANAGER else CrewRole.CREW_MEMBER)
         }
@@ -321,7 +331,8 @@ class UserAdminService(
         val crewCode: String,
         val crewName: String,
         val role: CrewRole,
-        @get:JsonProperty("crewManager") val isCrewManager: Boolean
+        @get:JsonProperty("crewManager") val isCrewManager: Boolean,
+        val unmanaged: Boolean
     ) {
         companion object {
             fun from(membership: CrewMembership): CrewMembershipSummary {
@@ -330,7 +341,8 @@ class UserAdminService(
                     membership.crew.publicCode ?: "",
                     membership.crew.name,
                     membership.role,
-                    membership.hasManagerAccess()
+                    membership.hasManagerAccess(),
+                    membership.crew.unmanaged
                 )
             }
         }

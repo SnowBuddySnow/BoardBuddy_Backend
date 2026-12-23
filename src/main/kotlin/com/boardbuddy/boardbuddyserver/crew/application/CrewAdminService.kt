@@ -81,7 +81,8 @@ class CrewAdminService(
         }
 
         val name = (command.name ?: "").trim()
-        if (crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCaseAndApprovalStatusNot(
+        if (crewRepository.existsByUnmanagedTrueAndNameIgnoreCase(name) ||
+            crewRepository.existsByAffiliatedSchoolIsNullAndNameIgnoreCaseAndApprovalStatusNot(
                 name,
                 CrewApprovalStatus.REJECTED
             )
@@ -89,12 +90,45 @@ class CrewAdminService(
             throw IllegalStateException("같은 이름의 크루가 이미 있어요. 기존 크루에 가입하거나 다른 이름을 써 주세요.")
         }
 
-        val pin = CrewPinGenerator.generate()
+        val crew = register(name, requester, null, command.profileImageUrl)
+        val joinedMembership = CrewMembership(
+            account = requester,
+            crew = crew,
+            role = CrewRole.CREW_CAPTAIN,
+            status = CrewMembershipStatus.ACTIVE,
+            joinedAt = LocalDateTime.now()
+        ).apply { updateManagerAccess(true) }
+        membershipRepository.save(joinedMembership)
+        initialPasses.assign(joinedMembership, accountId)
+        return crew
+    }
 
-        val crew = crewRepository.save(
+    data class DirectoryEntry(val name: String, val schoolId: Long?)
+
+    @Transactional
+    fun registerUnmanaged(accountId: Long, entries: List<DirectoryEntry>): List<CoreCrew> {
+        requireDeveloper(accountId)
+        return entries.mapNotNull { entry ->
+            val name = entry.name.trim()
+            val school = entry.schoolId?.let {
+                schoolRepository.findByIdAndActiveTrue(it)
+                    .orElseThrow { ResourceNotFoundException("Active school not found") }
+            }
+            // Never replace an existing crew or silently affiliate an unlinked namesake.
+            val exists = if (school == null) crewRepository.existsByNameIgnoreCase(name)
+            else crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(school, name) ||
+                crewRepository.existsByAffiliatedSchoolAndNameIgnoreCase(null, name)
+            if (exists) null else register(name, null, school, null)
+        }
+    }
+
+    private fun register(name: String, requester: Account?, school: School?, image: String?): CoreCrew {
+        val pin = CrewPinGenerator.generate()
+        return crewRepository.save(
             CoreCrew(
                 name = name,
-                affiliatedSchool = null,
+                affiliatedSchool = school,
+                unmanaged = requester == null,
                 status = CrewStatus.ACTIVE,
                 approvalStatus = CrewApprovalStatus.APPROVED,
                 requestedBy = requester,
@@ -108,19 +142,9 @@ class CrewAdminService(
                 reservationPeriodLimitDays = 0,
                 crewPin = pin,
                 crewPinHash = PIN_ENCODER.encode(pin)!!,
-                profileImageUrl = blankToNull(command.profileImageUrl)
+                profileImageUrl = blankToNull(image)
             )
         )
-        val joinedMembership = CrewMembership(
-            account = requester,
-            crew = crew,
-            role = CrewRole.CREW_CAPTAIN,
-            status = CrewMembershipStatus.ACTIVE,
-            joinedAt = LocalDateTime.now()
-        ).apply { updateManagerAccess(true) }
-        membershipRepository.save(joinedMembership)
-        initialPasses.assign(joinedMembership, accountId)
-        return crew
     }
 
     @Transactional

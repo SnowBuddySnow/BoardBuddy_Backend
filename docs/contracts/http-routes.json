@@ -149,6 +149,7 @@
     "POST /api/accounts/school-email-verifications/activate",
     "POST /api/accounts/school-email-verifications/{challengeId}/confirm",
     "POST /api/admin/crews",
+    "POST /api/admin/crews/unmanaged",
     "POST /api/admin/crews/{crewId}/approval",
     "POST /api/admin/notifications",
     "POST /api/admin/schools/import",

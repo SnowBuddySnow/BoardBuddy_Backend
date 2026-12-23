@@ -115,7 +115,7 @@ class CrewSchoolVerificationPolicyTest {
 
     private fun prepareApplicationLookup(account: Account, crew: CoreCrew) {
         `when`(accountRepository.findForCrewJoin(account.id!!)).thenReturn(Optional.of(account))
-        `when`(crewRepository.findById(crew.id!!)).thenReturn(Optional.of(crew))
+        `when`(crewRepository.findForInvitation(crew.id!!)).thenReturn(Optional.of(crew))
     }
 
     private fun prepareManagerLookup(manager: Account, crew: CoreCrew, membership: CrewMembership) {
