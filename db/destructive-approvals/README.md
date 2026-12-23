@@ -34,7 +34,8 @@ statement the guard does not recognise.
    it is the approval for staging; the `production` Environment gate is the
    approval for production.
 4. Delete the file once production has applied it, so the same operation cannot
-   run again unreviewed later.
+   run again unreviewed later. Each deployment replaces the host's copy of this
+   directory, so a deleted file stops approving with the next deployment.
 
 If a deployment stops with `Schema plan rejected`, the database and the
 serving backend are untouched. The log lists the exact

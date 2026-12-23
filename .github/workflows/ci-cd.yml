@@ -524,9 +524,7 @@ jobs:
         env:
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          timeout 120s ssh -F "$SSH_CONFIG_PATH" boardbuddy-deploy 'install -d /opt/boardbuddy/.incoming'
-          timeout 300s scp -F "$SSH_CONFIG_PATH" -r .deploy-bundle boardbuddy-deploy:/opt/boardbuddy/.incoming/
+        run: bash ops/deploy/sync-bundle.sh
 
       - name: Deploy to Remote Server via SSH
         if: steps.head.outputs.current == 'true'

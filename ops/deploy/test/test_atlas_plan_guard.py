@@ -88,6 +88,17 @@ class OperationTest(unittest.TestCase):
             with self.subTest(statement=statement), self.assertRaises(guard.GuardError):
                 guard.operations(statement)
 
+    def test_a_comment_anywhere_fails_closed_instead_of_hiding_a_clause(self):
+        # The unbalanced parenthesis or quote in the comment used to swallow the DROP COLUMN.
+        for statement in ['ALTER TABLE `t` ADD COLUMN `a` int /* ( */, DROP COLUMN `b` /* ) */',
+                          "ALTER TABLE `t` ADD COLUMN `a` int /* ' */, DROP COLUMN `b` /* ' */",
+                          'ALTER TABLE `t` ADD COLUMN `a` int -- (\n, DROP COLUMN `b` -- )',
+                          'ALTER TABLE `t` ADD COLUMN `a` int # (\n, DROP COLUMN `b` # )',
+                          'CREATE TABLE `t` (`a` int) /*!50100 PARTITION BY HASH(`a`) */']:
+            with self.subTest(statement=statement), self.assertRaises(guard.GuardError):
+                guard.operations(statement)
+        self.assertTrue(all(kinds("ALTER TABLE `t` ADD COLUMN `a#b` varchar(9) DEFAULT '/* -- # */' COMMENT 'it''s -- ok'")))
+
     def test_check_names_compare_case_insensitively_and_drop_table_options_parse(self):
         self.assertEqual(kinds('ALTER TABLE `t` DROP CHECK `CHK_A`, ADD CONSTRAINT `chk_a` CHECK (`a` > 0)'), [True, True])
         self.assertEqual(guard.operations('DROP TABLE `foo` RESTRICT')[0][1], ('foo', 'DROP TABLE'))

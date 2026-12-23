@@ -36,6 +36,7 @@ _CREATE_TABLE = re.compile(r'^CREATE\s+TABLE\s', re.IGNORECASE)
 _CREATE_INDEX = re.compile(r'^CREATE\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s', re.IGNORECASE)
 _ADD_CHECK = re.compile(rf'^ADD\s+CONSTRAINT\s+({_IDENT})\s+CHECK\s*\(', re.IGNORECASE)
 _PARTITIONING = re.compile(r'\b(?:PARTITION|PARTITIONS|PARTITIONING)\b', re.IGNORECASE)
+_COMMENT = re.compile(r'--(?=\s|$)|#|/\*')
 _DROP_CHECK = re.compile(rf'^DROP\s+(?:CHECK|CONSTRAINT)\s+({_IDENT})$', re.IGNORECASE)
 
 
@@ -158,10 +159,11 @@ def operations(statement):
     sql = normalize(statement)
     if not sql:
         return []
+    # Quotes, commas and parentheses inside a comment would shift every boundary below.
+    if _COMMENT.search(_outside_quotes(sql)):
+        raise GuardError(f'Comment syntax the guard does not strip: {sql[:200]}')
     if len([part for part in _split_top_level(sql, ';') if part.strip()]) != 1:
         raise GuardError(f'Expected exactly one SQL statement: {sql[:200]}')
-    if re.match(r'^(?:--|#|/\*)', sql):
-        raise GuardError(f'Comment syntax the guard does not strip: {sql[:200]}')
     if (_CREATE_TABLE.match(sql) or _CREATE_INDEX.match(sql)) and not _PARTITIONING.search(_outside_quotes(sql)):
         return [(True, ('', sql), sql)]
     match = _ALTER_TABLE.match(sql)
