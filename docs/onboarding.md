@@ -19,7 +19,7 @@ The web places screens in `src/pages`, reusable UI in `src/components`, HTTP cli
 | crew | Discovery, PIN applications, membership and manager assignments | Account school and crew affiliated school are independent |
 | event | Host groups, visibility/admission, consent, payment tracking and Groupize | Host membership and event participation are separate |
 | reservation | Date capacity, bookings, waitlist and cancellation | Implemented but blocked by the current release gate |
-| notification | Global/crew/account audiences and read receipts | In-app delivery works; delivery tables do not imply working push delivery |
+| notification | Global/crew/account audiences and read receipts | In-app feed and optional [Expo mobile push](mobile-push.md), off by default |
 
 ## Follow one request
 

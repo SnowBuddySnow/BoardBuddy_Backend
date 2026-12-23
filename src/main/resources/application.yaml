@@ -81,6 +81,9 @@ boardbuddy:
     revision: ${APP_REVISION:local}
   web:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  expo-push:
+    enabled: ${EXPO_PUSH_ENABLED:false}
+    access-token: ${EXPO_PUSH_ACCESS_TOKEN:}
   # Native app release policy served by GET /api/app-config. Empty versions impose no update.
   mobile:
     ios:

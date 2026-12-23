@@ -91,6 +91,7 @@ class NotificationDeviceServiceTest {
         val result = service.register(10L, command(secret = "held-secret"))
         assertThat(result.installationSecret).isNull()
         assertThat(existing.pushToken).isEqualTo("ExponentPushToken[synthetic]")
+        assertThat(existing.registeredAt).isEqualTo(now.plusNanos(1_000))
     }
 
     @Test

@@ -40,7 +40,8 @@ class NotificationService(
     private val crewTargets: NotificationCrewTargetRepository,
     private val accounts: AccountRepository,
     private val memberships: CrewMembershipRepository,
-    private val clock: Clock
+    private val clock: Clock,
+    private val push: PushOutbox
 ) {
     @EventListener
     @Transactional
@@ -54,6 +55,7 @@ class NotificationService(
             channels = linkedSetOf(NotificationChannel.IN_APP)
         ))
         accountTargets.save(NotificationAccountTarget(message, requireAccount(event.accountId)))
+        push.enqueueMemberAlert(message)
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +154,7 @@ class NotificationService(
             expiresAt = c.expiresAt,
             channels = channels
         )
-        return messages.save(message)
+        return messages.save(message).also { push.enqueue(it) }
     }
 
     private fun requireAccount(id: Long): Account {

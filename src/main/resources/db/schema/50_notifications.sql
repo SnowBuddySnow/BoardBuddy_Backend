@@ -103,3 +103,30 @@ CREATE TABLE notification_devices (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE INDEX idx_notification_devices_account ON notification_devices (account_id);
+
+-- This outbox commits with an explicitly opted-in message. Fan-out happens at publication.
+CREATE TABLE notification_push_outbox (
+    notification_id BIGINT NOT NULL,
+    due_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (notification_id),
+    KEY idx_push_outbox_due (due_at),
+    CONSTRAINT fk_push_outbox_message FOREIGN KEY (notification_id) REFERENCES notification_messages (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One entry per device. Keep a registration snapshot, never a second copy of the push token.
+CREATE TABLE notification_push_deliveries (
+    notification_id BIGINT NOT NULL,
+    device_id BIGINT NOT NULL,
+    account_id BIGINT NOT NULL,
+    registered_at DATETIME(6) NOT NULL,
+    due_at DATETIME(6) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    ticket_id VARCHAR(128) NULL,
+    PRIMARY KEY (notification_id, device_id),
+    KEY idx_push_delivery_due (due_at),
+    KEY idx_push_delivery_device (device_id),
+    KEY idx_push_delivery_account (account_id),
+    CONSTRAINT fk_push_delivery_message FOREIGN KEY (notification_id) REFERENCES notification_messages (id) ON DELETE CASCADE,
+    CONSTRAINT fk_push_delivery_device FOREIGN KEY (device_id) REFERENCES notification_devices (id) ON DELETE CASCADE,
+    CONSTRAINT fk_push_delivery_account FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

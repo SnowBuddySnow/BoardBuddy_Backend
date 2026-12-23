@@ -17,8 +17,7 @@ import java.util.Base64
 import java.util.HexFormat
 
 /**
- * Registers native app installations for MOBILE_PUSH. Delivery is not wired yet; this only keeps
- * an accurate installation → account → token mapping so a sender can be added without client changes.
+ * Registers native app installations for MOBILE_PUSH. Delivery is separately opt-in.
  */
 @Service
 class NotificationDeviceService(
