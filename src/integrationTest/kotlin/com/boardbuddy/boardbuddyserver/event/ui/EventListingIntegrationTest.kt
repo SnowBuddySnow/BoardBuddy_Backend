@@ -51,6 +51,8 @@ class EventListingIntegrationTest {
 
     @Test fun `SQL visibility excludes outsiders and removed participants before slicing`() {
         val user = account(); val hosts = group()
+        val draft = event(hosts).also { it.status = EventStatus.DRAFT }
+        event(hosts, VisibilityType.LINK_ONLY)
         val visible = event(hosts)
         event(hosts, VisibilityType.INVITE_ONLY)
         val cancelled = event(hosts, VisibilityType.INVITE_ONLY)
@@ -66,6 +68,22 @@ class EventListingIntegrationTest {
         assertThat(last.path("hasNext").asBoolean()).isFalse()
         assertThat(read(user.id!!, "/api/dashboard/events/page").path("items").size()).isZero()
         assertThat(read(user.id!!, "/api/events").size()).isEqualTo(2)
+        mvc.perform(get("/api/events/${draft.id}").header("Authorization", "Bearer ${jwt.generateAccessToken(user.id)}"))
+            .andExpect(status().isNotFound)
+    }
+
+    @Test fun `link only participation remains listed and managers can still see drafts`() {
+        val user = account(); val hosts = group()
+        val admin = account().also { it.isPlatformAdmin = true }
+        val linked = event(hosts, VisibilityType.LINK_ONLY)
+        event(hosts).also { it.status = EventStatus.DRAFT }
+        em.persist(EventParticipant(event = linked, account = user, status = ParticipantStatus.JOINED, joinedAt = LocalDateTime.now()))
+        em.flush(); em.clear()
+        val memberPage = read(user.id!!, "/api/events/page").path("items")
+        assertThat(memberPage.size()).isEqualTo(1)
+        assertThat(memberPage[0].path("id").asLong()).isEqualTo(linked.id)
+        assertThat(memberPage[0].has("canInviteGuests")).isFalse()
+        assertThat(read(admin.id!!, "/api/dashboard/events/page").path("items").size()).isEqualTo(2)
     }
 
     @Test fun `batch occupancy retains consent holds and Groupize approval semantics`() {

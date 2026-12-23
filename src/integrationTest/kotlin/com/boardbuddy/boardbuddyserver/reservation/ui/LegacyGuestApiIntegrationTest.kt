@@ -203,6 +203,20 @@ class LegacyGuestApiIntegrationTest {
     }
 
     @Test
+    fun guestConfirmationAndRegistrationPersistTheSameFailureBudget() {
+        val host = member("Verification Host")
+        val phone = "010-2100-0012"
+        val (challengeId, code) = startOk(host, phone)
+        val otherCode = if (code == "123456") "654321" else "123456"
+        confirm(host, challengeId, otherCode, "Guest").andExpect(status().isBadRequest)
+        json("/api/guests", host, """{"name":"Guest","phoneNumber":"$phone","challengeId":"$challengeId","verificationCode":"$otherCode"}""")
+            .andExpect(status().isBadRequest)
+        assertThat(jdbc.queryForObject("SELECT failed_attempts FROM phone_verification_challenges WHERE id=?",
+            Int::class.java, challengeId)).isEqualTo(2)
+        confirm(host, challengeId, code, "Guest").andExpect(status().isOk)
+    }
+
+    @Test
     fun aMemberCannotFanOutSmsAcrossManyNumbers() {
         val host = member("Busy Host")
         for (i in 1..3) start(host, "010-2200-000$i").andExpect(status().isAccepted)

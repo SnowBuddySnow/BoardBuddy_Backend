@@ -93,7 +93,7 @@ class SeasonGuestAccessService(
         require(name.trim().isNotEmpty() && name.trim().length <= 50) { "이름을 확인해 주세요." }
         val invitation = link(token, lock = true)
         requireSeason(invitation)
-        val challenge = challenges.findById(challengeId).orElseThrow { ForbiddenException("본인 인증이 필요합니다.") }
+        val challenge = challenges.lockById(challengeId).orElseThrow { ForbiddenException("본인 인증이 필요합니다.") }
         if (challenge.guestInvitationId != invitation.id) throw ForbiddenException("초대 링크에 대한 본인 인증이 필요합니다.")
         val verified = phones.confirmGuestVerification(challengeId, code)
         val boundGuest = invitation.verifiedGuest

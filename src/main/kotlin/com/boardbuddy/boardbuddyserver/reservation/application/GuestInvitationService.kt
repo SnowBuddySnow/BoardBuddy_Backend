@@ -12,6 +12,7 @@ import com.boardbuddy.boardbuddyserver.crew.domain.CrewApprovalStatus
 import com.boardbuddy.boardbuddyserver.crew.domain.CrewMembershipStatus
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CoreCrewRepository
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.CrewMembershipRepository
+import com.boardbuddy.boardbuddyserver.event.application.EventService
 import com.boardbuddy.boardbuddyserver.event.domain.Event
 import com.boardbuddy.boardbuddyserver.event.domain.EventStatus
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventRepository
@@ -34,6 +35,7 @@ class GuestInvitationService(
     private val invitations: GuestInvitationRepository,
     private val crews: CoreCrewRepository,
     private val events: EventRepository,
+    private val eventService: EventService,
     private val accounts: AccountRepository,
     private val memberships: CrewMembershipRepository,
     private val features: FeatureAvailabilityProperties,
@@ -68,7 +70,8 @@ class GuestInvitationService(
             GuestInvitationTargetType.EVENT -> {
                 val targetEventId = eventId ?: throw IllegalArgumentException("eventId is required for EVENT guest invitation")
                 require(crewId == null) { "crewId must not be set for EVENT guest invitation" }
-                val targetEvent = requireAvailableEvent(targetEventId)
+                val targetEvent = events.findById(targetEventId).orElseThrow { ResourceNotFoundException("Event not found") }
+                requireInvitationAccess(account, targetEvent)
                 null to targetEvent
             }
         }
@@ -129,7 +132,9 @@ class GuestInvitationService(
                 .map { it.hasManagerAccess() }
                 .orElse(false)
         } ?: false
-        if (!isCreator && !isCrewManager && !account.isPlatformAdmin) {
+        if (!isCreator && !isCrewManager && !account.isPlatformAdmin &&
+            invitation.event?.let { eventService.canEditEvent(account, it) } != true
+        ) {
             throw ForbiddenException("이 게스트 초대 링크를 회수할 권한이 없습니다.")
         }
         if ((invitation.usedAt == null || invitation.targetType == GuestInvitationTargetType.SEASON) && invitation.revokedAt == null) {
@@ -174,9 +179,8 @@ class GuestInvitationService(
             }
             GuestInvitationTargetType.EVENT -> {
                 val event = invitation.event ?: throw ResourceNotFoundException("Event not found")
-                if (event.status == EventStatus.CANCELLED || event.status == EventStatus.DRAFT) {
-                    throw IllegalStateException("현재 참여할 수 없는 이벤트입니다.")
-                }
+                // Invitations issued before a role change must not outlive the issuer's authority.
+                requireInvitationAccess(invitation.createdBy, event)
             }
         }
 
@@ -221,12 +225,12 @@ class GuestInvitationService(
         return crew
     }
 
-    private fun requireAvailableEvent(eventId: Long): Event {
-        val event = events.findById(eventId).orElseThrow { ResourceNotFoundException("Event not found") }
-        if (event.status == EventStatus.CANCELLED || event.status == EventStatus.DRAFT) {
-            throw IllegalStateException("진행 중인 이벤트에서만 게스트 초대 링크를 만들 수 있습니다.")
+    private fun requireInvitationAccess(account: Account, event: Event) {
+        if (eventService.canInviteGuests(account, event)) return
+        if (event.status != EventStatus.OPEN) {
+            throw IllegalStateException("진행 중인 이벤트에서만 게스트를 초대할 수 있습니다.")
         }
-        return event
+        throw ForbiddenException("이벤트 운영진만 게스트를 초대할 수 있습니다.")
     }
 
     private fun hash(token: String): String =
