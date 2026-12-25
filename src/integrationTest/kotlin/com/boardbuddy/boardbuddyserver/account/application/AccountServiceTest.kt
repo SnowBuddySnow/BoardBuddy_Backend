@@ -38,7 +38,7 @@ import java.time.LocalDateTime
         "boardbuddy.auth.phone-verification.required=true"
     ]
 )
-@Import(AccountService::class, SignupPolicyService::class, SchoolManagementDeveloperAccess::class, AccountServiceTest.Config::class)
+@Import(AccountService::class, PhoneSharingConsentService::class, SignupPolicyService::class, SchoolManagementDeveloperAccess::class, AccountServiceTest.Config::class)
 class AccountServiceTest {
 
     @EnableConfigurationProperties(FoundationAuthProperties::class)

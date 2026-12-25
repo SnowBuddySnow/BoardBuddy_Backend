@@ -35,6 +35,7 @@ class AccountService(
     private val schoolEmailProofs: com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationChallengeRepository,
     private val signupPolicyService: SignupPolicyService,
     private val accountConsents: AccountConsentRepository,
+    private val phoneSharing: PhoneSharingConsentService,
     private val clock: Clock,
     private val nonMemberConversionService: com.boardbuddy.boardbuddyserver.event.application.NonMemberConversionService? = null
 ) {
@@ -134,11 +135,7 @@ class AccountService(
     fun updatePhoneSharing(accountId: Long, always: Boolean, documentVersion: String?): Boolean {
         val profile = accountProfileRepository.findById(accountId)
             .orElseThrow { ResourceNotFoundException("Profile not found") }
-        if (profile.phoneSharingAlways != always) {
-            profile.phoneSharingAlways = always
-            accountConsents.save(AccountConsent(accountId = accountId, kind = AccountConsentKind.PHONE_SHARING_ALWAYS,
-                agreed = always, documentVersion = documentVersion, recordedAt = LocalDateTime.now(clock)))
-        }
+        phoneSharing.change(profile, always, documentVersion)
         return profile.phoneSharingAlways
     }
 

@@ -33,7 +33,7 @@ import java.time.LocalDateTime
     "spring.datasource.url=jdbc:h2:mem:signup-policy;MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1",
     "boardbuddy.school-management.developer-account-ids=99"
 ])
-@Import(AccountService::class, SignupPolicyService::class, SchoolManagementDeveloperAccess::class, AccountServiceTest.Config::class)
+@Import(AccountService::class, PhoneSharingConsentService::class, SignupPolicyService::class, SchoolManagementDeveloperAccess::class, AccountServiceTest.Config::class)
 class SignupPolicyServiceTest {
     @Resource lateinit var service: SignupPolicyService
     @Resource lateinit var accountService: AccountService

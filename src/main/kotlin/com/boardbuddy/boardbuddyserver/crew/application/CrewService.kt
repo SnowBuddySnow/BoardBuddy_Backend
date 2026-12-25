@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.boardbuddy.boardbuddyserver.account.application.PhoneSharingConsentService
 import com.boardbuddy.boardbuddyserver.account.application.SchoolEmailVerified
 import com.boardbuddy.boardbuddyserver.account.domain.Account
 import com.boardbuddy.boardbuddyserver.account.domain.AccountProfile
@@ -51,7 +52,8 @@ class CrewService(
     private val seasonHouseCrewRepository: SeasonHouseCrewRepository,
     private val clock: Clock,
     private val events: ApplicationEventPublisher,
-    private val initialPasses: InitialSeasonPassService
+    private val initialPasses: InitialSeasonPassService,
+    private val phoneSharing: PhoneSharingConsentService
 ) {
 
     @Value("\${boardbuddy.features.crew-school-verification-enforced:false}")
@@ -254,6 +256,7 @@ class CrewService(
             throw IllegalStateException("Crew captain must transfer captaincy before leaving the crew")
         }
         membership.leave(LocalDateTime.now(clock))
+        phoneSharing.endWithMembership(accountId)
     }
 
     @Transactional

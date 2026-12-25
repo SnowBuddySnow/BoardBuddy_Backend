@@ -1,5 +1,6 @@
 package com.boardbuddy.boardbuddyserver.crew.application
 
+import com.boardbuddy.boardbuddyserver.account.application.PhoneSharingConsentService
 import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
 import com.boardbuddy.boardbuddyserver.common.exception.ForbiddenException
 import com.boardbuddy.boardbuddyserver.common.exception.ResourceNotFoundException
@@ -30,6 +31,7 @@ class CrewMemberRemovalService(
     private val passes: SeasonPassRepository,
     private val charges: StayChargeRepository,
     private val audit: ManagerActionLogRepository,
+    private val phoneSharing: PhoneSharingConsentService,
     private val clock: Clock
 ) {
     @Transactional(readOnly = true)
@@ -57,6 +59,7 @@ class CrewMemberRemovalService(
         require(before.futureReservationCount == 0) { "미래 숙박 예약·대기 ${before.futureReservationCount}건을 먼저 정리한 뒤 내보내 주세요." }
         target.remove(now())
         memberships.saveAndFlush(target)
+        phoneSharing.endWithMembership(targetAccountId)
         audit.save(ManagerActionLog(managerAccount = actor.account, targetAccount = target.account,
             actionType = "CREW_MEMBER_REMOVED", reason = "crew=$crewId membership=$membershipId reason=${reason.trim()}"))
         return describe(target)
