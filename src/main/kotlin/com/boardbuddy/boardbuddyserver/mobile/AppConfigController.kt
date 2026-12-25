@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.mobile
 
 import com.boardbuddy.boardbuddyserver.common.model.ApiResponse
+import com.boardbuddy.boardbuddyserver.notification.application.PushSettings
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.http.CacheControl
@@ -12,14 +13,15 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Public, unauthenticated release policy for native clients: forced/soft update versions and a
- * maintenance banner. Feature gates stay in `GET /api/feature-flags`.
+ * maintenance banner, plus whether this server sends mobile push, so the app asks for permission and
+ * registers a push token only when it does. Feature gates stay in `GET /api/feature-flags`.
  */
 @RestController
 @EnableConfigurationProperties(MobileAppProperties::class)
-class AppConfigController(properties: MobileAppProperties) {
+class AppConfigController(properties: MobileAppProperties, push: PushSettings) {
 
     /** Properties are fixed for the process lifetime, so the policy is resolved (and warned about) once. */
-    private val config = AppConfig.from(properties)
+    private val config = AppConfig.from(properties, push.active)
 
     @GetMapping("/api/app-config")
     fun get(): ResponseEntity<ApiResponse<AppConfig>> = ResponseEntity.ok()
@@ -29,16 +31,18 @@ class AppConfigController(properties: MobileAppProperties) {
     data class AppConfig(
         val ios: PlatformPolicy,
         val android: PlatformPolicy,
-        val maintenance: Maintenance
+        val maintenance: Maintenance,
+        val pushEnabled: Boolean
     ) {
         companion object {
-            fun from(properties: MobileAppProperties) = AppConfig(
+            fun from(properties: MobileAppProperties, pushEnabled: Boolean) = AppConfig(
                 ios = PlatformPolicy.from("ios", properties.ios),
                 android = PlatformPolicy.from("android", properties.android),
                 maintenance = Maintenance(
                     active = properties.maintenance.active,
                     message = properties.maintenance.message.trim().ifEmpty { null }
-                )
+                ),
+                pushEnabled = pushEnabled
             )
         }
     }

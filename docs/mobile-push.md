@@ -2,7 +2,9 @@
 
 ## Before activation
 
-Delivery is off by default. The in-app feed and installation registration continue to work.
+Delivery is off by default. The in-app feed continues to work. `GET /api/app-config` reports
+`pushEnabled: true` only when both settings below are present; until then the app neither asks for
+notification permission nor obtains or registers an Expo push token.
 Production must stay off until the Expo, FCM and APNs processor disclosures in
 [Web #238](https://github.com/SnowBuddySnow/BoardBuddy_Web/issues/238) are complete.
 
@@ -20,7 +22,8 @@ Production must stay off until the Expo, FCM and APNs processor disclosures in
    installation, no alert for an outsider and a tap into the signed-in notification feed.
    Check registration changes, sign-out, expired messages and disabled push separately.
    Never use a global broadcast for a smoke test.
-5. To pause, turn off `EXPO_PUSH_ENABLED` and redeploy. Existing queued work pauses, new messages
+5. To pause, turn off `EXPO_PUSH_ENABLED` and redeploy. Apps stop registering on their next start
+   and existing registrations stay until sign-out. Existing queued work pauses, new messages
    are not enqueued, and in-flight requests may still arrive. On reactivation the sender drops
    unread notices older than an hour from its queue. Their in-app records remain unchanged.
 
