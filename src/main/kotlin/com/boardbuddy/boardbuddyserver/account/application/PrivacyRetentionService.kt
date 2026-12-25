@@ -34,10 +34,17 @@ class PrivacyRetentionService(
         /** Season-house guests: decided 2026-12-10 (privacy policy 3항, Decision card). */
         const val GUEST_RETENTION_YEARS = 2L
 
-        /** Answers needed only to run the event safely. Whether the person agreed is kept, the text is not. */
-        val EVENT_ONLY_ANSWER_CATEGORIES = listOf(
+        /** Health answers. A ticked box is itself the answer here ("I take medication"), so it goes too. */
+        val HEALTH_ANSWER_CATEGORIES = listOf(
             ConsentCategory.MEDICATION_INFORMATION,
-            ConsentCategory.DIETARY_ACCESSIBILITY,
+            ConsentCategory.DIETARY_ACCESSIBILITY
+        )
+
+        /**
+         * Answers needed only to run the event safely. The text goes. A ticked box outside
+         * [HEALTH_ANSWER_CATEGORIES] is a consent, not an answer, and stays as proof of it.
+         */
+        val EVENT_ONLY_ANSWER_CATEGORIES = HEALTH_ANSWER_CATEGORIES + listOf(
             ConsentCategory.SENSITIVE_INFORMATION,
             ConsentCategory.EMERGENCY_CONTACT
         )
@@ -90,16 +97,19 @@ class PrivacyRetentionService(
     }
 
     private fun purgeEventOnlyAnswers(cutoff: Timestamp): Int {
-        val categories = EVENT_ONLY_ANSWER_CATEGORIES.joinToString(",") { "'${it.name}'" }
+        fun sqlList(categories: List<ConsentCategory>) = categories.joinToString(",") { "'${it.name}'" }
+        val categories = sqlList(EVENT_ONLY_ANSWER_CATEGORIES)
+        val health = sqlList(HEALTH_ANSWER_CATEGORIES)
         return listOf("event_participant_consents", "event_participant_consent_drafts", "event_non_member_consents").sumOf { table ->
             jdbcTemplate.update(
                 """
                 UPDATE $table c
                 JOIN event_consent_items i ON i.id = c.consent_item_id
                 JOIN events e ON e.id = i.event_id
-                SET c.response_text = NULL
-                WHERE c.response_text IS NOT NULL
-                  AND i.category IN ($categories)
+                SET c.response_text = NULL,
+                    c.agreed = CASE WHEN i.category IN ($health) THEN NULL ELSE c.agreed END
+                WHERE i.category IN ($categories)
+                  AND (c.response_text IS NOT NULL OR (c.agreed IS NOT NULL AND i.category IN ($health)))
                   AND COALESCE(e.ends_at, e.starts_at) < ?
                 """.trimIndent(),
                 cutoff

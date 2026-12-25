@@ -437,7 +437,8 @@ class EventConsentService(
         val exportsSensitiveAnswers = includeSensitive && sheet.items.any { item ->
             requestedItemIds.contains(item.id) &&
                 item.privacyLevel == PrivacyLevel.SENSITIVE &&
-                item.responseType != ConsentResponseType.CHECKBOX
+                // A ticked health box is an answer; only the consent itself is not.
+                (item.category != ConsentCategory.SENSITIVE_INFORMATION || item.responseType != ConsentResponseType.CHECKBOX)
         }
         if (exportsSensitiveAnswers) {
             sheet.items
@@ -516,17 +517,15 @@ class EventConsentService(
                 privacyLevel = ConsentAnswerPrivacy.level(item)
             )
         }
-        val responseItemsById = responseItems.associateBy { it.id }
         val responseParticipants = participants.map { participant ->
             val profile = profilesByAccountId[participant.account.id]
             val answers = responsesByParticipantId.getOrDefault(participant.id!!, emptyList())
                 .map { response ->
                     managerAnswer(
-                        response.consentItem.id!!,
+                        response.consentItem,
                         response.agreed,
                         response.responseText,
                         response.respondedAt,
-                        responseItemsById[response.consentItem.id],
                         revealPrivateValues
                     )
                 }
@@ -554,11 +553,10 @@ class EventConsentService(
                 consentCompletedAt = nonMember.joinedAt,
                 answers = nonMemberAnswers[nonMember.id].orEmpty().map { response ->
                     managerAnswer(
-                        response.consentItem.id!!,
+                        response.consentItem,
                         response.agreed,
                         response.responseText,
                         response.respondedAt,
-                        responseItemsById[response.consentItem.id],
                         revealPrivateValues
                     )
                 },
@@ -578,25 +576,21 @@ class EventConsentService(
     }
 
     private fun managerAnswer(
-        consentItemId: Long,
+        item: EventConsentItem,
         agreed: Boolean?,
         originalText: String?,
         respondedAt: LocalDateTime?,
-        item: ManagerResponseItem?,
         revealPrivateValues: Boolean
     ): ManagerResponseAnswer {
-        val privacyLevel = item?.privacyLevel ?: PrivacyLevel.GENERAL
-        val masked = !revealPrivateValues &&
-            privacyLevel != PrivacyLevel.GENERAL &&
-            originalText != null
+        val masked = !revealPrivateValues && ConsentAnswerPrivacy.isPrivateAnswer(item, agreed, originalText)
         val responseText = if (masked) {
-            ConsentAnswerPrivacy.mask(item!!.responseType, privacyLevel, originalText!!)
+            originalText?.let { ConsentAnswerPrivacy.mask(item.responseType, ConsentAnswerPrivacy.level(item), it) }
         } else {
             originalText
         }
         return ManagerResponseAnswer(
-            consentItemId = consentItemId,
-            agreed = agreed,
+            consentItemId = item.id!!,
+            agreed = if (masked) null else agreed,
             responseText = responseText,
             masked = masked,
             respondedAt = respondedAt
@@ -608,7 +602,12 @@ class EventConsentService(
             return "-"
         }
         if (item.responseType == ConsentResponseType.CHECKBOX) {
-            return if (java.lang.Boolean.TRUE == answer.agreed) "동의" else "미동의"
+            // Null once a health answer has passed its retention period; that is not a refusal.
+            return when (answer.agreed) {
+                true -> "동의"
+                false -> "미동의"
+                null -> "-"
+            }
         }
         return answer.responseText ?: "-"
     }

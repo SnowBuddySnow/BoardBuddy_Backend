@@ -57,19 +57,20 @@ internal object ConsentAnswerPrivacy {
         }
     }
 
+    /** Whether this holds something to hide: a ticked health box counts, an unanswered item does not. */
+    fun isPrivateAnswer(item: EventConsentItem, agreed: Boolean?, responseText: String?): Boolean = when {
+        isSensitiveAnswer(item) -> agreed != null || responseText != null
+        else -> level(item) != PrivacyLevel.GENERAL && responseText != null
+    }
+
     /** What every roster viewer may see: general answers as they are, private ones hidden. */
     fun rosterSummary(item: EventConsentItem, agreed: Boolean?, responseText: String?): NonMemberEventService.ConsentSummary {
-        val level = level(item)
-        val hidden = when {
-            isSensitiveAnswer(item) -> agreed != null || responseText != null
-            else -> level != PrivacyLevel.GENERAL && responseText != null
-        }
-        if (!hidden) return NonMemberEventService.ConsentSummary(item.id!!, item.title, agreed, responseText)
+        if (!isPrivateAnswer(item, agreed, responseText)) return NonMemberEventService.ConsentSummary(item.id!!, item.title, agreed, responseText)
         return NonMemberEventService.ConsentSummary(
             consentItemId = item.id!!,
             title = item.title,
             agreed = null,
-            responseText = responseText?.let { mask(item.responseType, level, it) } ?: HIDDEN_ANSWER,
+            responseText = responseText?.let { mask(item.responseType, level(item), it) } ?: HIDDEN_ANSWER,
             masked = true
         )
     }
