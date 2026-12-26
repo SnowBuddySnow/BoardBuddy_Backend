@@ -1,9 +1,23 @@
 package com.boardbuddy.boardbuddyserver.mobile
 
+import com.boardbuddy.boardbuddyserver.notification.application.PushSettings
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 
 class AppConfigControllerTest {
+
+    private fun controller(properties: MobileAppProperties, push: PushSettings = PushSettings(false, "")) =
+        AppConfigController(properties, push)
+
+    @Test
+    fun pushIsReportedOnlyWhenTheServerCanSendIt() {
+        fun reported(enabled: Boolean, token: String) =
+            controller(MobileAppProperties(), PushSettings(enabled, token)).get().body!!.data!!.pushEnabled
+
+        assertThat(reported(enabled = true, token = "synthetic-token")).isTrue()
+        assertThat(reported(enabled = true, token = " ")).isFalse()
+        assertThat(reported(enabled = false, token = "synthetic-token")).isFalse()
+    }
 
     @Test
     fun configuredPolicyIsReturnedPerPlatform() {
@@ -13,7 +27,7 @@ class AppConfigControllerTest {
             maintenance = MobileAppProperties.Maintenance(true, " 점검 중입니다 ")
         )
 
-        val config = AppConfigController(properties).get().body!!.data!!
+        val config = controller(properties).get().body!!.data!!
 
         assertThat(config.ios).isEqualTo(
             AppConfigController.PlatformPolicy("1.2.0", "1.4.1", "https://apps.apple.com/app/id1")
@@ -29,7 +43,7 @@ class AppConfigControllerTest {
             android = MobileAppProperties.Platform("1.2.3.4", "latest", "")
         )
 
-        val config = AppConfigController(properties).get().body!!.data!!
+        val config = controller(properties).get().body!!.data!!
 
         assertThat(config.ios).isEqualTo(AppConfigController.PlatformPolicy(null, null, null))
         assertThat(config.android).isEqualTo(AppConfigController.PlatformPolicy(null, null, null))
@@ -45,7 +59,7 @@ class AppConfigControllerTest {
             android = MobileAppProperties.Platform("1.0", "1.1", "https://")
         )
 
-        val config = AppConfigController(properties).get().body!!.data!!
+        val config = controller(properties).get().body!!.data!!
 
         assertThat(config.ios).isEqualTo(AppConfigController.PlatformPolicy(null, "1.9.9", "https://apps.apple.com/app/id1"))
         assertThat(config.android).isEqualTo(AppConfigController.PlatformPolicy(null, "1.1", null))
