@@ -559,6 +559,39 @@ class EventConsentServiceTest {
         verify(managerActionLogRepository).save(any())
     }
 
+    @Test
+    fun responseSheetHidesTickedHealthBoxesUntilRevealedButShowsTheConsentItself() {
+        val manager = Account(id = 20L)
+        val event = testEvent(id = 10L, createdByUserId = 20L)
+        val medication = consentItem(2L, false, 1, "b".repeat(64)).also { it.category = ConsentCategory.MEDICATION_INFORMATION }
+        val consent = consentItem(3L, false, 2, "c".repeat(64)).also { it.category = ConsentCategory.SENSITIVE_INFORMATION }
+        val expired = consentItem(4L, false, 3, "d".repeat(64)).also { it.category = ConsentCategory.DIETARY_ACCESSIBILITY }
+        val applicant = EventNonMemberParticipant(
+            id = 30L, event = event, nonMember = NonMemberProfile(id = 5L, name = "김외부"),
+            declaredSchoolName = "학교", declaredCrewName = "크루", status = ParticipantStatus.JOINED, joinedAt = NOW
+        )
+        fun answer(item: EventConsentItem, agreed: Boolean?) = EventNonMemberConsent(
+            participant = applicant, consentItem = item, agreed = agreed, documentVersion = 1, titleSnapshot = item.title,
+            contentSnapshot = item.content, contentHash = item.contentHash, respondedAt = NOW
+        )
+        whenever(accountRepository.findById(20L)).thenReturn(Optional.of(manager))
+        whenever(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        whenever(organizerGroupService.canManageParties(manager, 40L)).thenReturn(true)
+        whenever(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L)).thenReturn(listOf(medication, consent, expired))
+        whenever(nonMemberParticipants.findByEventIdAndConvertedParticipantIsNullOrderByJoinedAtAsc(10L))
+            .thenReturn(listOf(applicant))
+        whenever(nonMemberConsents.findByParticipantIdIn(listOf(30L)))
+            .thenReturn(listOf(answer(medication, true), answer(consent, true), answer(expired, null)))
+
+        val hidden = service.getManagerResponseSheet(20L, 10L).participants.single().answers
+        assertThat(hidden.map { it.masked }).containsExactly(true, false, false)
+        assertThat(hidden.map { it.agreed }).containsExactly(null, true, null)
+
+        val revealed = service.revealManagerResponseSheet(20L, 10L, "현장 안전 준비").participants.single().answers
+        assertThat(revealed.map { it.masked }).containsExactly(false, false, false)
+        assertThat(revealed.map { it.agreed }).containsExactly(true, true, null)
+    }
+
     private fun consentItem(
         id: Long,
         required: Boolean,

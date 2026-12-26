@@ -354,6 +354,12 @@ class PrivacyRetentionIntegrationTest {
         val tables = listOf("event_participant_consents", "event_participant_consent_drafts", "event_non_member_consents")
 
         val ended = event(1, now.minusDays(33), now.minusDays(30).minusSeconds(1))
+        // Checkbox answers have no text at all, so they must be found by the tick alone.
+        tables.forEach { table ->
+            jdbcTemplate.update(
+                "UPDATE $table c JOIN event_consent_items i ON i.id = c.consent_item_id SET c.response_text = NULL WHERE i.event_id = ? AND i.category = 'MEDICATION_INFORMATION'", ended
+            )
+        }
         val atLimit = event(2, now.minusDays(33), now.minusDays(30))
         val noEnd = event(3, now.minusDays(31), null)
         val canceled = event(4, now.minusDays(40), now.minusDays(38), "CANCELLED")
@@ -365,11 +371,13 @@ class PrivacyRetentionIntegrationTest {
         tables.forEach { table ->
             listOf(ended, noEnd, canceled).forEach { assertThat(kept(table, it)).containsExactly("OTHER") }
             assertThat(kept(table, atLimit)).isEqualTo(categories)
-            // The agreement itself stays on record.
-            assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM $table c JOIN event_consent_items i ON i.id = c.consent_item_id WHERE i.event_id = ? AND c.agreed = 1",
-                Int::class.java, ended
-            )).isEqualTo(categories.size)
+            // A ticked box is the answer itself for health items and goes too; elsewhere it is a consent and stays.
+            fun ticked(eventId: Long) = jdbcTemplate.queryForList(
+                "SELECT i.category FROM $table c JOIN event_consent_items i ON i.id = c.consent_item_id WHERE i.event_id = ? AND c.agreed = 1 ORDER BY i.display_order",
+                String::class.java, eventId
+            )
+            assertThat(ticked(ended)).containsExactly("SENSITIVE_INFORMATION", "EMERGENCY_CONTACT", "OTHER")
+            assertThat(ticked(atLimit)).isEqualTo(categories)
         }
         assertThat(retentionService.runRetentionPass(now).purgedEventAnswers).isZero()
 

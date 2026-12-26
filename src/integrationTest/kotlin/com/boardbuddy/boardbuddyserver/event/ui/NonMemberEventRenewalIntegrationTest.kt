@@ -26,6 +26,7 @@ import com.boardbuddy.boardbuddyserver.event.domain.JoinPolicy
 import com.boardbuddy.boardbuddyserver.event.domain.ParticipantStatus
 import com.boardbuddy.boardbuddyserver.event.domain.VisibilityType
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventConsentItemRepository
+import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventNonMemberParticipantRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantConsentRepository
 import com.boardbuddy.boardbuddyserver.event.infrastructure.EventParticipantRepository
@@ -82,6 +83,7 @@ class NonMemberEventRenewalIntegrationTest {
     @Autowired private lateinit var participants: EventParticipantRepository
     @Autowired private lateinit var participantConsents: EventParticipantConsentRepository
     @Autowired private lateinit var nonMemberParticipants: EventNonMemberParticipantRepository
+    @Autowired private lateinit var nonMemberConsents: EventNonMemberConsentRepository
     @Autowired private lateinit var jwt: FoundationJwtService
     @Autowired private lateinit var clock: EventApiIntegrationTest.ScenarioClock
     @MockitoBean private lateinit var sender: PhoneVerificationSender
@@ -500,6 +502,10 @@ class NonMemberEventRenewalIntegrationTest {
         eventEntity.status = EventStatus.OPEN
         events.saveAndFlush(eventEntity)
 
+        val notice = consentItems.saveAndFlush(EventConsentItem(event = eventEntity, category = ConsentCategory.OTHER,
+            title = "사진 촬영", content = "사진 촬영에 동의합니다.", contentHash = "a".repeat(64), responseType = ConsentResponseType.CHECKBOX,
+            required = false, displayOrder = 0, documentVersion = 1, createdBy = manager))
+
         // Non-member #1 applies then cancels via lookup proof
         val phone1 = "010-7777-2001"
         val ch1 = json.readTree(
@@ -517,23 +523,25 @@ class NonMemberEventRenewalIntegrationTest {
             ).andExpect(status().isOk).andReturn().response.contentAsString
         ).path("data").path("proofToken").asString()
 
-        val receipt1 = json.readTree(
-            mvc.perform(
-                post("/api/public/events/$eventCode/non-member/apply")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(
-                        json.writeValueAsString(
-                            mapOf(
-                                "proofToken" to proof1,
-                                "phoneNumber" to phone1,
-                                "name" to "취소신청자",
-                                "schoolName" to "성균관대학교",
-                                "crewName" to "성대 스노우",
-                                "privacyAccepted" to true
-                            )
+        fun applyAsOne(agreed: Boolean) = mvc.perform(
+            post("/api/public/events/$eventCode/non-member/apply")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    json.writeValueAsString(
+                        mapOf(
+                            "proofToken" to proof1,
+                            "phoneNumber" to phone1,
+                            "name" to "취소신청자",
+                            "schoolName" to "성균관대학교",
+                            "crewName" to "성대 스노우",
+                            "privacyAccepted" to true,
+                            "consentResponses" to listOf(mapOf("consentItemId" to notice.id, "agreed" to agreed))
                         )
                     )
-            ).andExpect(status().isOk)
+                )
+        )
+        val receipt1 = json.readTree(
+            applyAsOne(true).andExpect(status().isOk)
                 .andExpect(jsonPath("$.data.status").value("JOINED"))
                 .andReturn().response.contentAsString
         ).path("data").path("receiptCode").asString()
@@ -560,6 +568,14 @@ class NonMemberEventRenewalIntegrationTest {
                 .content(json.writeValueAsString(mapOf("receiptCode" to receipt1, "proofToken" to lproof1)))
         ).andExpect(status().isOk)
             .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+
+        // Applying again reuses the cancelled application and replaces its answers instead of failing on them.
+        applyAsOne(false).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.status").value("JOINED"))
+            .andExpect(jsonPath("$.data.receiptCode").value(receipt1))
+        val reapplied = nonMemberParticipants.findAll().single { it.publicCode == receipt1 }
+        assertThat(nonMemberConsents.findByParticipantIdIn(listOf(reapplied.id!!)).map { it.consentItem.id to it.agreed })
+            .containsExactly(notice.id to false)
 
         // Non-member #2 has an existing ACTIVE account with matching phone -> existingAccountDetected = true & /link merges!
         val phone2 = "010-7777-2002"

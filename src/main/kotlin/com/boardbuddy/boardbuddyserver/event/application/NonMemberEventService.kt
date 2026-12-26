@@ -267,6 +267,8 @@ class NonMemberEventService(
             }
             val saved = nonMemberParticipants.save(existingParticipation)
             nonMemberConsents.deleteByParticipantId(saved.id!!)
+            // Hibernate writes inserts before deletes, so the old answers must be gone before the new ones.
+            nonMemberConsents.flush()
             saved
         } else {
             val created = EventNonMemberParticipant(
