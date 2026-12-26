@@ -44,6 +44,7 @@ class CrewSchoolVerificationPolicyTest {
     @Mock lateinit var clock: Clock
     @Mock lateinit var events: org.springframework.context.ApplicationEventPublisher
     @Mock lateinit var initialPasses: com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService
+    @Mock lateinit var phoneSharing: com.boardbuddy.boardbuddyserver.account.application.PhoneSharingConsentService
     @InjectMocks lateinit var service: CrewService
 
     @Test

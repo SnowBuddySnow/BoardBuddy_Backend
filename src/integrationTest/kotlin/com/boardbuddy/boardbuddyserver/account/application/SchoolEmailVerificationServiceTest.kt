@@ -44,7 +44,7 @@ import org.springframework.context.annotation.Import
         "boardbuddy.auth.school-email-verification.frontend-base-url=https://boardbuddy.example"
     ]
 )
-@Import(com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService::class, CrewService::class, SchoolEmailVerificationService::class, SchoolEmailVerificationServiceTest.Config::class)
+@Import(com.boardbuddy.boardbuddyserver.reservation.application.InitialSeasonPassService::class, CrewService::class, PhoneSharingConsentService::class, SchoolEmailVerificationService::class, SchoolEmailVerificationServiceTest.Config::class)
 class SchoolEmailVerificationServiceTest {
 
     @Resource lateinit var service: SchoolEmailVerificationService

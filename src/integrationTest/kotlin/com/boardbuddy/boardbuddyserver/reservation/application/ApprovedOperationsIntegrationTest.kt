@@ -1,12 +1,14 @@
 package com.boardbuddy.boardbuddyserver.reservation.application
 
+import com.boardbuddy.boardbuddyserver.account.application.AccountService
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
-import com.boardbuddy.boardbuddyserver.account.domain.Account
-import com.boardbuddy.boardbuddyserver.account.domain.AccountStatus
-import com.boardbuddy.boardbuddyserver.account.infrastructure.AccountRepository
+import com.boardbuddy.boardbuddyserver.account.domain.*
+import com.boardbuddy.boardbuddyserver.account.infrastructure.*
 import com.boardbuddy.boardbuddyserver.crew.domain.*
 import com.boardbuddy.boardbuddyserver.crew.infrastructure.*
 import com.boardbuddy.boardbuddyserver.crew.application.CrewMemberRemovalService
+import com.boardbuddy.boardbuddyserver.crew.application.CrewPermissionService
+import com.boardbuddy.boardbuddyserver.crew.application.CrewService
 import com.boardbuddy.boardbuddyserver.event.infrastructure.ManagerActionLogRepository
 import com.boardbuddy.boardbuddyserver.reservation.domain.*
 import com.boardbuddy.boardbuddyserver.reservation.infrastructure.*
@@ -22,6 +24,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
 import org.springframework.http.MediaType
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.*
 import java.util.UUID
 
@@ -39,9 +42,16 @@ class ApprovedOperationsIntegrationTest {
     @Autowired lateinit var charges: StayChargeRepository
     @Autowired lateinit var logs: ManagerActionLogRepository
     @Autowired lateinit var removal: CrewMemberRemovalService
+    @Autowired lateinit var crewService: CrewService
+    @Autowired lateinit var access: CrewPermissionService
+    @Autowired lateinit var accountService: AccountService
+    @Autowired lateinit var profiles: AccountProfileRepository
+    @Autowired lateinit var phones: VerifiedPhoneIdentityRepository
+    @Autowired lateinit var consents: AccountConsentRepository
     @Autowired lateinit var policies: SeasonHousePolicyService
     @Autowired lateinit var matrix: SeasonHouseMatrixService
     @Autowired lateinit var usage: SeasonUsageService
+    @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
     @Autowired lateinit var transactions: org.springframework.transaction.PlatformTransactionManager
 
     @Test fun policyEndpointPreservesExactSevenNightsAndRejectsStaleSharedVersion() {
@@ -77,6 +87,79 @@ class ApprovedOperationsIntegrationTest {
             .andExpect(status().isOk)
         assertThat(memberships.findById(joined.id!!).orElseThrow().status).isEqualTo(CrewMembershipStatus.ACTIVE)
         assertThat(logs.findAllPersonalActivity(f.member.account.id!!).count { it.actionType == "CREW_MEMBER_REMOVED" }).isEqualTo(1)
+    }
+
+    /** 항상 동의 lasts until the member leaves the crew: the next crew's managers must ask again. */
+    @Test fun standingPhoneConsentEndsWhenTheMemberLeavesOrIsRemoved() {
+        fun leave(f: Fixture) = crewService.leaveCrew(f.member.account.id!!, f.crew.id!!)
+        fun remove(f: Fixture) { removal.remove(f.captain.account.id!!, f.crew.id!!, f.member.id!!, "정리") }
+        listOf(::leave, ::remove).forEachIndexed { i, end ->
+            val f = fixture()
+            val next = fixture()
+            val memberId = f.member.account.id!!
+            val phone = "+82105555880$i"
+            TransactionTemplate(transactions).executeWithoutResult {
+                val account = accounts.findById(memberId).orElseThrow()
+                profiles.save(AccountProfile(account = account, displayName = "공개 회원", gender = ProfileGender.MALE))
+                phones.save(VerifiedPhoneIdentity(account = account, normalizedPhoneNumber = phone, verifiedAt = LocalDateTime.now()))
+            }
+            fun seenBy(manager: CrewMembership) = access.listCrewMemberAccess(manager.account.id!!, manager.crew.id!!)
+                .single { it.accountId == memberId }.phoneNumber
+            accountService.updatePhoneSharing(memberId, true, "2026-12-23")
+            assertThat(seenBy(f.manager)).isEqualTo(phone)
+
+            end(f)
+            memberships.saveAndFlush(CrewMembership(account = f.member.account, crew = next.crew, role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+
+            assertThat(seenBy(next.manager)).isNull()
+            assertThat(consents.findAllByAccountIdOrderByIdAsc(memberId).map { Triple(it.kind, it.agreed, it.documentVersion) }).containsExactly(
+                Triple(AccountConsentKind.PHONE_SHARING_ALWAYS, true, "2026-12-23"),
+                Triple(AccountConsentKind.PHONE_SHARING_ALWAYS, false, null)
+            )
+            // The member can still choose it again for the new crew.
+            accountService.updatePhoneSharing(memberId, true, "2026-12-23")
+            assertThat(seenBy(next.manager)).isEqualTo(phone)
+        }
+        // Someone who never chose it gets no history row.
+        val quiet = fixture()
+        leave(quiet)
+        assertThat(consents.findAllByAccountIdOrderByIdAsc(quiet.member.account.id!!)).isEmpty()
+    }
+
+    /** ops/releases/phone-consent-cleanup: members who left before leaving ended 항상 동의. */
+    @Test fun phoneConsentCleanupEndsOnlyConsentGivenBeforeLeavingACrew() {
+        fun sql(name: String) = java.io.File("ops/releases/phone-consent-cleanup/$name.sql").readText()
+        fun member(leftAt: LocalDateTime?, consentedAt: LocalDateTime?, rejoined: Boolean = false): Long {
+            val f = fixture()
+            val account = f.member.account
+            TransactionTemplate(transactions).executeWithoutResult {
+                profiles.save(AccountProfile(account = accounts.findById(account.id!!).orElseThrow(), displayName = "회원",
+                    gender = ProfileGender.MALE, phoneSharingAlways = true))
+            }
+            consentedAt?.let { consents.saveAndFlush(AccountConsent(accountId = account.id!!, kind = AccountConsentKind.PHONE_SHARING_ALWAYS, agreed = true, recordedAt = it)) }
+            leftAt?.let { f.member.leave(it); memberships.saveAndFlush(f.member) }
+            if (rejoined) memberships.saveAndFlush(CrewMembership(account = account, crew = fixture().crew, role = CrewRole.CREW_MEMBER,
+                status = CrewMembershipStatus.ACTIVE, joinedAt = LocalDateTime.now()))
+            return account.id!!
+        }
+        val left = LocalDateTime.now().minusDays(3)
+        val ended = listOf(member(left, left.minusDays(1)), member(left, left.minusDays(1), rejoined = true), member(left, null))
+        val kept = listOf(member(null, left), member(null, null), member(left, left.plusDays(1), rejoined = true))
+        fun preview() = jdbc.queryForMap(sql("preview")).values.map { (it as Number).toInt() }
+
+        assertThat(preview()).containsExactly(3, 1)
+        repeat(2) {
+            TransactionTemplate(transactions).executeWithoutResult {
+                sql("apply").lines().filterNot { line -> line.startsWith("--") }.joinToString("\n").split(";")
+                    .map(String::trim).filterNot { statement -> statement in listOf("", "START TRANSACTION", "COMMIT") }.forEach(jdbc::execute)
+            }
+        }
+        assertThat(preview()).containsExactly(0, 0)
+        assertThat(ended.map { profiles.findById(it).orElseThrow().phoneSharingAlways }).containsOnly(false)
+        assertThat(ended.map { id -> consents.findAllByAccountIdOrderByIdAsc(id).count { !it.agreed } }).containsOnly(1)
+        assertThat(kept.map { profiles.findById(it).orElseThrow().phoneSharingAlways }).containsOnly(true)
+        assertThat(kept.flatMap { id -> consents.findAllByAccountIdOrderByIdAsc(id).filter { !it.agreed } }).isEmpty()
     }
 
     @Test fun removalBlocksFutureWaitingAndProtectsManagersCaptainSelfAndOtherCrews() {

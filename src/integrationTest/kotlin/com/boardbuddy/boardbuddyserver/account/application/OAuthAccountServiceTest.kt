@@ -40,6 +40,7 @@ import java.util.EnumMap
     OAuthAccountServiceTest.ClockConfig::class,
     OAuthAccountService::class,
     AccountService::class,
+    PhoneSharingConsentService::class,
     SignupPolicyService::class,
     SchoolManagementDeveloperAccess::class,
     FoundationJwtService::class, RefreshTokenService::class,
