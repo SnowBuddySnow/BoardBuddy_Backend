@@ -13,10 +13,14 @@ import jakarta.persistence.OneToOne
 import jakarta.persistence.Table
 import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.CreationTimestamp
+import org.hibernate.annotations.DynamicUpdate
 import org.hibernate.annotations.UpdateTimestamp
 import java.time.LocalDateTime
 
+// Update only what changed: a slow request (a school e-mail being sent) must not write back the
+// phone-sharing consent it read before the member withdrew it.
 @Entity
+@DynamicUpdate
 @Table(
     name = "account_profiles",
     uniqueConstraints = [

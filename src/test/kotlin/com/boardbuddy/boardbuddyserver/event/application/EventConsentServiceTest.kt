@@ -497,6 +497,39 @@ class EventConsentServiceTest {
     }
 
     @Test
+    fun tickedHealthAnswerNeedsTheSensitiveConsentAndAnUntouchedOneIsNotKeptWithoutIt() {
+        val account = Account(id = 20L)
+        val event = testEvent(id = 10L)
+        val consent = consentItem(1L, false, 0, "a".repeat(64)).also { it.category = ConsentCategory.SENSITIVE_INFORMATION }
+        val vegetarian = consentItem(2L, false, 1, "b".repeat(64)).also { it.category = ConsentCategory.DIETARY_ACCESSIBILITY }
+        whenever(accountRepository.findById(20L)).thenReturn(Optional.of(account))
+        whenever(eventRepository.findById(10L)).thenReturn(Optional.of(event))
+        whenever(consentItemRepository.findByEventIdOrderByDisplayOrderAscIdAsc(10L)).thenReturn(listOf(consent, vegetarian))
+        val saved = mutableListOf<EventParticipantConsent>()
+        whenever(participantConsentRepository.save(any<EventParticipantConsent>()))
+            .thenAnswer { call -> call.getArgument<EventParticipantConsent>(0).also(saved::add) }
+        fun submit(agreed: Boolean, ticked: Boolean): Pair<ParticipantStatus, List<Boolean?>> {
+            val participant = testParticipant(id = 30L, event = event, account = account)
+            participant.beginConsent(ParticipantStatus.JOINED, NOW.plusMinutes(10))
+            whenever(participantRepository.findByEventIdAndAccountIdForUpdate(10L, 20L)).thenReturn(Optional.of(participant))
+            saved.clear()
+            service.submitResponses(20L, 10L, listOf(
+                EventConsentService.ConsentResponseCommand(1L, 1, "a".repeat(64), agreed, null),
+                EventConsentService.ConsentResponseCommand(2L, 1, "b".repeat(64), ticked, null)
+            ), null, null)
+            return participant.status to saved.map { it.agreed }
+        }
+
+        assertThatThrownBy { submit(agreed = false, ticked = true) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("Sensitive-information consent")
+        assertThat(saved).isEmpty()
+        assertThat(submit(agreed = false, ticked = false)).isEqualTo(ParticipantStatus.JOINED to listOf(false, null))
+        assertThat(submit(agreed = true, ticked = true)).isEqualTo(ParticipantStatus.JOINED to listOf(true, true))
+        assertThat(submit(agreed = true, ticked = false)).isEqualTo(ParticipantStatus.JOINED to listOf(true, false))
+    }
+
+    @Test
     fun draftKeepsHealthAnswersOnlyTogetherWithTheSensitiveConsent() {
         val account = Account(id = 20L)
         val event = testEvent(id = 10L)

@@ -127,6 +127,26 @@ class ApprovedOperationsIntegrationTest {
         assertThat(consents.findAllByAccountIdOrderByIdAsc(quiet.member.account.id!!)).isEmpty()
     }
 
+    /** A profile change that started earlier (it waits for a school e-mail to be sent) commits after the member left. */
+    @Test fun aSlowProfileChangeDoesNotRestoreAnEndedPhoneConsent() {
+        val f = fixture()
+        val memberId = f.member.account.id!!
+        TransactionTemplate(transactions).executeWithoutResult {
+            profiles.save(AccountProfile(account = accounts.findById(memberId).orElseThrow(), displayName = "회원", gender = ProfileGender.MALE))
+        }
+        accountService.updatePhoneSharing(memberId, true, "2026-12-23")
+        val meanwhile = TransactionTemplate(transactions).apply { propagationBehavior = org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW }
+        TransactionTemplate(transactions).executeWithoutResult {
+            val profile = profiles.findById(memberId).orElseThrow()
+            profile.updateEmail("new@university.example")
+            meanwhile.executeWithoutResult { crewService.leaveCrew(memberId, f.crew.id!!) }
+        }
+
+        val saved = profiles.findById(memberId).orElseThrow()
+        assertThat(saved.email).isEqualTo("new@university.example")
+        assertThat(saved.phoneSharingAlways).isFalse()
+    }
+
     /** ops/releases/phone-consent-cleanup: members who left before leaving ended 항상 동의. */
     @Test fun phoneConsentCleanupEndsOnlyConsentGivenBeforeLeavingACrew() {
         fun sql(name: String) = java.io.File("ops/releases/phone-consent-cleanup/$name.sql").readText()
