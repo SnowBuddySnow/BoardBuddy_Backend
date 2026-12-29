@@ -337,17 +337,20 @@ class EventConsentService(
             validateCurrentDocument(item, response)
             validateResponse(item, response)
         }
-        validateSensitiveInformationConsent(items, responsesByItem)
+        val sensitiveConsentGiven = validateSensitiveInformationConsent(items, responsesByItem)
 
         val safeIpAddress = truncate(ipAddress, 45)
         val safeUserAgent = truncate(userAgent, 500)
         for (item in items) {
             val response = responsesByItem[item.id]!!
+            // Every item is answered, so an untouched health checkbox arrives as false. Without the
+            // sensitive-information consent nothing about the participant's health may be kept.
+            val withheld = !sensitiveConsentGiven && ConsentAnswerPrivacy.needsSensitiveConsent(item)
             participantConsentRepository.save(
                 EventParticipantConsent(
                     participant = participant,
                     consentItem = item,
-                    agreed = response.agreed,
+                    agreed = if (withheld) null else response.agreed,
                     responseText = normalizeResponseText(response.responseText),
                     documentVersion = item.documentVersion,
                     titleSnapshot = item.title,
@@ -729,32 +732,25 @@ class EventConsentService(
         }
     }
 
+    /** Refuses a health answer, typed or ticked, without the separate consent. Returns whether it was given. */
     private fun validateSensitiveInformationConsent(
         items: List<EventConsentItem>,
         responsesByItem: Map<Long, ConsentResponseCommand>
-    ) {
-        val providedSensitiveInformation = items.asSequence()
-            .filter { item ->
-                item.category == ConsentCategory.MEDICATION_INFORMATION ||
-                    item.category == ConsentCategory.DIETARY_ACCESSIBILITY
-            }
-            .mapNotNull { item -> responsesByItem[item.id] }
-            .any { response -> normalizeResponseText(response.responseText) != null }
-        if (!providedSensitiveInformation) {
-            return
+    ): Boolean {
+        val consented = items.any { item ->
+            ConsentAnswerPrivacy.isSensitiveConsent(item) && responsesByItem[item.id]?.agreed == true
         }
-        val acceptedSensitiveConsent = items.asSequence()
-            .filter { item ->
-                item.category == ConsentCategory.SENSITIVE_INFORMATION &&
-                    item.responseType == ConsentResponseType.CHECKBOX
-            }
-            .mapNotNull { item -> responsesByItem[item.id] }
-            .any { response -> java.lang.Boolean.TRUE == response.agreed }
-        if (!acceptedSensitiveConsent) {
+        val answered = items.any { item ->
+            val response = responsesByItem[item.id]
+            ConsentAnswerPrivacy.needsSensitiveConsent(item) && response != null &&
+                (response.agreed == true || normalizeResponseText(response.responseText) != null)
+        }
+        if (answered && !consented) {
             throw IllegalArgumentException(
                 "Sensitive-information consent is required when health or accessibility information is provided"
             )
         }
+        return consented
     }
 
     private fun validateDraftResponse(item: EventConsentItem, response: ConsentResponseCommand) {
