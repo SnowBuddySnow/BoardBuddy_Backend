@@ -19,7 +19,17 @@ class DeveloperAgentGrant(
 )
 
 enum class DeveloperScope {
-    USER_READ, USER_WRITE, CREW_READ, CREW_WRITE, INVITATION_READ, INVITATION_WRITE, AUDIT_READ
+    USER_READ, USER_WRITE, CREW_READ, CREW_WRITE, INVITATION_READ, INVITATION_WRITE, AUDIT_READ,
+    /** Aggregates without personal data. The only scope allowed in a long-lived grant. */
+    MONITOR_READ;
+
+    companion object {
+        const val MAX_GRANT_MINUTES = 1_440
+        const val MAX_MONITOR_GRANT_MINUTES = 90 * 1_440
+
+        fun maxGrantMinutes(scopes: Set<DeveloperScope>): Int =
+            if (scopes == setOf(MONITOR_READ)) MAX_MONITOR_GRANT_MINUTES else MAX_GRANT_MINUTES
+    }
 }
 
 @Entity

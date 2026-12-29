@@ -42,6 +42,7 @@ class DeveloperOperationsIntegrationTest {
     @Autowired lateinit var audits: DeveloperOperationAuditRepository
     @Autowired lateinit var operations: com.boardbuddy.boardbuddyserver.developer.application.DeveloperOperationsService
     @Autowired lateinit var invitationRepository: CrewInvitationRepository
+    @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
     @MockitoBean lateinit var developers: SchoolManagementDeveloperAccess
     private val base = "/api/developer/operations"
 
@@ -391,13 +392,129 @@ class DeveloperOperationsIntegrationTest {
             .andExpect(status().isBadRequest)
     }
 
+    @Test
+    fun onlyAMonitorOnlyGrantMayOutliveOneDay() {
+        val developer = developer()
+        fun request(minutes: Int, vararg scopes: String) = mvc.perform(post("/api/developer/agent-grants")
+            .header("Authorization", bearer(developer)).contentType("application/json")
+            .content(grantBody(scopes.toList(), minutes)))
+        request(129_600, "MONITOR_READ").andExpect(status().isCreated)
+        request(129_601, "MONITOR_READ").andExpect(status().isBadRequest)
+        request(1_441, "MONITOR_READ", "CREW_READ").andExpect(status().isBadRequest)
+        request(1_441, "AUDIT_READ").andExpect(status().isBadRequest)
+        request(1_440, "MONITOR_READ", "CREW_READ").andExpect(status().isCreated)
+    }
+
+    @Test
+    fun dailySummaryRequiresItsOwnScopeAndGrantsNothingElse() {
+        val developer = developer()
+        val admin = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE, isPlatformAdmin = true))
+        val monitor = issue(developer, listOf("MONITOR_READ"))
+        val other = issue(developer, listOf("CREW_READ", "USER_READ", "AUDIT_READ"))
+        val path = "$base/daily-summary"
+        mvc.perform(get(path)).andExpect(status().isUnauthorized)
+        mvc.perform(get(path).header("Authorization", bearer(admin))).andExpect(status().isForbidden)
+        mvc.perform(get(path).header("Authorization", "Bearer ${other.second}")).andExpect(status().isForbidden)
+        for (route in listOf("users", "crews", "audits")) {
+            mvc.perform(get("$base/$route").header("Authorization", "Bearer ${monitor.second}")).andExpect(status().isForbidden)
+        }
+        mvc.perform(get(path).param("hours", "169").header("Authorization", "Bearer ${monitor.second}")).andExpect(status().isBadRequest)
+        mvc.perform(get(path).header("Authorization", bearer(developer))).andExpect(status().isOk)
+            .andExpect(jsonPath("$.data.grantExpiresAt").isEmpty)
+        mvc.perform(get(path).header("Authorization", "Bearer ${monitor.second}")).andExpect(status().isOk)
+            .andExpect(header().string("Cache-Control", "no-store")).andExpect(jsonPath("$.data.grantExpiresAt").isNotEmpty)
+        assertThat(audits.findAll().filter { it.agentGrantId == monitor.first }.map { it.operation }).containsExactly("DAILY_SUMMARY_READ")
+    }
+
+    @Test
+    fun dailySummaryAggregatesUpcomingStateWithoutPersonalData() {
+        val developer = developer()
+        val crew = crew()
+        val now = LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul"))
+        val today = now.toLocalDate()
+        val secretName = "Private-${UUID.randomUUID()}"
+        val people = (1..4).map { accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE)) }
+        people.forEach { profiles.saveAndFlush(AccountProfile(account = it, displayName = secretName, gender = ProfileGender.MALE)) }
+        val house = house("Over", 1, now.minusDays(3))
+        val quiet = house("Unlimited", 1, now.minusHours(1), capacityLimited = false)
+        // One regular booking plus one approved over the limit: over capacity, but explained.
+        val tomorrow = day(house, today.plusDays(1))
+        reserve(tomorrow, crew, people[0], "CONFIRMED", now.minusHours(2))
+        reserve(tomorrow, crew, people[1], "CONFIRMED", now.minusDays(2), overridden = true)
+        reserve(tomorrow, crew, people[2], "WAITING", now.minusHours(2), waitlistReason = "HOUSE_FULL")
+        reserve(tomorrow, crew, people[3], "CANCELED", now.minusDays(2), canceledAt = now.minusHours(1))
+        // Two regular bookings for one seat: nothing explains this one.
+        val later = day(house, today.plusDays(2))
+        reserve(later, crew, people[0], "CONFIRMED", now.minusDays(2))
+        reserve(later, crew, people[1], "CONFIRMED", now.minusDays(2))
+        reserve(day(house, today.minusDays(1)), crew, people[0], "CONFIRMED", now.minusDays(2))
+        val unlimited = day(quiet, today)
+        reserve(unlimited, crew, people[0], "CONFIRMED", now.minusDays(2))
+        reserve(unlimited, crew, people[1], "CONFIRMED", now.minusDays(2))
+        members.saveAndFlush(CrewMembership(account = people[0], crew = crew, role = CrewRole.CREW_MEMBER,
+            status = CrewMembershipStatus.ACTIVE, joinedAt = now.minusHours(1)))
+        applications.saveAndFlush(MembershipApplication(account = people[1], crew = crew, status = MembershipApplicationStatus.PENDING))
+        jdbc.update("INSERT INTO manager_action_logs (public_code, manager_account_id, target_account_id, season_house_id, action_type, reason, created_at) VALUES (?,?,?,?,?,?,?)",
+            code("AL"), people[0].id, people[1].id, house, "RESERVATION_APPROVED", secretName, now.minusHours(1))
+        mvc.perform(patch("$base/crews/${crew.id}").header("Authorization", bearer(developer))
+            .contentType("application/json").content(crewUpdate(crew))).andExpect(status().isOk)
+
+        val body = mvc.perform(get("$base/daily-summary").header("Authorization", "Bearer ${issue(developer, listOf("MONITOR_READ")).second}"))
+            .andExpect(status().isOk).andReturn().response.contentAsString
+        assertThat(body).doesNotContain(secretName)
+        people.forEach { assertThat(body).doesNotContain(it.publicCode) }
+        val data = mapper.readTree(body).path("data")
+
+        val over = data.path("seasonHouses").single { it.path("id").asLong() == house }
+        assertThat(over.path("changedInWindow").asBoolean()).isFalse()
+        assertThat(over.path("days").toList().map { it.path("date").asString() }).containsExactly(today.plusDays(1).toString(), today.plusDays(2).toString())
+        val explained = over.path("days")[0]
+        assertThat(listOf("confirmed", "overridden", "waiting", "waitingHouseFull").map { explained.path(it).asInt() }).containsExactly(2, 1, 1, 1)
+        assertThat(explained.path("overCapacity").asBoolean()).isTrue()
+        assertThat(explained.path("unexplainedOverCapacity").asBoolean()).isFalse()
+        assertThat(over.path("days")[1].path("unexplainedOverCapacity").asBoolean()).isTrue()
+        val booking = over.path("crews").single()
+        assertThat(listOf("nights", "people", "newNights").map { booking.path(it).asInt() }).containsExactly(4, 2, 1)
+
+        val open = data.path("seasonHouses").single { it.path("id").asLong() == quiet }
+        assertThat(open.path("changedInWindow").asBoolean()).isTrue()
+        assertThat(open.path("days")[0].path("overCapacity").asBoolean()).isFalse()
+
+        val crewStatus = data.path("crews").single { it.path("crewId").asLong() == crew.id }
+        assertThat(listOf("members", "newMembers", "pendingApplications").map { crewStatus.path(it).asInt() }).containsExactly(1, 1, 1)
+        assertThat(crewStatus.path("oldestPendingAt").isNull).isFalse()
+        assertThat(data.path("reservations").path("created").asInt()).isEqualTo(2)
+        assertThat(data.path("reservations").path("canceled").asInt()).isEqualTo(1)
+        // The audited read of an earlier summary is not a change; the crew update is.
+        assertThat(data.path("developerChanges").toList().filter { it.path("developerAccountId").asLong() == developer.id }
+            .map { it.path("operation").asString() }).containsExactlyInAnyOrder("CREW_UPDATE", "AGENT_GRANT_ISSUE")
+        assertThat(data.path("managerActions").single { it.path("seasonHouseId").asLong() == house }.path("count").asInt()).isEqualTo(1)
+    }
+
+    private fun code(prefix: String) = "$prefix-${UUID.randomUUID().toString().replace("-", "").take(8).uppercase()}"
+    private fun house(name: String, capacity: Int, updatedAt: LocalDateTime, capacityLimited: Boolean = true): Long {
+        val code = code("SH")
+        jdbc.update("INSERT INTO season_houses (public_code, name, daily_capacity, capacity_limited, updated_at) VALUES (?,?,?,?,?)",
+            code, name, capacity, capacityLimited, updatedAt)
+        return jdbc.queryForObject("SELECT id FROM season_houses WHERE public_code = ?", Long::class.java, code)!!
+    }
+    private fun day(house: Long, date: java.time.LocalDate): Long {
+        jdbc.update("INSERT INTO reservation_days (season_house_id, reservation_date) VALUES (?,?)", house, date)
+        return jdbc.queryForObject("SELECT id FROM reservation_days WHERE season_house_id = ? AND reservation_date = ?", Long::class.java, house, date)!!
+    }
+    private fun reserve(day: Long, crew: CoreCrew, account: Account, status: String, createdAt: LocalDateTime,
+        overridden: Boolean = false, waitlistReason: String? = null, canceledAt: LocalDateTime? = null) {
+        jdbc.update("""INSERT INTO reservations (public_code, reservation_day_id, booking_crew_id, participant_account_id,
+            requested_by_account_id, status, quota_overridden, waitlist_reason, created_at, canceled_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            code("RS"), day, crew.id, account.id, account.id, status, overridden, waitlistReason, createdAt, canceledAt)
+    }
     private fun denied(token: String) { mvc.perform(get("$base/crews").header("Authorization", "Bearer $token")).andExpect(status().isUnauthorized) }
     private fun developer() = accounts.saveAndFlush(Account(status = AccountStatus.ACTIVE)).also { whenever(developers.isDeveloper(it.id)).thenReturn(true) }
     private fun crew() = crews.saveAndFlush(CoreCrew(name = "Ops-${UUID.randomUUID()}", status = CrewStatus.ACTIVE,
         crewPin = "0123", crewPinHash = "unused"))
     private fun bearer(account: Account) = "Bearer ${jwt.generateAccessToken(account.id)}"
-    private fun grantBody(scopes: List<String> = listOf("CREW_READ")) = mapper.writeValueAsString(mapOf("agentName" to "Integration Agent",
-        "scopes" to scopes, "expiresInMinutes" to 60, "reason" to "Dispatch verified task"))
+    private fun grantBody(scopes: List<String> = listOf("CREW_READ"), minutes: Int = 60) = mapper.writeValueAsString(mapOf("agentName" to "Integration Agent",
+        "scopes" to scopes, "expiresInMinutes" to minutes, "reason" to "Dispatch verified task"))
     private fun issue(developer: Account, scopes: List<String> = listOf("CREW_READ")): Pair<String, String> {
         val response = mvc.perform(post("/api/developer/agent-grants").header("Authorization", bearer(developer))
             .contentType("application/json").content(grantBody(scopes))).andExpect(status().isCreated).andReturn().response.contentAsString

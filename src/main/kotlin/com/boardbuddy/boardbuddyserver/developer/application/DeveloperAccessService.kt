@@ -63,7 +63,8 @@ class DeveloperAccessService(
     @Transactional
     fun issue(authentication: Authentication, agentName: String, scopes: Set<DeveloperScope>, minutes: Int, reason: String): IssuedGrant {
         val actor = requireHuman(authentication)
-        require(agentName.trim().length in 1..100 && scopes.isNotEmpty() && minutes in 1..1440) { "Invalid agent grant" }
+        require(agentName.trim().length in 1..100 && scopes.isNotEmpty() &&
+            minutes in 1..DeveloperScope.maxGrantMinutes(scopes)) { "Invalid agent grant" }
         validateReason(reason)
         // Serialize issuance per developer to bound the number of active credentials.
         accounts.findForCrewJoin(actor.accountId).orElseThrow { ForbiddenException("Developer unavailable") }

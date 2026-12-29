@@ -19,8 +19,10 @@ crew captain and crew manager roles do not confer this access.
    `POST /api/developer/agent-grants/{grantId}/revoke` when the task ends. Only the issuing developer
    can list or revoke that developer's grants. Any developer can inspect the operations audit.
 
-Grants default to 60 minutes, allow 1–1440 minutes, and are limited to 20 unrevoked, unexpired grants
-per developer. Only a SHA-256 digest of the random 256-bit bearer secret is stored. Issuance returns
+Grants default to 60 minutes and allow 1–1440 minutes. A grant whose only scope is `MONITOR_READ` may
+last up to 129600 minutes (90 days) so an unattended daily check can run; adding any other scope
+restores the 1440-minute limit. Each developer may hold 20 unrevoked,
+unexpired grants. Only a SHA-256 digest of the random 256-bit bearer secret is stored. Issuance returns
 the secret once; listing never recovers it. Each request rechecks expiry, revocation, issuer ACTIVE
 status and the current developer allowlist. Revocation takes a grant lock; it waits for an operation
 already in progress, then subsequent operations fail. Removing an issuer from the configured
@@ -37,6 +39,7 @@ The scopes are explicit; read scopes do not imply write scopes, and write scopes
 | `INVITATION_READ` | List up to 50 recent crew invitations without raw tokens |
 | `INVITATION_WRITE` | Issue and revoke crew invitations |
 | `AUDIT_READ` | Read operation evidence with cursor pagination |
+| `MONITOR_READ` | Read the aggregate daily summary, without personal data |
 
 Scopes cover all resources of that type, just as the issuing developer can access them. For example,
 `USER_WRITE` includes platform-admin changes and captain transfers. Grant only the scopes required
@@ -69,6 +72,7 @@ optimistic conflicts continue to return 409.
 | POST | `/crews/{crewId}/invitations` | INVITATION_WRITE | `expectedCrewCode`, `managerAccountId`, `hours` 1–168, `maxUses` 1–500, `reason` |
 | POST | `/crews/{crewId}/invitations/{invitationId}/revoke` | INVITATION_WRITE | `expectedCrewCode`, `reason` |
 | GET | `/audits` | AUDIT_READ | `beforeId` (exclusive), `limit` 1–100 |
+| GET | `/daily-summary` | MONITOR_READ | `hours` 1–168, default 24 |
 
 Every change requires a reason of 3–500 trimmed characters. User/crew changes also require a public
 code matching the numeric target. Fetch the target first and inspect it. The code guards identity;
@@ -100,6 +104,25 @@ snapshots. Do not enter secrets or personal data into the free-text reason. Chan
 row commit in the same transaction; an audit failure rolls back the change. Failed/unauthorized HTTP
 requests are not stored as successful operation audits. Audit/grant records have no deletion API;
 retention/export should be an explicit follow-up before long-term high-volume use.
+
+## Daily monitoring
+
+`GET /daily-summary` returns the state an unattended check needs: upcoming bookings per season house, day
+and crew, waiting counts, booking settings with who last changed them, crew sizes, pending
+applications, crews awaiting approval, and developer and manager actions within `hours`. Times are
+Korean time.
+
+- `overCapacity` marks a day above the house limit. `unexplainedOverCapacity` ignores bookings a manager
+  confirmed over the limit on purpose, so alert on that one.
+- `waitingHouseFull` with `confirmed` below `dailyCapacity` can be legitimate in a shared house, because
+  seats are guaranteed per crew.
+- `changedInWindow` follows `updatedAt`, which a bulk schema or data operation also moves.
+- `grantExpiresAt` lets the check warn before its own credential expires.
+
+The response holds crew names and numeric account IDs, but no personal names, contact details, student
+numbers or free-text reasons. Keep it that way: these grants live for months. Store the token in the
+operating system's secret store, and revoke it when the check moves or stops. Host health, disk and backups
+are outside this API, which cannot report on a server that is down.
 
 ## Examples
 

@@ -28,7 +28,7 @@ body:json {
 }
 
 docs {
-  - Human developer access token only. The token is returned once. Default 60 minutes, maximum 1440; at most 20 active grants per developer.
+  - Human developer access token only. The token is returned once. Default 60 minutes, maximum 1440, or 129600 (90 days) when MONITOR_READ is the only scope; at most 20 active grants per developer.
   - Expected success: HTTP 201.
   - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
   - Set accessToken to a human developer session.

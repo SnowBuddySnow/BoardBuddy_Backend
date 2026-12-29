@@ -86,6 +86,7 @@
     "GET /api/developer/operations/crews/{crewId}",
     "GET /api/developer/operations/crews/{crewId}/invitations",
     "GET /api/developer/operations/crews/{crewId}/members",
+    "GET /api/developer/operations/daily-summary",
     "GET /api/developer/operations/users",
     "GET /api/events",
     "GET /api/events/page",
