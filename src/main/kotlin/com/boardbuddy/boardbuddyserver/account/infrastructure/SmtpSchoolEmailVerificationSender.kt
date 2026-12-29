@@ -1,6 +1,7 @@
 package com.boardbuddy.boardbuddyserver.account.infrastructure
 
 import jakarta.mail.MessagingException
+import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.core.io.ClassPathResource
 import org.springframework.mail.MailException
@@ -16,6 +17,7 @@ class SmtpSchoolEmailVerificationSender(
     private val properties: FoundationAuthProperties
 ) : SchoolEmailVerificationSender {
 
+    private val log = LoggerFactory.getLogger(javaClass)
     private val htmlTemplate = loadTemplate("school-email-verification.html")
     private val textTemplate = loadTemplate("school-email-verification.txt")
 
@@ -45,6 +47,8 @@ class SmtpSchoolEmailVerificationSender(
             }
             mailSender.send(message)
         } catch (ex: MailException) {
+            // Only the type: the message of a refused delivery can contain the recipient's address.
+            log.warn("School verification email could not be sent: {}", ex.javaClass.simpleName)
             throw SchoolEmailVerificationUnavailableException("School verification email could not be sent", ex)
         } catch (ex: MessagingException) {
             throw SchoolEmailVerificationUnavailableException("School verification email could not be prepared", ex)

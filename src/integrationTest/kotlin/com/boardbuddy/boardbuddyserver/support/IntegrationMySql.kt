@@ -103,6 +103,5 @@ class IntegrationMySql(
         registry.add("boardbuddy.auth.jwt.secret") { "boardbuddy-integration-test-only-secret-at-least-32-chars" }
         registry.add("boardbuddy.auth.phone-verification.solapi.enabled") { "false" }
         registry.add("boardbuddy.auth.school-email-verification.smtp.enabled") { "false" }
-        registry.add("management.health.mail.enabled") { "false" }
     }
 }

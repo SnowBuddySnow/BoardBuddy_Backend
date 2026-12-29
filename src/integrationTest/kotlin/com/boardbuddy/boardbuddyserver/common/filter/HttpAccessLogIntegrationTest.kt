@@ -21,9 +21,16 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+// School e-mail is on and its mail server refuses connections, as in an outage.
+@SpringBootTest(properties = [
+    "boardbuddy.background-jobs.enabled=false",
+    "SCHOOL_EMAIL_SMTP_ENABLED=true",
+    "spring.mail.host=127.0.0.1",
+    "spring.mail.port=1"
+])
 @AutoConfigureMockMvc
 class HttpAccessLogIntegrationTest {
 
@@ -217,6 +224,13 @@ class HttpAccessLogIntegrationTest {
             .contains("requestId=$requestId")
             .doesNotContain("secret-probe-404")
             .doesNotContain("nonexistent")
+    }
+
+    @Test
+    fun `backend stays healthy while the mail server is down`() {
+        mvc.perform(get("/actuator/health"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("UP"))
     }
 
     @Test

@@ -1,5 +1,9 @@
 package com.boardbuddy.boardbuddyserver.account.infrastructure
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import jakarta.mail.Address
 import jakarta.mail.MessagingException
 import jakarta.mail.Multipart
@@ -22,6 +26,7 @@ import org.mockito.kotlin.same
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import org.slf4j.LoggerFactory
 import org.springframework.mail.MailSendException
 import org.springframework.mail.javamail.JavaMailSender
 import java.io.ByteArrayOutputStream
@@ -102,14 +107,26 @@ class SmtpSchoolEmailVerificationSenderTest {
     }
 
     @Test
-    fun deliveryFailureUsesTheExistingUnavailableError() {
-        val cause = MailSendException("Synthetic SMTP failure")
+    fun deliveryFailureUsesTheExistingUnavailableErrorAndIsLoggedWithoutTheRecipient() {
+        val cause = MailSendException("Synthetic SMTP failure for $email")
         doThrow(cause).whenever(mailSender).send(any<MimeMessage>())
+        val logger = LoggerFactory.getLogger(SmtpSchoolEmailVerificationSender::class.java) as Logger
+        val logs = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(logs)
 
-        assertThatThrownBy { sender.send(email, "한국대학교", "012345", link, 900) }
-            .isInstanceOf(SchoolEmailVerificationUnavailableException::class.java)
-            .hasMessage("School verification email could not be sent")
-            .hasCause(cause)
+        try {
+            assertThatThrownBy { sender.send(email, "한국대학교", "012345", link, 900) }
+                .isInstanceOf(SchoolEmailVerificationUnavailableException::class.java)
+                .hasMessage("School verification email could not be sent")
+                .hasCause(cause)
+        } finally {
+            logger.detachAppender(logs)
+        }
+
+        val warning = logs.list.single()
+        assertThat(warning.level).isEqualTo(Level.WARN)
+        assertThat(warning.formattedMessage).isEqualTo("School verification email could not be sent: MailSendException")
+        assertThat(warning.throwableProxy).isNull()
     }
 
     @Test

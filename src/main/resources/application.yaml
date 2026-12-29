@@ -170,8 +170,11 @@ management:
       probes:
         enabled: true
   health:
+    # Deployments, container health and recovery restarts all act on /actuator/health. Signing in to the
+    # mail server on every probe made it slow, and a mail outage would have taken a working backend down.
+    # Failed school e-mails are logged where they are sent.
     mail:
-      enabled: ${MAIL_HEALTH_ENABLED:${SCHOOL_EMAIL_SMTP_ENABLED:false}}
+      enabled: false
   metrics:
     tags:
       application: boardbuddy-backend
