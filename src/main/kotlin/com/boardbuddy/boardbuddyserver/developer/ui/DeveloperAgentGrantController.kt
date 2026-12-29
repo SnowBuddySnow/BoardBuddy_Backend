@@ -32,7 +32,8 @@ class DeveloperAgentGrantController(private val access: DeveloperAccessService) 
     data class GrantRequest(
         @field:NotBlank @field:Size(max = 100) val agentName: String,
         @field:NotEmpty val scopes: Set<DeveloperScope>,
-        @field:Min(1) @field:Max(1440) val expiresInMinutes: Int = 60,
+        // The service applies the shorter limit to every grant that is not MONITOR_READ alone.
+        @field:Min(1) @field:Max(DeveloperScope.MAX_MONITOR_GRANT_MINUTES.toLong()) val expiresInMinutes: Int = 60,
         @field:NotBlank @field:Size(min = 3, max = 500) val reason: String
     )
 }

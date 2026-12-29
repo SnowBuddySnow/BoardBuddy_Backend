@@ -1,0 +1,23 @@
+meta {
+  name: Read daily monitoring summary
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{baseUrl}}/api/developer/operations/daily-summary?hours=24
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{developerOperationsToken}}
+}
+
+docs {
+  - MONITOR_READ. Aggregate bookings, waiting, settings, crews and actions within hours (1 to 168). Contains no personal data.
+  - Expected success: HTTP 200.
+  - Developer account must be ACTIVE and in the configured developer allowlist. Platform administrators and crew managers alone have no access.
+  - Set developerOperationsToken to a human developer session or a scoped, developer-issued bbops_ token. Agent credentials are restricted to /api/developer/operations/.
+  - Replace every example ID and public code with a verified target before sending. Responses use Cache-Control: no-store.
+}
