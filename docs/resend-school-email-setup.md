@@ -53,8 +53,14 @@ The normal deployment runs this check before database backup or schema reconcili
 is disabled, the check remains a no-op so existing environments continue to deploy normally.
 
 The application requires STARTTLS when `SMTP_STARTTLS=true`, verifies the SMTP server identity,
-and bounds connect/read/write waits to 5/10/10 seconds. These limits also apply to mail health
-checks so a stalled mail server does not hold a request indefinitely.
+and bounds connect/read/write waits to 5/10/10 seconds so a stalled mail server does not hold a
+request indefinitely.
+
+`/actuator/health` skips SMTP so a mail outage cannot fail a deployment or trigger a backend
+restart through that probe. A failed send logs a warning with the fully qualified exception
+class (for example, `org.springframework.mail.MailSendException`) so the daily check can detect
+it. The warning omits the recipient, exception message and stack trace. Use the probe below to
+check connectivity without sending mail.
 
 Use STARTTLS port `2587` for the current production host: authentication from that host passed on
 this port, while `587` timed out. Both are supported by

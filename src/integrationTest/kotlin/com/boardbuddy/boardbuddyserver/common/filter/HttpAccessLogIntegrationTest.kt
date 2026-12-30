@@ -5,6 +5,8 @@ import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import com.boardbuddy.boardbuddyserver.account.application.FoundationJwtService
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SchoolEmailVerificationSender
+import com.boardbuddy.boardbuddyserver.account.infrastructure.SmtpSchoolEmailVerificationSender
 import com.boardbuddy.boardbuddyserver.support.IntegrationMySql
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
@@ -13,6 +15,7 @@ import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.health.registry.HealthContributorRegistry
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.jdbc.core.JdbcTemplate
@@ -21,9 +24,16 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
-@SpringBootTest(properties = ["boardbuddy.background-jobs.enabled=false"])
+// School e-mail is on and its mail server refuses connections, as in an outage.
+@SpringBootTest(properties = [
+    "boardbuddy.background-jobs.enabled=false",
+    "SCHOOL_EMAIL_SMTP_ENABLED=true",
+    "spring.mail.host=127.0.0.1",
+    "spring.mail.port=1"
+])
 @AutoConfigureMockMvc
 class HttpAccessLogIntegrationTest {
 
@@ -35,7 +45,11 @@ class HttpAccessLogIntegrationTest {
 
         @JvmStatic
         @DynamicPropertySource
-        fun database(registry: DynamicPropertyRegistry) = mysql.register(registry)
+        fun database(registry: DynamicPropertyRegistry) {
+            mysql.register(registry)
+            // Override the shared fixture's disabled sender only in this context.
+            registry.add("boardbuddy.auth.school-email-verification.smtp.enabled") { "true" }
+        }
     }
 
     @Autowired
@@ -217,6 +231,20 @@ class HttpAccessLogIntegrationTest {
             .contains("requestId=$requestId")
             .doesNotContain("secret-probe-404")
             .doesNotContain("nonexistent")
+    }
+
+    @Test
+    fun `backend stays healthy while the mail server is down`(
+        @Autowired sender: SchoolEmailVerificationSender,
+        @Autowired health: HealthContributorRegistry
+    ) {
+        assertThat(sender).isInstanceOf(SmtpSchoolEmailVerificationSender::class.java)
+        assertThat(health.getContributor("mail")).isNull()
+        for (path in listOf("/actuator/health", "/actuator/health/readiness")) {
+            mvc.perform(get(path))
+                .andExpect(status().isOk)
+                .andExpect(jsonPath("$.status").value("UP"))
+        }
     }
 
     @Test
