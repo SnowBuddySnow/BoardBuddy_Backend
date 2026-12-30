@@ -47,8 +47,8 @@ class SmtpSchoolEmailVerificationSender(
             }
             mailSender.send(message)
         } catch (ex: MailException) {
-            // Only the type: the message of a refused delivery can contain the recipient's address.
-            log.warn("School verification email could not be sent: {}", ex.javaClass.simpleName)
+            // The daily check matches qualified exception names. The message can contain the recipient.
+            log.warn("School verification email could not be sent: {}", ex.javaClass.name)
             throw SchoolEmailVerificationUnavailableException("School verification email could not be sent", ex)
         } catch (ex: MessagingException) {
             throw SchoolEmailVerificationUnavailableException("School verification email could not be prepared", ex)

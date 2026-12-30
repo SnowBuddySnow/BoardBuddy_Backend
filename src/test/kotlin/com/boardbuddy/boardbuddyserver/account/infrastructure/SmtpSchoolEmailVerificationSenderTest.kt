@@ -125,7 +125,8 @@ class SmtpSchoolEmailVerificationSenderTest {
 
         val warning = logs.list.single()
         assertThat(warning.level).isEqualTo(Level.WARN)
-        assertThat(warning.formattedMessage).isEqualTo("School verification email could not be sent: MailSendException")
+        assertThat(warning.formattedMessage)
+            .isEqualTo("School verification email could not be sent: org.springframework.mail.MailSendException")
         assertThat(warning.throwableProxy).isNull()
     }
 
